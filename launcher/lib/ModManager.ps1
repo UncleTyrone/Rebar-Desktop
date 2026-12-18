@@ -1467,6 +1467,7 @@ function Render-ModsIniVisual($App, [string]$Text) {
         } else {
             $tb = New-Object System.Windows.Controls.TextBox
             $tb.Text = [string]$pair.Value
+            $tb.Tag = "Enter value for $($pair.Key)..."
             $tb.Height = 28
             $tb.MinHeight = 28
             $tb.FontSize = 12

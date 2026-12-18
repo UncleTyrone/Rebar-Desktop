@@ -1962,7 +1962,7 @@ function New-RebarWindow {
         RuntimeSdks = $null; RuntimeSdksNotified = $false; RuntimeFetch = $null; RuntimeFetchIds = @(); RuntimeFetchCommand = ""; RuntimeFetchNames = ""; RuntimeFetchLog = ""
         Run = $null; Memory = $null; Preload = $null; PreloadRunning = $false; PreloadTick = 0; Warmup = $null; LaunchAfterWarmup = $false; Compile = $null; Prereqs = $null
         Elevated = $null; ContainmentLog = ""; ContainmentCommand = ""; Jobs = (New-Object System.Collections.Generic.List[object])
-        Loading = $false; Page = ""; PageBusy = $false; PageBusySince = $null; PagePending = ""; PageNavSync = $false
+        Loading = $false; Page = ""; PageBusy = $false; PageBusySince = $null; PagePending = ""; PageDataPending = ""; PageNavSync = $false
         ShowingError = $false; SwitchTable = $null
         DialogQueue = (New-Object System.Collections.Generic.List[object]); DialogBusy = $false
         BootStatusPending = $false; StartupUiPending = $false
@@ -1983,7 +1983,7 @@ function New-RebarWindow {
         DefaultsReset = $false
         HostExe = ""
         SettingsPath = ""
-        UpdateInfo = $null; PcSetupChecks = @(); PcSetupSaveSources = @()
+        UpdateInfo = $null; PcSetupChecks = @(); PcSetupSaveSources = @(); PcSetupLoading = $false; PcSetupLoaded = $false; PcSetupSourcesLoading = $false; PcSetupSourcesLoaded = $false
         # Sub-tabs & catalog/async state (initialized up front for StrictMode safety)
         ModsSubTab = "Installed"; SavesSubTab = "Backups"
         PortwatchModsCatalog = $null; Gta6ModsCatalog = @(); UnifiedModsCatalog = $null
@@ -3013,8 +3013,43 @@ function Invoke-UiPageEntered($App, $Control, $Info) {
     Clear-PageBusy $App
 }
 
+function Invoke-PageDataLoad($App, [string]$Name) {
+    try {
+        switch ($Name) {
+            "Play" { Update-SegmentPill $App "Console"; Update-PlaytimeUi $App }
+            "Setup" { Start-UiPcSetupLoad $App }
+            "Saves" { Update-SavesView $App; $st = if ($App.ContainsKey("SavesSubTab") -and [string]$App["SavesSubTab"] -ne "") { [string]$App["SavesSubTab"] } else { "Backups" }; Show-SavesSubTab $App $st }
+            "Photos" { Update-PhotosPage $App }
+            "Dlc" { Update-DlcView $App }
+            "Mods" { Update-ModsView $App; $sub = if ($App.ContainsKey("ModsSubTab") -and [string]$App["ModsSubTab"] -ne "") { [string]$App["ModsSubTab"] } else { "Installed" }; Show-ModsSubTab $App $sub }
+            "PortWatch" { Update-PortwatchPage $App; Start-UiPortwatchLoad $App }
+            "Game" {
+                Update-GameSettingsView $App
+                Update-DisplayHdrUi $App
+                Update-SegmentPill $App "GamePage"
+                Update-VisibleGameSettingPills $App
+            }
+            "GameFiles" {
+                Set-CheckView $App
+                if (-not [bool]$App.Headless -and $null -eq $App.CheckResult -and $null -eq $App.CheckJob -and $null -ne $App.Reference) {
+                    $gDir = [string]$App.Folders.GameDir
+                    if ($gDir -ne "" -and [IO.File]::Exists((Get-RebarPaths $App.Folders).GameExe)) {
+                        [void](Start-UiGameCheck $App)
+                    }
+                }
+            }
+            "Tools" { Update-ToolsView $App; Update-RuntimeSdkStatus $App; Update-SegmentPill $App "Profile"; Update-BenchmarkUi $App }
+            "Logs" { Update-LogsView $App; Update-LiveTelemetry $App }
+            "ReleaseNotes" { Update-ReleaseNotesPage $App; Start-UiReleaseNotesLoad $App }
+            "Settings" { Set-SettingsView $App; Start-UiStorageScan $App }
+        }
+    } catch {
+        Show-RebarError $_
+    }
+}
+
 function Complete-PageLoad($App, [string]$Name) {
-    # Heavy page setup + enter motion. Runs after the nav highlight has painted.
+    # Render the target page FIRST so switching pages is always instant, then load page data.
     $pages = Get-PageNames
     if (-not $pages.Contains($Name)) { Clear-PageBusy $App; return }
     if ([string]$App.PagePending -ne $Name -and [string]$App.Page -ne $Name) {
@@ -3043,43 +3078,26 @@ function Complete-PageLoad($App, [string]$Name) {
         $el.Visibility = "Collapsed"
     }
 
-    try {
-    switch ($Name) {
-        "Play" { Update-SegmentPill $App "Console"; Update-PlaytimeUi $App }
-        "Setup" { Update-PcSetupView $App }
-        "Saves" { Update-SavesView $App; $st = if ($App.ContainsKey("SavesSubTab") -and [string]$App["SavesSubTab"] -ne "") { [string]$App["SavesSubTab"] } else { "Backups" }; Show-SavesSubTab $App $st }
-        "Photos" { Update-PhotosPage $App }
-        "Dlc" { Update-DlcView $App }
-        "Mods" { Update-ModsView $App; $sub = if ($App.ContainsKey("ModsSubTab") -and [string]$App["ModsSubTab"] -ne "") { [string]$App["ModsSubTab"] } else { "Installed" }; Show-ModsSubTab $App $sub }
-        "PortWatch" { Update-PortwatchPage $App; Start-UiPortwatchLoad $App }
-        "Game" { Update-GameSettingsView $App; Update-DisplayHdrUi $App }
-        "GameFiles" {
-            Set-CheckView $App
-            if (-not [bool]$App.Headless -and $null -eq $App.CheckResult -and $null -eq $App.CheckJob -and $null -ne $App.Reference) {
-                $gDir = [string]$App.Folders.GameDir
-                if ($gDir -ne "" -and [IO.File]::Exists((Get-RebarPaths $App.Folders).GameExe)) {
-                    if (Test-GameCheckNeeded $App.CheckCache $App.Reference $gDir) { Start-UiGameCheck $App }
-                }
-            }
-        }
-        "Tools" { Update-ToolsView $App; Update-RuntimeSdkStatus $App; Update-SegmentPill $App "Profile"; Update-BenchmarkUi $App }
-        "Logs" { Update-LogsView $App; Update-LiveTelemetry $App }
-        "ReleaseNotes" { Update-ReleaseNotesPage $App; Start-UiReleaseNotesLoad $App }
-        "Settings" { Set-SettingsView $App; Start-UiStorageScan $App }
-    }
-    } catch {
-        Show-RebarError $_
-    }
-
     $page = $App.El["Page$Name"]
     $fade = $App.Animate -and $oldName -ne "" -and -not $App.Headless
     if ($fade) { Reset-PageVisual $page 0 } else { Reset-PageVisual $page 1 }
     $page.Visibility = "Visible"
     $page.IsHitTestVisible = $true
     [System.Windows.Controls.Panel]::SetZIndex($page, 0)
-    if ($Name -eq "Game") {
-        Update-SegmentPill $App "GamePage"
-        Update-VisibleGameSettingPills $App
+
+    if ([bool]$App.Headless -or $null -eq $App.Root) {
+        Invoke-PageDataLoad $App $Name
+    } else {
+        # Defer data loading until after WPF paints the visible page frame.
+        $App.PageDataPending = $Name
+        $App.Root.Dispatcher.BeginInvoke([Action]{
+            $a = Get-RebarApp
+            if ($null -eq $a) { return }
+            $p = [string]$a.PageDataPending
+            if ($p -eq "" -or [string]$a.Page -ne $p) { return }
+            $a.PageDataPending = ""
+            Invoke-PageDataLoad $a $p
+        }, [System.Windows.Threading.DispatcherPriority]::Background) | Out-Null
     }
 
     if (-not $fade) {
@@ -6196,19 +6214,21 @@ function Get-PcSetupStatusBrush($App, [string]$Status) {
     }
 }
 
-function Update-PcSetupView($App) {
+function Render-PcSetupChecks($App, $Checks) {
     if (-not $App.El.ContainsKey("SetupCheckRows")) { return }
     $rowsHost = $App.El.SetupCheckRows
     $rowsHost.Children.Clear()
-    $facts = Get-HardwareFacts
-    $exe = [string]$App.Settings.Exe
-    $heap = -1
-    if ($exe -ne "" -and [IO.File]::Exists($exe) -and (Test-NvidiaGpu ([string]$facts.Gpu))) {
-        try { $heap = Get-UiNvHeapMb $App $facts } catch { $heap = -1 }
+    $list = @($Checks)
+    $App.PcSetupChecks = $list
+    if ($list.Count -eq 0) {
+        $tb = New-Object System.Windows.Controls.TextBlock
+        $tb.Text = if ([bool]$App.PcSetupLoading) { "Checking your PC setup..." } else { "No checks available." }
+        $tb.Foreground = Get-UiBrush $App "Muted"
+        $tb.Margin = New-Object System.Windows.Thickness 0, 4, 0, 8
+        [void]$rowsHost.Children.Add($tb)
+        return
     }
-    $checks = @(Get-PcSetupChecks -Folders $App.Folders -Settings $App.Settings -HeapMb $heap -Facts $facts)
-    $App.PcSetupChecks = $checks
-    foreach ($c in $checks) {
+    foreach ($c in $list) {
         $row = New-Object System.Windows.Controls.Border
         $row.Padding = New-Object System.Windows.Thickness 0, 0, 0, 12
         $grid = New-Object System.Windows.Controls.Grid
@@ -6245,22 +6265,85 @@ function Update-PcSetupView($App) {
         $row.Child = $grid
         [void]$rowsHost.Children.Add($row)
     }
+}
+
+function Update-PcSetupView($App) {
+    if (-not $App.El.ContainsKey("SetupCheckRows")) { return }
+    $facts = Get-HardwareFacts
+    $exe = [string]$App.Settings.Exe
+    $heap = -1
+    if ($exe -ne "" -and [IO.File]::Exists($exe) -and (Test-NvidiaGpu ([string]$facts.Gpu))) {
+        try { $heap = Get-UiNvHeapMb $App $facts } catch { $heap = -1 }
+    }
+    $checks = @(Get-PcSetupChecks -Folders $App.Folders -Settings $App.Settings -HeapMb $heap -Facts $facts)
+    $App.PcSetupLoaded = $true
+    Render-PcSetupChecks $App $checks
     Update-PcSetupSavePicker $App
 }
 
-function Update-PcSetupSavePicker($App, [string]$Extra = "") {
+function Start-UiPcSetupLoad($App, [switch]$Force) {
+    if (-not $App.El.ContainsKey("SetupCheckRows")) { return }
+    $probe = Get-AppOverride $App "NvHeapProbe"
+    if ([bool]$App.Headless -or $null -ne $probe) {
+        Update-PcSetupView $App
+        return
+    }
+    if ([bool]$App.PcSetupLoading) { return }
+    if (-not $Force -and [bool]$App.PcSetupLoaded -and @($App.PcSetupChecks).Count -gt 0) {
+        Render-PcSetupChecks $App $App.PcSetupChecks
+        return
+    }
+    $App.PcSetupLoading = $true
+    if (@($App.PcSetupChecks).Count -eq 0) { Render-PcSetupChecks $App @() }
+    if ($App.El.ContainsKey("SetupRefresh")) { $App.El.SetupRefresh.IsEnabled = $false }
+    $script = @'
+param($Folders, $Settings)
+$facts = Get-HardwareFacts
+$exe = [string]$Settings.Exe
+$heap = -1
+if ($exe -ne "" -and [IO.File]::Exists($exe) -and (Test-NvidiaGpu ([string]$facts.Gpu))) {
+    try { $heap = Get-NvHeapMb $exe } catch { $heap = -1 }
+}
+$checks = @(Get-PcSetupChecks -Folders $Folders -Settings $Settings -HeapMb $heap -Facts $facts)
+$sources = @(Find-PcSetupSaveSources ([string]$Folders.DataDir) "")
+[pscustomobject]@{ Checks = $checks; Sources = $sources }
+'@
+    [void](Start-UiJob $App "pc-setup" $script @($App.Folders, $App.Settings) "Complete-UiPcSetupLoad")
+}
+
+function Complete-UiPcSetupLoad($App, $Result, [string]$ErrorText) {
+    $App.PcSetupLoading = $false
+    $App.PcSetupLoaded = $true
+    if ($App.El.ContainsKey("SetupRefresh")) { $App.El.SetupRefresh.IsEnabled = $true }
+    if ($ErrorText -ne "" -or $null -eq $Result) {
+        Render-PcSetupChecks $App $App.PcSetupChecks
+        Set-Status $App "PC Setup check failed: $ErrorText" "warn"
+        return
+    }
+    $checksOut = if ($null -ne $Result.PSObject.Properties["Checks"] -and $null -ne $Result.Checks) { @($Result.Checks) } else { @() }
+    Render-PcSetupChecks $App $checksOut
+    if ($null -ne $Result.PSObject.Properties["Sources"]) {
+        $App.PcSetupSourcesLoaded = $true
+        $srcOut = if ($null -ne $Result.Sources) { @($Result.Sources) } else { @() }
+        Set-PcSetupSavePickerItems $App $srcOut ""
+    }
+}
+
+function Set-PcSetupSavePickerItems($App, $Sources, [string]$Extra = "") {
     if (-not $App.El.ContainsKey("SetupSavePicker")) { return }
     $current = [string]$App.Folders.DataDir
-    $sources = @(Find-PcSetupSaveSources $current $Extra)
-    $App.PcSetupSaveSources = $sources
+    $rawList = if ($null -ne $Sources) { @($Sources) } else { @() }
+    $list = @($rawList | Where-Object { $null -ne $_ -and $null -ne $_.PSObject.Properties["DataDir"] })
+    $App.PcSetupSaveSources = $list
     $picker = $App.El.SetupSavePicker
     $picker.ItemsSource = $null
     $picker.Items.Clear()
     $picker.DisplayMemberPath = ""
     $picker.SelectedValuePath = ""
     $count = 0
-    foreach ($s in $sources) {
-        $when = if ($null -ne $s.Newest) { ([datetime]$s.Newest).ToLocalTime().ToString("yyyy-MM-dd") } else { "?" }
+    foreach ($s in $list) {
+        $newestVal = if ($null -ne $s.PSObject.Properties["Newest"]) { $s.Newest } else { $null }
+        $when = if ($null -ne $newestVal) { ([datetime]$newestVal).ToLocalTime().ToString("yyyy-MM-dd") } else { "?" }
         $label = "{0} - {1} slots - {2} - {3}" -f [string]$s.Label, [int]$s.Slots, $when, [string]$s.DataDir
         $cbi = New-Object System.Windows.Controls.ComboBoxItem
         $cbi.Content = $label
@@ -6272,12 +6355,12 @@ function Update-PcSetupSavePicker($App, [string]$Extra = "") {
         $picker.SelectedIndex = 0
     } else {
         $cbi = New-Object System.Windows.Controls.ComboBoxItem
-        $cbi.Content = "No other installs found"
+        $cbi.Content = if ([bool]$App.PcSetupSourcesLoading) { "Scanning for other installs..." } else { "No other installs found" }
         $cbi.Tag = ""
         [void]$picker.Items.Add($cbi)
         $picker.SelectedIndex = 0
     }
-    $status = if ($count -eq 0) { "No other installs with story saves were found. Use Browse to pick a folder." } else { "$count save source(s) found." }
+    $status = if ([bool]$App.PcSetupSourcesLoading) { "Scanning for other installs..." } elseif ($count -eq 0) { "No other installs with story saves were found. Use Browse to pick a folder." } else { "$count save source(s) found." }
     if ([string]$Extra -ne "") {
         $resolved = Resolve-SaveDataDir $Extra
         $cur = ""
@@ -6294,6 +6377,34 @@ function Update-PcSetupSavePicker($App, [string]$Extra = "") {
     }
     if ($App.El.ContainsKey("SetupSaveStatus")) { $App.El.SetupSaveStatus.Text = $status }
     if ($App.El.ContainsKey("SetupSaveImport")) { $App.El.SetupSaveImport.IsEnabled = $count -gt 0 }
+}
+
+function Start-UiSaveSourcesLoad($App, [switch]$Force) {
+    if ([bool]$App.Headless) { Update-PcSetupSavePicker $App; return }
+    if ([bool]$App.PcSetupSourcesLoading) { return }
+    if (-not $Force -and [bool]$App.PcSetupSourcesLoaded) {
+        Set-PcSetupSavePickerItems $App $App.PcSetupSaveSources ""
+        return
+    }
+    $App.PcSetupSourcesLoading = $true
+    Set-PcSetupSavePickerItems $App @() ""
+    $dataDir = [string]$App.Folders.DataDir
+    [void](Start-UiJob $App "save-sources" 'param($d) [pscustomobject]@{ Sources = @(Find-PcSetupSaveSources $d "") }' @($dataDir) "Complete-UiSaveSourcesLoad")
+}
+
+function Complete-UiSaveSourcesLoad($App, $Result, [string]$ErrorText) {
+    $App.PcSetupSourcesLoading = $false
+    $App.PcSetupSourcesLoaded = $true
+    $sources = if ($ErrorText -eq "" -and $null -ne $Result -and $null -ne $Result.PSObject.Properties["Sources"] -and $null -ne $Result.Sources) { @($Result.Sources) } else { @() }
+    Set-PcSetupSavePickerItems $App $sources ""
+}
+
+function Update-PcSetupSavePicker($App, [string]$Extra = "") {
+    if (-not $App.El.ContainsKey("SetupSavePicker")) { return }
+    $current = [string]$App.Folders.DataDir
+    $sources = @(Find-PcSetupSaveSources $current $Extra)
+    $App.PcSetupSourcesLoaded = $true
+    Set-PcSetupSavePickerItems $App $sources $Extra
 }
 
 function Update-DlcView($App) {
@@ -6610,7 +6721,7 @@ function Update-SavesView($App) {
             "{0} story save slot(s); newest {1}." -f [int]$story.Slots, $when
         }
     }
-    Update-PcSetupSavePicker $App
+    if ([bool]$App.Headless) { Update-PcSetupSavePicker $App } else { Start-UiSaveSourcesLoad $App }
     if ($App.El.ContainsKey("BackupOn")) {
         $App.Loading = $true
         try {
@@ -6623,8 +6734,8 @@ function Update-SavesView($App) {
 }
 
 function Invoke-UiSetupRefresh($App, $Control, $Info) {
-    Update-PcSetupView $App
-    Set-Status $App "PC Setup checks refreshed." "info"
+    Start-UiPcSetupLoad $App -Force
+    Set-Status $App "Refreshing PC Setup checks..." "info"
 }
 
 function Invoke-UiSetupFixOne($App, [string]$Id) {

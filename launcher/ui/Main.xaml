@@ -334,6 +334,7 @@
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="Game" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
                         <TextBox x:Name="PlayFolder_GameDir" Grid.Column="1" MinHeight="30" Height="30" FontSize="11" VerticalContentAlignment="Center"
+                                 Tag="Path to your game folder (e.g. D:\Games\GTA6)"
                                  ToolTip="Folder holding game_scarlett_master.exe"/>
                         <Button x:Name="PlayBrowse_GameDir" Grid.Column="2" Content="Browse..." Padding="10,0" Margin="8,0,0,0" Tag="GameDir" MinHeight="30" Height="30"/>
                         <Button x:Name="PlayOpen_GameDir" Grid.Column="3" Content="Open" Padding="10,0" Margin="6,0,0,0" Tag="GameDir" MinHeight="30" Height="30"/>
@@ -347,6 +348,7 @@
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="Branch" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
                         <TextBox x:Name="PlayFolder_SourceDir" Grid.Column="1" MinHeight="30" Height="30" FontSize="11" VerticalContentAlignment="Center"
+                                 Tag="Optional: source folder for custom builds"
                                  ToolTip="Source folder where target\diag and target\release builds are found"/>
                         <Button x:Name="PlayBrowse_SourceDir" Grid.Column="2" Content="Browse..." Padding="10,0" Margin="8,0,0,0" Tag="SourceDir" MinHeight="30" Height="30"/>
                         <Button x:Name="PlayOpen_SourceDir" Grid.Column="3" Content="Open" Padding="10,0" Margin="6,0,0,0" Tag="SourceDir" MinHeight="30" Height="30"/>
@@ -601,7 +603,7 @@
                     </CheckBox>
                     <StackPanel Orientation="Horizontal" Margin="54,8,0,0">
                       <TextBlock Style="{StaticResource Caption}" Text="Keep the newest"/>
-                      <TextBox x:Name="BackupKeep" Width="60" Margin="10,0" Padding="6,0" HorizontalContentAlignment="Center"/>
+                      <TextBox x:Name="BackupKeep" Width="60" Margin="10,0" Padding="6,0" HorizontalContentAlignment="Center" Tag="10"/>
                       <TextBlock Style="{StaticResource Caption}" Text="backups (1 to 50)"/>
                     </StackPanel>
                     <TextBlock Style="{StaticResource Caption}" FontSize="11" Margin="54,10,0,0" Text="Restore a previous backup (close the game first)."/>
@@ -631,7 +633,7 @@
                   <StackPanel>
                     <DockPanel Margin="0,0,0,8">
                       <Button x:Name="SaveExportBtn" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Export Current" MinHeight="28" Height="28" Padding="12,0" FontSize="11" Margin="8,0,0,0"/>
-                      <TextBox x:Name="SaveExportNameBox" Height="28" VerticalContentAlignment="Center" ToolTip="Optional name for your saved snapshot"/>
+                      <TextBox x:Name="SaveExportNameBox" Height="28" VerticalContentAlignment="Center" Tag="Enter a save name (optional)..." ToolTip="Optional name for your saved snapshot"/>
                     </DockPanel>
                     <ListBox x:Name="LocalSaveLibList" MinHeight="84" MaxHeight="160" Background="{DynamicResource Field}" BorderBrush="{StaticResource Line}" BorderThickness="1"/>
                     <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
@@ -744,13 +746,26 @@
               <StackPanel x:Name="ModsTabInstalled">
                 <HeaderedContentControl Style="{StaticResource Card}" Header="Mod Loaders &amp; Controls">
                   <StackPanel>
-                    <Border Style="{StaticResource Well}" Padding="10,8" Margin="0,0,0,12">
-                      <WrapPanel VerticalAlignment="Center">
-                        <TextBlock x:Name="ModsViseStatus" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0" Text="VISE: checking..."/>
-                        <Button x:Name="ModsViseInstallBtn" Style="{StaticResource Primary}" Content="Install VISE" MinHeight="24" Height="24" Padding="10,0" FontSize="11" Margin="0,0,18,0"/>
-                        <TextBlock x:Name="ModsViceHookStatus" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0" Text="ViceHook: checking..."/>
-                        <Button x:Name="ModsViceHookInstallBtn" Style="{StaticResource Primary}" Content="Install ViceHook" MinHeight="24" Height="24" Padding="10,0" FontSize="11"/>
-                      </WrapPanel>
+                    <Border Style="{StaticResource Well}" Padding="12,10" Margin="0,0,0,12">
+                      <StackPanel>
+                        <Grid Margin="0,0,0,8">
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                          </Grid.ColumnDefinitions>
+                          <TextBlock x:Name="ModsViseStatus" Grid.Column="0" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Text="VISE: checking..."/>
+                          <Button x:Name="ModsViseInstallBtn" Grid.Column="1" Style="{StaticResource Primary}" Content="Install VISE" MinWidth="126" MinHeight="26" Height="26" Padding="12,0" FontSize="11"/>
+                        </Grid>
+                        <Border Height="1" Background="{StaticResource Line}" Opacity="0.5" Margin="0,0,0,8"/>
+                        <Grid>
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                          </Grid.ColumnDefinitions>
+                          <TextBlock x:Name="ModsViceHookStatus" Grid.Column="0" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Text="ViceHook: checking..."/>
+                          <Button x:Name="ModsViceHookInstallBtn" Grid.Column="1" Style="{StaticResource Primary}" Content="Install ViceHook" MinWidth="126" MinHeight="26" Height="26" Padding="12,0" FontSize="11"/>
+                        </Grid>
+                      </StackPanel>
                     </Border>
                     <WrapPanel VerticalAlignment="Center" Margin="0,0,0,8">
                       <CheckBox x:Name="ModsDisableAll" VerticalAlignment="Center" Margin="0,0,16,6"
@@ -788,6 +803,7 @@
                           <StackPanel x:Name="ModsIniVisualRows"/>
                         </ScrollViewer>
                         <TextBox x:Name="ModsIniEditor" Visibility="Collapsed" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                                 VerticalContentAlignment="Top" Tag="Select a mod config file above to edit its contents"
                                  FontFamily="Consolas" FontSize="11.5" MinHeight="160" MaxHeight="300" TextWrapping="NoWrap" BorderThickness="0"/>
                       </Grid>
                     </Border>
@@ -804,7 +820,7 @@
                         <ColumnDefinition Width="Auto"/>
                       </Grid.ColumnDefinitions>
                       <TextBlock Text="Extra mods folder" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                      <TextBox x:Name="ModsExtraDirBox" Grid.Column="1" IsReadOnly="True" MinHeight="28" Height="28" VerticalContentAlignment="Center" FontSize="11.5"/>
+                      <TextBox x:Name="ModsExtraDirBox" Grid.Column="1" IsReadOnly="True" MinHeight="28" Height="28" VerticalContentAlignment="Center" FontSize="11.5" Tag="No extra mods folder linked"/>
                       <Button x:Name="ModsExtraDirBrowse" Grid.Column="2" Content="Browse..." Padding="10,0" Margin="8,0,0,0" MinHeight="28" Height="28" FontSize="11"/>
                       <Button x:Name="ModsExtraDirClear" Grid.Column="3" Content="Clear" Padding="10,0" Margin="6,0,0,0" MinHeight="28" Height="28" FontSize="11"/>
                     </Grid>
@@ -824,7 +840,7 @@
                     <DockPanel Margin="0,0,0,10">
                       <Button x:Name="ModsCatalogRefresh" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Refresh" Padding="12,0" Margin="8,0,0,0" MinHeight="28" Height="28" FontSize="11"/>
                       <CheckBox x:Name="ModsCatalogVerifiedOnly" DockPanel.Dock="Right" Content="Verified only" VerticalAlignment="Center" Margin="10,0,0,0"/>
-                      <TextBox x:Name="ModsCatalogSearch" Height="28" VerticalContentAlignment="Center" ToolTip="Search mods by name, author, category, or description"/>
+                      <TextBox x:Name="ModsCatalogSearch" Height="28" VerticalContentAlignment="Center" Tag="Search mods by name, author, or category..." ToolTip="Search mods by name, author, category, or description"/>
                     </DockPanel>
                     <WrapPanel Margin="0,0,0,6">
                       <TextBlock Style="{StaticResource Caption}" FontSize="11" Text="Source:" VerticalAlignment="Center" Margin="0,0,8,4"/>
@@ -1468,6 +1484,7 @@
                   </StackPanel>
                   <TextBlock x:Name="ToolArgv" Style="{StaticResource Mono}" FontSize="11" Margin="0,10,0,0" TextWrapping="Wrap" Text=""/>
                   <TextBox x:Name="ToolOutput" MinHeight="120" MaxHeight="220" Margin="0,8,0,0" IsReadOnly="True" TextWrapping="Wrap"
+                           VerticalContentAlignment="Top" Tag="Command output will appear here..."
                            VerticalScrollBarVisibility="Auto" FontFamily="{StaticResource MonoFont}" FontSize="11"/>
                 </StackPanel>
                 <DockPanel>
@@ -1484,6 +1501,7 @@
                     <TextBlock x:Name="ToolAbout" Style="{StaticResource Caption}" Margin="0,8,0,0" TextWrapping="Wrap" Text=""/>
                     <TextBlock Style="{StaticResource Label}" Text="EXTRA ARGS" Margin="0,14,0,6"/>
                     <TextBox x:Name="ToolExtraArgs" MinHeight="32" Height="32" FontSize="12" VerticalContentAlignment="Center"
+                             Tag="Optional extra arguments..."
                              ToolTip="Optional flags after the command, e.g. --status or --used"/>
                   </StackPanel>
                 </DockPanel>
@@ -1553,7 +1571,7 @@
                   <TextBlock Text="Logs folder" FontWeight="SemiBold"/>
                   <TextBlock Style="{StaticResource Caption}" FontSize="11" Text="Defaults to your game folder\logs when that path is set."/>
                 </StackPanel>
-                <TextBox x:Name="LogsDirBox" Grid.Column="1" VerticalAlignment="Center"/>
+                <TextBox x:Name="LogsDirBox" Grid.Column="1" VerticalAlignment="Center" Tag="Path to logs folder (defaults to game folder\logs)"/>
                 <Button x:Name="LogsDirBrowse" Grid.Column="2" Content="Browse..." Padding="12,0" Margin="8,0,0,0" VerticalAlignment="Center"/>
                 <Button x:Name="LogsDirSave" Grid.Column="3" Style="{StaticResource SaveButton}" Content="Save" Padding="16,0" Margin="6,0,0,0" VerticalAlignment="Center"/>
               </Grid>
@@ -1688,7 +1706,7 @@
                       <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <CheckBox x:Name="DiscordRpcCheck" Content="Discord Rich Presence" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                    <TextBox x:Name="DiscordAppIdBox" Grid.Column="1" Height="28" VerticalContentAlignment="Center" ToolTip="Optional Discord Application ID (17-20 digits)"/>
+                    <TextBox x:Name="DiscordAppIdBox" Grid.Column="1" Height="28" VerticalContentAlignment="Center" Tag="Enter your Discord Application ID (17-20 digits)" ToolTip="Optional Discord Application ID (17-20 digits)"/>
                     <CheckBox x:Name="GamepadNavCheck" Grid.Column="2" Content="Gamepad Navigation" VerticalAlignment="Center" Margin="14,0,0,0"/>
                   </Grid>
                   <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
@@ -1743,7 +1761,7 @@
                       <TextBlock Text="Game folder" FontWeight="SemiBold"/>
                       <TextBlock Style="{StaticResource Caption}" FontSize="11" Text="Folder containing your installed Xbox game files"/>
                     </StackPanel>
-                    <TextBox x:Name="Folder_GameDir" Grid.Row="0" Grid.Column="1" VerticalAlignment="Center" Margin="0,0,0,10"/>
+                    <TextBox x:Name="Folder_GameDir" Grid.Row="0" Grid.Column="1" VerticalAlignment="Center" Margin="0,0,0,10" Tag="Path to your game folder (e.g. D:\Games\GTA6)"/>
                     <Button x:Name="Browse_GameDir" Grid.Row="0" Grid.Column="2" VerticalAlignment="Center" Content="Browse..." Padding="12,0" Tag="GameDir" Margin="8,0,0,10"/>
                     <Button x:Name="Open_GameDir" Grid.Row="0" Grid.Column="3" VerticalAlignment="Center" Content="Open" Padding="12,0" Tag="GameDir" Margin="6,0,0,10"/>
 
@@ -1751,7 +1769,7 @@
                       <TextBlock Text="Branch / Build folder" FontWeight="SemiBold"/>
                       <TextBlock Style="{StaticResource Caption}" FontSize="11" Text="Optional source code folder for building Rebar locally"/>
                     </StackPanel>
-                    <TextBox x:Name="Folder_SourceDir" Grid.Row="1" Grid.Column="1" VerticalAlignment="Center"/>
+                    <TextBox x:Name="Folder_SourceDir" Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" Tag="Optional: path to Rebar source folder (only for compiling)"/>
                     <Button x:Name="Browse_SourceDir" Grid.Row="1" Grid.Column="2" VerticalAlignment="Center" Content="Browse..." Padding="12,0" Tag="SourceDir" Margin="8,0,0,0"/>
                     <Button x:Name="Open_SourceDir" Grid.Row="1" Grid.Column="3" VerticalAlignment="Center" Content="Open" Padding="12,0" Tag="SourceDir" Margin="6,0,0,0"/>
                   </Grid>
@@ -1773,7 +1791,7 @@
                         <TextBlock Text="Work folder" FontWeight="SemiBold"/>
                         <TextBlock Style="{StaticResource Caption}" FontSize="11" Text="Builds, runs, and settings. Keep this outside any git repo."/>
                       </StackPanel>
-                      <TextBox x:Name="Folder_Root" Grid.Row="0" Grid.Column="1" VerticalAlignment="Center" Margin="0,0,0,10"/>
+                      <TextBox x:Name="Folder_Root" Grid.Row="0" Grid.Column="1" VerticalAlignment="Center" Margin="0,0,0,10" Tag="Path to Rebar root folder"/>
                       <Button x:Name="Browse_Root" Grid.Row="0" Grid.Column="2" VerticalAlignment="Center" Content="Browse..." Padding="12,0" Tag="Root" Margin="8,0,0,10"/>
                       <Button x:Name="Open_Root" Grid.Row="0" Grid.Column="3" VerticalAlignment="Center" Content="Open" Padding="12,0" Tag="Root" Margin="6,0,0,10"/>
 
@@ -1781,7 +1799,7 @@
                         <TextBlock Text="Data folder" FontWeight="SemiBold"/>
                         <TextBlock Style="{StaticResource Caption}" FontSize="11" Text="Saves, game storage, and crash reports (defaults under Work folder)"/>
                       </StackPanel>
-                      <TextBox x:Name="Folder_DataDir" Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" Margin="0,0,0,10"/>
+                      <TextBox x:Name="Folder_DataDir" Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" Margin="0,0,0,10" Tag="Path to game data and saves folder"/>
                       <Button x:Name="Browse_DataDir" Grid.Row="1" Grid.Column="2" VerticalAlignment="Center" Content="Browse..." Padding="12,0" Tag="DataDir" Margin="8,0,0,10"/>
                       <Button x:Name="Open_DataDir" Grid.Row="1" Grid.Column="3" VerticalAlignment="Center" Content="Open" Padding="12,0" Tag="DataDir" Margin="6,0,0,10"/>
 
@@ -1789,7 +1807,7 @@
                         <TextBlock Text="Cache folder" FontWeight="SemiBold"/>
                         <TextBlock Style="{StaticResource Caption}" FontSize="11" Text="Shader and pipeline cache (defaults under the work folder)"/>
                       </StackPanel>
-                      <TextBox x:Name="Folder_CacheDir" Grid.Row="2" Grid.Column="1" VerticalAlignment="Center" Margin="0,0,0,10"/>
+                      <TextBox x:Name="Folder_CacheDir" Grid.Row="2" Grid.Column="1" VerticalAlignment="Center" Margin="0,0,0,10" Tag="Path to shader cache folder"/>
                       <Button x:Name="Browse_CacheDir" Grid.Row="2" Grid.Column="2" VerticalAlignment="Center" Content="Browse..." Padding="12,0" Tag="CacheDir" Margin="8,0,0,10"/>
                       <Button x:Name="Open_CacheDir" Grid.Row="2" Grid.Column="3" VerticalAlignment="Center" Content="Open" Padding="12,0" Tag="CacheDir" Margin="6,0,0,10"/>
 
@@ -1797,7 +1815,7 @@
                         <TextBlock Text="FidelityFX folder" FontWeight="SemiBold"/>
                         <TextBlock Style="{StaticResource Caption}" FontSize="11" Text="Optional folder for the FSR upscaler DLL"/>
                       </StackPanel>
-                      <TextBox x:Name="Folder_FidelityFxDir" Grid.Row="3" Grid.Column="1" VerticalAlignment="Center"/>
+                      <TextBox x:Name="Folder_FidelityFxDir" Grid.Row="3" Grid.Column="1" VerticalAlignment="Center" Tag="Optional: path to AMD FidelityFX SDK folder"/>
                       <Button x:Name="Browse_FidelityFxDir" Grid.Row="3" Grid.Column="2" VerticalAlignment="Center" Content="Browse..." Padding="12,0" Tag="FidelityFxDir" Margin="8,0,0,0"/>
                       <Button x:Name="Open_FidelityFxDir" Grid.Row="3" Grid.Column="3" VerticalAlignment="Center" Content="Open" Padding="12,0" Tag="FidelityFxDir" Margin="6,0,0,0"/>
                     </Grid>
@@ -1846,7 +1864,7 @@
                                Text="Needs Save run logs (Logs page)."/>
                     <StackPanel Orientation="Horizontal" Margin="54,8,0,0">
                       <TextBlock Style="{StaticResource Caption}" Text="Screenshot every"/>
-                      <TextBox x:Name="ShotEvery" Width="60" Margin="10,0" Padding="6,0" HorizontalContentAlignment="Center"/>
+                      <TextBox x:Name="ShotEvery" Width="60" Margin="10,0" Padding="6,0" HorizontalContentAlignment="Center" Tag="0"/>
                       <TextBlock Style="{StaticResource Caption}" Text="seconds"/>
                     </StackPanel>
                     <Border Height="1" Background="{StaticResource Line}" Margin="0,16" Opacity="0.7"/>
@@ -1858,7 +1876,7 @@
                     </CheckBox>
                     <StackPanel Orientation="Horizontal" Margin="54,8,0,0">
                       <TextBlock Style="{StaticResource Caption}" Text="Stop when free RAM is under"/>
-                      <TextBox x:Name="GuardGB" Width="60" Margin="10,0" Padding="6,0" HorizontalContentAlignment="Center"/>
+                      <TextBox x:Name="GuardGB" Width="60" Margin="10,0" Padding="6,0" HorizontalContentAlignment="Center" Tag="0.6"/>
                       <TextBlock Style="{StaticResource Caption}" Text="GB"/>
                     </StackPanel>
                     <Border Height="1" Background="{StaticResource Line}" Margin="0,16" Opacity="0.7"/>
@@ -1887,7 +1905,7 @@
                           <ColumnDefinition Width="8"/>
                           <ColumnDefinition Width="120"/>
                         </Grid.ColumnDefinitions>
-                        <TextBox x:Name="StemFilter" MinHeight="30" Height="30" FontSize="12" VerticalContentAlignment="Center" ToolTip="Filter the switch list by name (e.g. FILE_PHYSICAL)"/>
+                        <TextBox x:Name="StemFilter" MinHeight="30" Height="30" FontSize="12" VerticalContentAlignment="Center" Tag="Filter switches by name (e.g. HDR, UPSCALER)..." ToolTip="Filter the switch list by name (e.g. FILE_PHYSICAL)"/>
                         <ComboBox x:Name="StemTier" Grid.Column="2" MinHeight="30" Height="30" FontSize="12" ToolTip="Filter the switch list by catalog tier"/>
                       </Grid>
                       <Border Style="{StaticResource Well}" Padding="4">
@@ -1911,7 +1929,7 @@
                       <DockPanel>
                         <Button x:Name="LockRemove" DockPanel.Dock="Right" Content="Remove" Padding="12,0" Margin="6,0,0,0" ToolTip="Stop watching the selected lock file"/>
                         <Button x:Name="LockAdd" DockPanel.Dock="Right" Content="Add" Padding="12,0" Margin="8,0,0,0" ToolTip="Watch this lock file (a full path)"/>
-                        <TextBox x:Name="LockNew" ToolTip="Full path of a lock file, like C:\jobs\busy.lock"/>
+                        <TextBox x:Name="LockNew" Tag="Full path to lock file (e.g. C:\jobs\busy.lock)" ToolTip="Full path of a lock file, like C:\jobs\busy.lock"/>
                       </DockPanel>
                       <TextBlock x:Name="LockProblems" Style="{StaticResource Caption}" FontSize="11" Margin="0,8,0,0" Text="Launch and preload also take a lock in the work folder while they run."/>
                     </StackPanel>

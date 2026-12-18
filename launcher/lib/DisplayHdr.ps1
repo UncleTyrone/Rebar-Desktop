@@ -169,7 +169,8 @@ function Get-DisplayMonitors {
             DisplayLabel  = "$pri ($($sc.Bounds.Width)x$($sc.Bounds.Height)) - $hdrTag"
         })
     }
-    $list.ToArray()
+    # Always place Windows' Primary display first so it is the default active display.
+    @($list | Sort-Object -Property @{ Expression = { if ($_.Primary) { 0 } else { 1 } } }, Index)
 }
 
 function Move-WindowHandleToMonitor([IntPtr]$Hwnd, $Monitor) {
@@ -240,14 +241,17 @@ function Update-DisplayHdrUi($App) {
             $e.DisplayMonitorPicker.SelectedValuePath = ""
             $pref = [string]$App.Settings.PreferredMonitorId
             $pick = $null
+            $primaryPick = $null
             foreach ($mon in $monitors) {
                 $cbi = New-Object System.Windows.Controls.ComboBoxItem
                 $cbi.Content = [string]$mon.DisplayLabel
                 $cbi.Tag = $mon
                 [void]$e.DisplayMonitorPicker.Items.Add($cbi)
+                if ([bool]$mon.Primary -and $null -eq $primaryPick) { $primaryPick = $cbi }
                 if ($pref -ne "" -and [string]$mon.Id -eq $pref) { $pick = $cbi }
             }
             if ($null -ne $pick) { $e.DisplayMonitorPicker.SelectedItem = $pick }
+            elseif ($null -ne $primaryPick) { $e.DisplayMonitorPicker.SelectedItem = $primaryPick }
             elseif ($e.DisplayMonitorPicker.Items.Count -gt 0) { $e.DisplayMonitorPicker.SelectedIndex = 0 }
             else {
                 $cbi = New-Object System.Windows.Controls.ComboBoxItem
@@ -260,7 +264,8 @@ function Update-DisplayHdrUi($App) {
     }
     if ($e.ContainsKey("DisplayHdrStatus")) {
         $selItem = if ($e.ContainsKey("DisplayMonitorPicker")) { $e.DisplayMonitorPicker.SelectedItem } else { $null }
-        $sel = if ($null -ne $selItem -and $null -ne $selItem.Tag) { $selItem.Tag } elseif ($monitors.Count -gt 0) { $monitors[0] } else { $null }
+        $primaryMon = @($monitors | Where-Object { [bool]$_.Primary }) | Select-Object -First 1
+        $sel = if ($null -ne $selItem -and $null -ne $selItem.Tag) { $selItem.Tag } elseif ($null -ne $primaryMon) { $primaryMon } elseif ($monitors.Count -gt 0) { $monitors[0] } else { $null }
         if ($null -ne $sel) {
             $e.DisplayHdrStatus.Text = "Active display: $($sel.DisplayLabel)"
         }

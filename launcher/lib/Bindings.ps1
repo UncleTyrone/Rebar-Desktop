@@ -225,7 +225,7 @@ function Show-BindingsEditorDialog($App) {
         $c2 = New-Object System.Windows.Controls.ColumnDefinition; $c2.Width = New-Object System.Windows.GridLength(1, [System.Windows.GridUnitType]::Star)
         [void]$row.ColumnDefinitions.Add($c1); [void]$row.ColumnDefinitions.Add($c2)
         $lb = New-Object System.Windows.Controls.TextBlock; $lb.Text = $scKey; $lb.Foreground = Get-UiBrush $App "Teal"; $lb.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
-        $tb = New-Object System.Windows.Controls.TextBox; $tb.Text = [string]$vals[$scKey]; $tb.Height = 26
+        $tb = New-Object System.Windows.Controls.TextBox; $tb.Text = [string]$vals[$scKey]; $tb.Height = 26; $tb.Tag = "Enter sensitivity value..."
         [System.Windows.Controls.Grid]::SetColumn($tb, 1)
         [void]$row.Children.Add($lb); [void]$row.Children.Add($tb)
         [void]$sp.Children.Add($row)
@@ -241,7 +241,7 @@ function Show-BindingsEditorDialog($App) {
         $c3 = New-Object System.Windows.Controls.ColumnDefinition; $c3.Width = [System.Windows.GridLength]::Auto
         [void]$row.ColumnDefinitions.Add($c1); [void]$row.ColumnDefinitions.Add($c2); [void]$row.ColumnDefinitions.Add($c3)
         $lb = New-Object System.Windows.Controls.TextBlock; $lb.Text = "$($act.Label) ($($act.Key))"; $lb.Foreground = Get-UiBrush $App "Text"; $lb.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
-        $tb = New-Object System.Windows.Controls.TextBox; $tb.Text = [string]$vals[$act.Key]; $tb.Height = 26
+        $tb = New-Object System.Windows.Controls.TextBox; $tb.Text = [string]$vals[$act.Key]; $tb.Height = 26; $tb.Tag = "Press Record or type key..."
         $rb = New-Object System.Windows.Controls.Button; $rb.Content = "Record"; $rb.Height = 26; $rb.Padding = New-Object System.Windows.Thickness(10, 0, 10, 0); $rb.Margin = New-Object System.Windows.Thickness(6, 0, 0, 0)
         $rb.Tag = @{ Box = $tb; Label = $act.Label; Win = $win }
         $rb.add_Click({

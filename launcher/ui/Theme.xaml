@@ -1016,10 +1016,25 @@
                 <GradientStop Color="#705A4578" Offset="1"/>
               </LinearGradientBrush>
             </Border.BorderBrush>
-            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center"
-                          Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
+            <Grid>
+              <TextBlock x:Name="Placeholder"
+                         Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
+                         Margin="{TemplateBinding Padding}" Padding="2,0,0,0"
+                         VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                         HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                         Foreground="{StaticResource Dim}" Opacity="0.72"
+                         IsHitTestVisible="False" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
+              <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                            Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
+            </Grid>
           </Border>
           <ControlTemplate.Triggers>
+            <Trigger Property="Text" Value="">
+              <Setter TargetName="Placeholder" Property="Visibility" Value="Visible"/>
+            </Trigger>
+            <Trigger Property="Text" Value="{x:Null}">
+              <Setter TargetName="Placeholder" Property="Visibility" Value="Visible"/>
+            </Trigger>
             <!-- Keep FlowEdge brush intact on hover so the traveling wash stays. -->
             <Trigger Property="IsMouseOver" Value="True">
               <Setter TargetName="Bd" Property="Background" Value="#1A1428"/>
