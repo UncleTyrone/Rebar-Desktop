@@ -79,9 +79,24 @@ function Sync-UiShellPreferences($App) {
 
 function Apply-UiShellPreferences($App) {
     $s = $App.Settings
-    try { [void](Apply-RebarTheme $App.Root $App.Window ([string]$s.Theme)) } catch { }
-    try { [void](Apply-RebarUiScale $App.Root ([int]$s.UiScale)) } catch { }
-    try { Set-UiSidebarCollapsed $App ([bool]$s.SidebarCollapsed) } catch { }
+    $resolvedTheme = Resolve-RebarTheme ([string]$s.Theme)
+    # Default Vice-Sunset Dark is already active from Theme.xaml; only swap brushes when light or explicitly changed.
+    if ($resolvedTheme -ne "dark") {
+        try { [void](Apply-RebarTheme $App.Root $App.Window ([string]$s.Theme)) } catch { }
+    } elseif ($null -ne $App.Window -and -not [bool]$App.Headless) {
+        try {
+            $App.Window.Dispatcher.BeginInvoke([System.Windows.Threading.DispatcherPriority]::ApplicationIdle, [Action]{
+                $a = Get-RebarApp
+                if ($null -ne $a -and $null -ne $a.Window) { Set-WindowImmersiveDarkMode $a.Window $true }
+            }) | Out-Null
+        } catch { }
+    }
+    if ([int]$s.UiScale -ne 100) {
+        try { [void](Apply-RebarUiScale $App.Root ([int]$s.UiScale)) } catch { }
+    }
+    if ([bool]$s.SidebarCollapsed) {
+        try { Set-UiSidebarCollapsed $App $true } catch { }
+    }
     if ([string]$s.Language -ne "" -and [string]$s.Language -ne "en") {
         try { [void](Apply-RebarLocalization $App.Window $App.Root ([string]$App.AppRoot) ([string]$s.Language)) } catch { }
     }

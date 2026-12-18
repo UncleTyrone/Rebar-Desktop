@@ -2062,6 +2062,7 @@ function Connect-RebarHandlers($App) {
     }
     if ($e.ContainsKey("CreateDesktopShortcutBtn")) { Add-UiHandler $e.CreateDesktopShortcutBtn "Click" "Invoke-UiCreateDesktopShortcut" }
     if ($e.ContainsKey("AutoFindGameBtn")) { Add-UiHandler $e.AutoFindGameBtn "Click" "Invoke-UiAutoFindGame" }
+    if ($e.ContainsKey("ScanStorageBtn")) { Add-UiHandler $e.ScanStorageBtn "Click" "Invoke-UiScanStorage" }
     if ($e.ContainsKey("CoolStartResetBtn")) { Add-UiHandler $e.CoolStartResetBtn "Click" "Invoke-UiCoolStart" }
     if ($e.ContainsKey("LogsExportSanitized")) { Add-UiHandler $e.LogsExportSanitized "Click" "Invoke-UiExportSanitizedLog" }
     foreach ($mt in "ModsTabBtnInstalled", "ModsTabBtnPortwatch", "ModsTabBtnCurated", "ModsTabBtnBrowser") {
@@ -2302,8 +2303,15 @@ function Invoke-UiWindowLoaded($App, $Control, $Info) {
     $App.RunTimer.Start()
     $App.PollTimer.Start()
     Apply-UiShellPreferences $App
-    Start-RebarGamepadNavigation $App
     Update-PlaytimeUi $App
+    if (-not [bool]$App.Headless -and [bool]$App.Settings.GamepadNavEnabled) {
+        try {
+            $App.Window.Dispatcher.BeginInvoke([System.Windows.Threading.DispatcherPriority]::ApplicationIdle, [Action]{
+                $a = Get-RebarApp
+                if ($null -ne $a) { Start-RebarGamepadNavigation $a }
+            }) | Out-Null
+        } catch { }
+    }
     if ($App.OfferLegacyRoot -ne "") { Request-LegacyRoot $App }
     if ($App.Notes.Count -gt 0) {
         [void](Show-RebarDialog -Title "Saved settings reset" -Kind "warn" -Message "Some saved values were invalid and reset to defaults. Review them in Settings." -Details ($App.Notes -join "`r`n"))

@@ -189,7 +189,7 @@ function Find-GameDumpFolders([string[]]$Roots = @(), [int]$MaxDepth = 3) {
 
 # ---------------------------------------------------------------- UI Handlers for Milestone 5 Settings & Diagnostics
 
-function Update-SocialAndStorageUi($App) {
+function Update-SocialAndStorageUi($App, [bool]$RunStorageScan = $false) {
     $e = $App.El
     $s = $App.Settings
     $wasLoading = $App.Loading
@@ -200,11 +200,25 @@ function Update-SocialAndStorageUi($App) {
         if ($e.ContainsKey("GamepadNavCheck")) { $e.GamepadNavCheck.IsChecked = [bool]$s.GamepadNavEnabled }
     } finally { $App.Loading = $wasLoading }
     if ($e.ContainsKey("StorageSummaryText")) {
-        $bd = Get-RebarStorageBreakdown "" ([string]$App.Folders.CacheDir)
-        $parts = @($bd.Buckets | Where-Object { $_.Bytes -gt 0 } | ForEach-Object { "$($_.Name): $($_.SizeMB) MB" })
-        $e.StorageSummaryText.Text = if ($parts.Count -gt 0) { "Total: $($bd.TotalMB) MB  (" + ($parts -join " | ") + ")" } else { "Total launcher storage: 0 MB" }
+        if ($RunStorageScan) {
+            $bd = Get-RebarStorageBreakdown "" ([string]$App.Folders.CacheDir)
+            $parts = @($bd.Buckets | Where-Object { $_.Bytes -gt 0 } | ForEach-Object { "$($_.Name): $($_.SizeMB) MB" })
+            $summary = if ($parts.Count -gt 0) { "Total: $($bd.TotalMB) MB  (" + ($parts -join " | ") + ")" } else { "Total launcher storage: 0 MB" }
+            $App["LastStorageSummary"] = $summary
+            $e.StorageSummaryText.Text = $summary
+        } elseif ($App.ContainsKey("LastStorageSummary") -and [string]$App["LastStorageSummary"] -ne "") {
+            $e.StorageSummaryText.Text = [string]$App["LastStorageSummary"]
+        } else {
+            $e.StorageSummaryText.Text = "Click 'Scan Storage' to calculate shader cache, logs, backups, and mods size."
+        }
     }
     Update-PlaytimeUi $App
+}
+
+function Invoke-UiScanStorage($App, $Control, $Info) {
+    Set-Status $App "Scanning launcher storage and shader cache..." "info"
+    Update-SocialAndStorageUi $App $true
+    Set-Status $App "Storage scan complete." "ok"
 }
 
 function Invoke-UiSocialSettingsChanged($App, $Control, $Info) {
@@ -245,7 +259,7 @@ function Invoke-UiCoolStart($App, $Control, $Info) {
         -Buttons @("Clear Caches", "Cancel")
     if ($ans -ne "Clear Caches") { return }
     $res = Invoke-RebarCoolStart "" ([string]$App.Folders.CacheDir)
-    Update-SocialAndStorageUi $App
+    Update-SocialAndStorageUi $App $true
     Set-Status $App "Cool Start complete: freed $($res.FreedMB) MB." "ok"
 }
 

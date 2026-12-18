@@ -1670,6 +1670,7 @@
                   <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                     <Button x:Name="CreateDesktopShortcutBtn" Content="Create Desktop Shortcut (.lnk)" MinHeight="28" Height="28" Padding="12,0" FontSize="11" Margin="0,0,8,0"/>
                     <Button x:Name="AutoFindGameBtn" Content="Auto-Find Game Dump" MinHeight="28" Height="28" Padding="12,0" FontSize="11" Margin="0,0,8,0"/>
+                    <Button x:Name="ScanStorageBtn" Content="Scan Storage" MinHeight="28" Height="28" Padding="12,0" FontSize="11" Margin="0,0,8,0"/>
                     <Button x:Name="CoolStartResetBtn" Content="Cool Start (Clear Caches Only)" MinHeight="28" Height="28" Padding="12,0" FontSize="11"/>
                   </StackPanel>
                   <TextBlock x:Name="StorageSummaryText" Style="{StaticResource Caption}" FontSize="11" TextWrapping="Wrap" Text=""/>

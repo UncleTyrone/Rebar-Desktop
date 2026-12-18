@@ -60,10 +60,26 @@ function Get-DirectoryStats([string]$Path) {
     if ([string]::IsNullOrWhiteSpace($Path) -or -not [IO.Directory]::Exists($Path)) {
         return [pscustomobject]@{ Exists = $false; FileCount = 0; Bytes = 0L }
     }
-    $files = @(Get-ChildItem -LiteralPath $Path -Recurse -File -ErrorAction SilentlyContinue)
+    $count = 0
     $bytes = 0L
-    foreach ($f in $files) { $bytes += $f.Length }
-    [pscustomobject]@{ Exists = $true; FileCount = $files.Count; Bytes = $bytes }
+    $stack = New-Object 'System.Collections.Generic.Stack[string]'
+    $stack.Push($Path)
+    while ($stack.Count -gt 0) {
+        $dir = $stack.Pop()
+        try {
+            $di = New-Object System.IO.DirectoryInfo($dir)
+            foreach ($fi in $di.EnumerateFiles()) {
+                $count++
+                $bytes += $fi.Length
+            }
+            foreach ($sub in $di.EnumerateDirectories()) {
+                if (($sub.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0) {
+                    $stack.Push($sub.FullName)
+                }
+            }
+        } catch { }
+    }
+    [pscustomobject]@{ Exists = $true; FileCount = $count; Bytes = $bytes }
 }
 
 function Invoke-FolderSwap([string]$ActivePath, [string]$IncomingPath) {
