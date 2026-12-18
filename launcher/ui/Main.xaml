@@ -136,8 +136,8 @@
 
       <!-- navigation rail -->
       <Border Grid.Column="0" BorderThickness="0,0,1,0" BorderBrush="{StaticResource Line}" Background="{DynamicResource RailWash}">
-        <DockPanel Margin="12,16,12,14">
-          <Button x:Name="SidebarToggle" DockPanel.Dock="Bottom" Content="Collapse menu" MinHeight="28" Height="28" FontSize="11" Padding="8,0" Margin="0,10,0,0"
+        <DockPanel Margin="10,10,10,10">
+          <Button x:Name="SidebarToggle" DockPanel.Dock="Bottom" Content="Collapse menu" MinHeight="28" Height="28" FontSize="11" Padding="8,0" Margin="0,8,0,0"
                   ToolTip="Collapse navigation rail to icons"/>
           <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel>
