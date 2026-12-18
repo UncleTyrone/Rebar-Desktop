@@ -1,23 +1,21 @@
-# get-mfg-unlocker.ps1 - fetches MFG Unlocker, the external mod that lets DLSS frame generation run on GeForce RTX 20
-# and 30 cards (RTX 40/50 use the unlocker built into rebar.exe and need no external file).
+# get-mfg-unlocker.ps1 - fetches Universal MFG-Unlocker, the external mod that unlocks Multi Frame Generation on
+# GeForce RTX 20, 30, and 40 cards (RTX 50 cards have native Blackwell MFG and need no external file).
 #
 # WHAT: MFGUnlocker.dll of github.com/dashdogy/MFG-Unlocker (someone else's MIT-licensed mod, about 5 MB; not tested
-#       by the Rebar project) and its licence/notice files. Release v1.7.2 is the default (-Version 1.7.3 is also
+#       by the Rebar project) and its licence/notice files. Release v1.7.3 is the default (-Version 1.7.2 is also
 #       pinned): the zip and the DLL in it are checked against the SHA-256 the mod's author published with that
 #       release (SHA256SUMS.txt) and nothing else is kept.
 # FROM: https://github.com/dashdogy/MFG-Unlocker/releases/download/v<version>/MFGUnlocker-v<version>.zip
 # LICENCE: the mod's own (MIT; any notices in the zip are saved beside the DLL). This repository does not carry it.
-# WHERE: <folder of rebar.exe>\mfg\ . rebar.exe looks for winmm.dll or MFGUnlocker.dll in mfg\ beside it, in mfg\ of
-#       its parent folder, and in %LOCALAPPDATA%\rebar\{mfg,mfg-unlocker} (apps/rebar/src/mods.rs); it loads the file
-#       only with REBAR_MFG_UNLOCKER=1 (the F10 menu's MFG Unlocker row), or REBAR_MFG_UNLOCKER_DLL=<file> names it.
-#       It also needs Streamline's files (get-nvidia-dlss.ps1). If mfg\ beside rebar.exe is not writable, -Fallback
-#       (or -To) uses %LOCALAPPDATA%\rebar\mfg-unlocker, which rebar.exe finds without any variable.
+# WHERE: <folder of rebar.exe>\mfg\ . Rebar loads the DLL when REBAR_MFG_UNLOCKER=<path to MFGUnlocker.dll> is set
+#       (launchers auto-wire mfg\ beside rebar.exe or %LOCALAPPDATA%\rebar\mfg). It also needs NVIDIA Streamline
+#       (get-nvidia-dlss.ps1). If mfg\ beside rebar.exe is not writable, -Fallback uses %LOCALAPPDATA%\rebar\mfg-unlocker.
 #
 # CHECKS: the zip and the DLL against the published SHA-256, and that the DLL is a 64-bit PE file. (The mod is not
 #       Authenticode-signed.) A file that fails is removed, never installed.
 #
 # USAGE:  get-mfg-unlocker.ps1 [-ExeDir <folder of rebar.exe>] [-Exe <path to rebar.exe>] [-To <folder>] [-Force]
-#                              [-Check] [-Fallback] [-Version 1.7.2|1.7.3] [-Proxy <url>] [-Log <file>]
+#                              [-Check] [-Fallback] [-Version 1.7.3|1.7.2] [-Proxy <url>] [-Log <file>]
 #   -To       the folder to put the file in (default <ExeDir>\mfg)
 #   -Check    report only; exit 0 if present and valid (or not needed on this PC), 2 if not
 # EXIT CODES: 0 ok (including "already supplied, nothing to do")  1 bad arguments  2 -Check: not present
@@ -30,7 +28,7 @@ param(
     [switch]$Force,
     [switch]$Check,
     [switch]$Fallback,
-    [string]$Version = '1.7.2',
+    [string]$Version = '1.7.3',
     [string]$Proxy = '',
     [string]$Log = '',
     [switch]$SkipSignatureCheck

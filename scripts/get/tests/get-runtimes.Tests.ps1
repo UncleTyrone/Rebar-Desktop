@@ -75,6 +75,18 @@ function New-Rig {
 $dlssNames = 'nvngx_dlss.dll', 'nvngx_dlssg.dll'
 $slNames = 'sl.interposer.dll', 'sl.common.dll', 'sl.dlss_g.dll', 'sl.reflex.dll', 'sl.pcl.dll'
 $fsrNames = 'amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll', 'amd_fidelityfx_framegeneration_dx12.dll'
+$xessNames = 'libxess.dll', 'libxess_fg.dll', 'libxell.dll'
+$int8Names = @(
+    'dlssg_sm86.dll',
+    'dlssg_sm86\backend\sm86_backend.dll',
+    'dlssg_sm86\kernels\fg_kernels.dll',
+    'dlssg_sm86\runtime\nvngx_dlssg.dll',
+    'dlssg_sm86\sr\nvngx_dlss.dll',
+    'dlssg_sm86\sr\sr_kernels.dll',
+    'dlssg_sm86\rr\nvngx_dlssd.dll',
+    'dlssg_sm86\rr\rr_kernels.dll'
+)
+$allRuntimeIds = 'd3d12', 'sdl', 'dlss', 'dlss-rr', 'dlss-latewarp', 'dlss-nr', 'dlss-nr-compat', 'dlss-int8', 'streamline', 'fsr', 'xess', 'mfg', 'shaders'
 
 function Add-Files { param([string]$Dir, [string[]]$Names) foreach ($n in $Names) { New-FakePe (Join-Path $Dir $n) } }
 
@@ -82,8 +94,12 @@ function Add-Files { param([string]$Dir, [string[]]$Names) foreach ($n in $Names
 function Add-Full {
     param($Rig)
     New-FakeAgility (Join-Path $Rig.Bin 'D3D12\D3D12Core.dll')
-    Add-Files (Join-Path $Rig.Bin 'dlss') ($dlssNames + $slNames)
+    Add-Files $Rig.Bin @('SDL3.dll')
+    Add-Files (Join-Path $Rig.Bin 'dlss') ($dlssNames + $slNames + @('nvngx_dlssd.dll', 'nvngx_latewarp.dll', 'nvngx_dlssnr.dll'))
+    Add-Files (Join-Path $Rig.Bin 'dlss-nr-compat') @('nvngx_dlssnr.dll')
+    Add-Files (Join-Path $Rig.Bin 'dlss-int8') $int8Names
     Add-Files (Join-Path $Rig.Bin 'fsr') $fsrNames
+    Add-Files (Join-Path $Rig.Bin 'xess') $xessNames
     Add-Files (Join-Path $Rig.Bin 'mfg') @('MFGUnlocker.dll')
     $sr = Join-Path $Rig.Bin 'shader-replace'
     New-Item -ItemType Directory -Force -Path $sr | Out-Null
@@ -281,10 +297,11 @@ Write-Section 'status: an empty rig'
 $rig = New-Rig 'empty'
 $s = Get-Status @('-ExeDir', $rig.Bin) @{ LOCALAPPDATA = $rig.Local }
 Assert-Eq $s.Exit 0 'status exits 0'
-Assert-Eq $s.Lines.Count 6 'status prints exactly six lines'
-Assert-Eq (($s.Map.Keys) -join ',') 'd3d12,dlss,streamline,fsr,mfg,shaders' 'status ids are in the fixed order'
-foreach ($id in 'd3d12', 'dlss', 'streamline', 'fsr', 'mfg', 'shaders') {
-    Assert-Eq $s.Map[$id].State 'MISSING' "$id is MISSING in an empty rig"
+Assert-Eq $s.Lines.Count 13 'status prints all thirteen runtime lines'
+Assert-Eq (($s.Map.Keys) -join ',') ($allRuntimeIds -join ',') 'status ids are in the fixed order'
+foreach ($id in $allRuntimeIds) {
+    $wantState = if ($id -eq 'dlss-nr') { 'NOTNEEDED' } else { 'MISSING' }
+    Assert-Eq $s.Map[$id].State $wantState "$id is $wantState in an empty RTX 3080 rig"
     Assert-True ($s.Map[$id].Detail.Length -gt 20) "$id has a detail sentence"
     Assert-True ($s.Map[$id].Where -ne '') "$id has a where"
 }
@@ -298,11 +315,15 @@ Write-Section 'status: a full rig'
 $rig = New-Rig 'full'
 Add-Full $rig
 $s = Get-Status @('-ExeDir', $rig.Bin) @{ LOCALAPPDATA = $rig.Local }
-foreach ($id in 'd3d12', 'dlss', 'streamline', 'fsr', 'mfg', 'shaders') { Assert-Eq $s.Map[$id].State 'OK' "$id is OK in a full rig" }
+foreach ($id in $allRuntimeIds) { Assert-Eq $s.Map[$id].State 'OK' "$id is OK in a full rig" }
 Assert-Eq $s.Map['d3d12'].Where (Join-Path $rig.Bin 'D3D12') 'd3d12 where'
+Assert-Eq $s.Map['sdl'].Where $rig.Bin 'sdl where'
 Assert-Eq $s.Map['dlss'].Where (Join-Path $rig.Bin 'dlss') 'dlss where'
+Assert-Eq $s.Map['dlss-nr-compat'].Where (Join-Path $rig.Bin 'dlss-nr-compat') 'dlss-nr-compat where'
+Assert-Eq $s.Map['dlss-int8'].Where (Join-Path $rig.Bin 'dlss-int8') 'dlss-int8 where'
 Assert-Eq $s.Map['streamline'].Where (Join-Path $rig.Bin 'dlss') 'streamline is found in the flat dlss folder'
 Assert-Eq $s.Map['fsr'].Where (Join-Path $rig.Bin 'fsr') 'fsr where'
+Assert-Eq $s.Map['xess'].Where (Join-Path $rig.Bin 'xess') 'xess where'
 Assert-Eq $s.Map['mfg'].Where (Join-Path $rig.Bin 'mfg') 'mfg where'
 Assert-Eq $s.Map['shaders'].Where (Join-Path $rig.Bin 'shader-replace') 'shaders where'
 Assert-True ($s.Map['d3d12'].Detail -match '1\.620\.2\.0') 'd3d12 detail names the version read from the file'
@@ -310,14 +331,14 @@ Assert-True ($s.Map['d3d12'].Detail -match '1\.620\.2\.0') 'd3d12 detail names t
 Write-Section 'status: -Json'
 $r = Invoke-Script $orch @('-Status', '-Json', '-ExeDir', $rig.Bin) @{ LOCALAPPDATA = $rig.Local }
 $j = $r.Out | ConvertFrom-Json
-Assert-Eq @($j).Count 6 'json has six entries'
+Assert-Eq @($j).Count 13 'json has thirteen entries'
 Assert-Eq $j[0].id 'd3d12' 'json first id'
 Assert-Eq $j[3].state 'OK' 'json state'
 Assert-True ($r.Out -notmatch '[^\x00-\x7F]') 'json is ASCII'
 $one = New-Rig 'json-one'
 $r1 = Invoke-Script $orch @('-Status', '-Json', '-ExeDir', $one.Bin) @{ LOCALAPPDATA = $one.Local }
 $j1 = $r1.Out | ConvertFrom-Json
-Assert-Eq @($j1).Count 6 'json is an array'
+Assert-Eq @($j1).Count 13 'json is an array'
 
 # =================================================================================================================
 Write-Section 'd3d12: version, signature, PE, place'
@@ -515,12 +536,20 @@ Assert-Eq $m['d3d12'].State 'MISSING' 'AMD: d3d12 is still needed'
 Assert-True ($m['dlss'].Detail -match 'NVIDIA RTX') 'NOTNEEDED detail says why'
 $m = Get-GpuStatus 'NVIDIA GeForce RTX 4070 Ti' $rg
 Assert-Eq $m['dlss'].State 'MISSING' 'RTX 40: dlss needed'
-Assert-Eq $m['mfg'].State 'NOTNEEDED' 'RTX 40: mfg is built in'
-Assert-True ($m['mfg'].Detail -match 'built-in') 'RTX 40 detail says built-in'
+Assert-Eq $m['mfg'].State 'MISSING' 'RTX 40: Universal MFG-Unlocker needed in pure vodka'
+Assert-Eq $m['dlss-nr'].State 'NOTNEEDED' 'RTX 40: signed dlss-nr is RTX 50 only'
+Assert-Eq $m['dlss-nr-compat'].State 'MISSING' 'RTX 40: dlss-nr-compat (openNR) applies'
+Assert-Eq $m['dlss-int8'].State 'NOTNEEDED' 'RTX 40: dlss-int8 is RTX 20/30 only'
 $m = Get-GpuStatus 'NVIDIA GeForce RTX 5080' $rg
-Assert-Eq $m['mfg'].State 'NOTNEEDED' 'RTX 50: mfg is built in'
+Assert-Eq $m['mfg'].State 'NOTNEEDED' 'RTX 50: native Blackwell MFG, unlocker not needed'
+Assert-True ($m['mfg'].Detail -match 'native Blackwell') 'RTX 50 detail says native Blackwell'
+Assert-Eq $m['dlss-nr'].State 'MISSING' 'RTX 50: signed dlss-nr applies'
+Assert-Eq $m['dlss-nr-compat'].State 'NOTNEEDED' 'RTX 50: uses signed dlss-nr instead of compat'
+Assert-Eq $m['dlss-int8'].State 'NOTNEEDED' 'RTX 50: dlss-int8 is RTX 20/30 only'
 $m = Get-GpuStatus 'NVIDIA GeForce RTX 3060 Laptop GPU' $rg
 Assert-Eq $m['mfg'].State 'MISSING' 'RTX 30: mfg needed'
+Assert-Eq $m['dlss-int8'].State 'MISSING' 'RTX 30: dlss-int8 needed'
+Assert-Eq $m['dlss-nr-compat'].State 'MISSING' 'RTX 30: dlss-nr-compat applies'
 $m = Get-GpuStatus 'NVIDIA GeForce RTX 2070' $rg
 Assert-Eq $m['mfg'].State 'MISSING' 'RTX 20: mfg needed'
 $m = Get-GpuStatus 'NVIDIA GeForce GTX 1660 SUPER' $rg
@@ -543,7 +572,7 @@ Add-Files (Join-Path $rg.Bin 'dlss') ($dlssNames + $slNames)
 $m = Get-GpuStatus 'AMD Radeon RX 7800 XT' $rg
 Assert-Eq $m['dlss'].State 'OK' 'files that are there are OK even on an AMD PC'
 $real = Get-Status @('-ExeDir', $rg.Bin) @{ LOCALAPPDATA = $rg.Local; REBAR_RUNTIMES_GPU = $null }
-Assert-Eq $real.Lines.Count 6 'the real GPU detection (WMI) works and prints six lines'
+Assert-Eq $real.Lines.Count 13 'the real GPU detection (WMI) works and prints thirteen lines'
 
 # =================================================================================================================
 Write-Section 'arguments, -Exe, paths, cwd, host'
@@ -561,13 +590,13 @@ $st = Get-Status @('-Exe', (Join-Path $rg.Bin 'rebar.exe')) @{ LOCALAPPDATA = $r
 Assert-Eq $st.Map['fsr'].State 'OK' '-Exe <path to rebar.exe> works'
 $st = Get-Status @('-ExeDir', (Join-Path $rg.Root 'no-such-folder')) @{ LOCALAPPDATA = $rg.Local }
 Assert-Eq $st.Exit 0 '-ExeDir at a missing folder: warns, goes on (exit 0)'
-Assert-Eq $st.Lines.Count 6 '-ExeDir at a missing folder: still six lines'
+Assert-Eq $st.Lines.Count 13 '-ExeDir at a missing folder: still thirteen lines'
 Assert-Eq $st.Map['d3d12'].State 'MISSING' '-ExeDir at a missing folder: d3d12 MISSING'
 $nofolder = Join-Path $rg.Root 'plain'
 New-Item -ItemType Directory -Force -Path $nofolder | Out-Null
 $st = Get-Status @('-ExeDir', $nofolder) @{ LOCALAPPDATA = $rg.Local }
 Assert-Eq $st.Exit 0 '-ExeDir at a folder without rebar.exe: exit 0'
-Assert-Eq $st.Lines.Count 6 '-ExeDir at a folder without rebar.exe: six lines'
+Assert-Eq $st.Lines.Count 13 '-ExeDir at a folder without rebar.exe: thirteen lines'
 $v = Invoke-Script $orch @('-Status', '-Verbose', '-ExeDir', $nofolder) @{ LOCALAPPDATA = $rg.Local }
 Assert-True (($v.Out + $v.Err) -match 'no rebar\.exe') '-Verbose says rebar.exe was not found'
 
@@ -576,7 +605,7 @@ $uni = New-Rig ('caf' + [char]0xE9 + ' ' + [char]0x4E2D + ' [x] & y')
 Add-Full $uni
 $ru = Invoke-Script $orch @('-Status', '-Json', '-ExeDir', $uni.Bin) @{ LOCALAPPDATA = $uni.Local }
 $ju = $ru.Out | ConvertFrom-Json
-Assert-Eq @($ju | Where-Object { $_.state -eq 'OK' }).Count 6 'a path with spaces, non-ASCII, [] and &: all six OK'
+Assert-Eq @($ju | Where-Object { $_.state -eq 'OK' }).Count 13 'a path with spaces, non-ASCII, [] and &: all thirteen OK'
 Assert-True ($ru.Out -notmatch '[^\x00-\x7F]') 'json output stays ASCII for a non-ASCII path'
 Assert-True ($ju[0].where.Contains([string][char]0xE9)) 'the non-ASCII path round-trips through json'
 
@@ -598,15 +627,15 @@ Assert-Eq $st.Map['d3d12'].State 'OK' 'running from another current directory'
 # %LOCALAPPDATA% unset or empty
 $st = Get-Status @('-ExeDir', $rg.Bin) @{ LOCALAPPDATA = $null }
 Assert-Eq $st.Exit 0 '%LOCALAPPDATA% unset: exit 0'
-Assert-Eq $st.Lines.Count 6 '%LOCALAPPDATA% unset: six lines'
+Assert-Eq $st.Lines.Count 13 '%LOCALAPPDATA% unset: thirteen lines'
 $st = Get-Status @('-ExeDir', $rg.Bin) @{ LOCALAPPDATA = '' }
-Assert-Eq $st.Lines.Count 6 '%LOCALAPPDATA% empty: six lines'
+Assert-Eq $st.Lines.Count 13 '%LOCALAPPDATA% empty: thirteen lines'
 
 # 32-bit host
 $ps32 = Join-Path $env:SystemRoot 'SysWOW64\WindowsPowerShell\v1.0\powershell.exe'
 if (Test-Path -LiteralPath $ps32) {
     $s32 = Get-Status @('-ExeDir', $rg.Bin) @{ LOCALAPPDATA = $rg.Local } '' $ps32
-    Assert-Eq $s32.Lines.Count 6 'the 32-bit PowerShell host prints six lines'
+    Assert-Eq $s32.Lines.Count 13 'the 32-bit PowerShell host prints thirteen lines'
     Assert-Eq $s32.Map['d3d12'].State 'OK' 'the 32-bit host sees the runtimes'
 } else { Skip-Test 'no 32-bit PowerShell on this machine' }
 
@@ -626,13 +655,13 @@ Assert-Eq $r.Exit 0 '-Fetch all with everything OK: exit 0'
 Assert-True ($r.Seconds -lt 15) '-Fetch all with everything OK is quick (no connection attempt)'
 Assert-Eq (Get-TraceCount $trace) 0 '-Fetch all with everything OK: no network attempt traced'
 Assert-True ($r.Out -match 'nothing to fetch') '-Fetch all says there is nothing to fetch'
-Assert-Eq ((($r.Out -split "`r?`n") | Where-Object { ($_ -split "`t").Count -eq 4 }).Count) 6 '-Fetch prints the status lines afterwards'
-foreach ($id in 'd3d12', 'dlss', 'streamline', 'fsr', 'mfg') {
+Assert-Eq ((($r.Out -split "`r?`n") | Where-Object { ($_ -split "`t").Count -eq 4 }).Count) 13 '-Fetch prints all thirteen status lines afterwards'
+foreach ($id in 'd3d12', 'sdl', 'dlss', 'dlss-rr', 'dlss-latewarp', 'dlss-nr', 'dlss-nr-compat', 'dlss-int8', 'streamline', 'fsr', 'xess', 'mfg') {
     $r = Invoke-Script $orch @('-Fetch', $id, '-ExeDir', $rg.Bin) $unroutable
     Assert-Eq $r.Exit 0 "-Fetch $id with it OK: exit 0"
 }
 Assert-Eq (Get-TraceCount $trace) 0 'no -Fetch <id> made a network attempt'
-foreach ($sc in 'get-d3d12', 'get-nvidia-dlss', 'get-amd-fsr', 'get-mfg-unlocker') {
+foreach ($sc in 'get-d3d12', 'get-sdl3', 'get-nvidia-dlss', 'get-dlss-rr', 'get-dlss-latewarp', 'get-dlss-nr', 'get-dlss-int8', 'get-amd-fsr', 'get-intel-xess', 'get-mfg-unlocker') {
     $r = Invoke-Script (Join-Path $scripts "$sc.ps1") @('-ExeDir', $rg.Bin) $unroutable
     Assert-Eq $r.Exit 0 "$sc.ps1 with it OK: exit 0"
     Assert-True ($r.Out -match 'already supplied') "$sc.ps1 says it is already supplied"
@@ -642,20 +671,24 @@ $r = Invoke-Script $orch @('-Fetch', 'dlss,fsr', '-ExeDir', $rg.Bin) $unroutable
 Assert-Eq $r.Exit 0 'a comma list works'
 # found elsewhere also counts: everything via env / LOCALAPPDATA / REBAR_HOME
 $rg2 = New-Rig 'nodl-elsewhere'
-$envs = @{}
-$ed = Join-Path $rg2.Root 'e-dlss'; Add-Files $ed ($dlssNames + $slNames)
+$ed = Join-Path $rg2.Root 'e-dlss'; Add-Files $ed ($dlssNames + $slNames + @('nvngx_dlssd.dll', 'nvngx_latewarp.dll'))
 $ef = Join-Path $rg2.Root 'e-fsr'; Add-Files $ef $fsrNames
+$ex = Join-Path $rg2.Root 'e-xess'; Add-Files $ex $xessNames
+$ei = Join-Path $rg2.Root 'e-int8'; Add-Files $ei $int8Names
+$es = Join-Path $rg2.Root 'e-sdl'; Add-Files $es @('SDL3.dll')
 New-FakeAgility (Join-Path $rg2.Bin 'D3D12\D3D12Core.dll')
 Add-Files (Join-Path $rg2.Local 'rebar\mfg') @('MFGUnlocker.dll')
-$r = Invoke-Script $orch @('-Fetch', 'all', '-ExeDir', $rg2.Bin) @{ LOCALAPPDATA = $rg2.Local; REBAR_DLSS_PATH = $ed; REBAR_FSR_PATH = $ef; REBAR_FETCH_BASE_OVERRIDE = 'http://10.255.255.1'; REBAR_FETCH_TRACE = $trace }
+$r = Invoke-Script $orch @('-Fetch', 'all', '-ExeDir', $rg2.Bin) @{ LOCALAPPDATA = $rg2.Local; REBAR_DLSS_PATH = $ed; REBAR_FSR_PATH = $ef; REBAR_XESS_PATH = $ex; REBAR_DLSS_INT8_DIR = $ei; REBAR_SDL_PATH = $es; REBAR_FETCH_BASE_OVERRIDE = 'http://10.255.255.1'; REBAR_FETCH_TRACE = $trace }
 Assert-Eq $r.Exit 0 '-Fetch all with everything supplied through variables and %LOCALAPPDATA%: exit 0'
 Assert-Eq (Get-TraceCount $trace) 0 '... and no network attempt'
 # not needed also needs no download
 $rg3 = New-Rig 'nodl-amd'
 New-FakeAgility (Join-Path $rg3.Bin 'D3D12\D3D12Core.dll')
+Add-Files $rg3.Bin @('SDL3.dll')
 Add-Files (Join-Path $rg3.Bin 'fsr') $fsrNames
+Add-Files (Join-Path $rg3.Bin 'xess') $xessNames
 $r = Invoke-Script $orch @('-Fetch', 'all', '-ExeDir', $rg3.Bin) @{ LOCALAPPDATA = $rg3.Local; REBAR_RUNTIMES_GPU = 'AMD Radeon RX 7900 XTX'; REBAR_FETCH_BASE_OVERRIDE = 'http://10.255.255.1'; REBAR_FETCH_TRACE = $trace }
-Assert-Eq $r.Exit 0 '-Fetch all on an AMD PC with d3d12 + fsr supplied: exit 0 (dlss/mfg NOTNEEDED)'
+Assert-Eq $r.Exit 0 '-Fetch all on an AMD PC with d3d12 + sdl + fsr + xess supplied: exit 0 (dlss/mfg NOTNEEDED)'
 Assert-Eq (Get-TraceCount $trace) 0 '... and no network attempt'
 
 # -Check exit codes of the single scripts
@@ -665,10 +698,15 @@ Assert-Eq $r.Exit 2 'get-d3d12 -Check on a missing runtime: exit 2'
 Assert-Eq (Invoke-Script (Join-Path $scripts 'get-amd-fsr.ps1') @('-ExeDir', $rgc.Bin, '-Check')).Exit 2 'get-amd-fsr -Check missing: exit 2'
 Assert-Eq (Invoke-Script (Join-Path $scripts 'get-nvidia-dlss.ps1') @('-ExeDir', $rgc.Bin, '-Check')).Exit 2 'get-nvidia-dlss -Check missing: exit 2'
 Assert-Eq (Invoke-Script (Join-Path $scripts 'get-mfg-unlocker.ps1') @('-ExeDir', $rgc.Bin, '-Check')).Exit 2 'get-mfg-unlocker -Check missing (RTX 30): exit 2'
-Assert-Eq (Invoke-Script (Join-Path $scripts 'get-mfg-unlocker.ps1') @('-ExeDir', $rgc.Bin, '-Check') @{ REBAR_RUNTIMES_GPU = 'NVIDIA GeForce RTX 4090' }).Exit 0 'get-mfg-unlocker -Check on an RTX 40 (not needed): exit 0'
+Assert-Eq (Invoke-Script (Join-Path $scripts 'get-mfg-unlocker.ps1') @('-ExeDir', $rgc.Bin, '-Check') @{ REBAR_RUNTIMES_GPU = 'NVIDIA GeForce RTX 4090' }).Exit 2 'get-mfg-unlocker -Check missing on RTX 40 (pure vodka needs it): exit 2'
+Assert-Eq (Invoke-Script (Join-Path $scripts 'get-mfg-unlocker.ps1') @('-ExeDir', $rgc.Bin, '-Check') @{ REBAR_RUNTIMES_GPU = 'NVIDIA GeForce RTX 5090' }).Exit 0 'get-mfg-unlocker -Check on RTX 50 (native Blackwell MFG): exit 0'
+Assert-Eq (Invoke-Script (Join-Path $scripts 'get-intel-xess.ps1') @('-ExeDir', $rgc.Bin, '-Check')).Exit 2 'get-intel-xess -Check missing: exit 2'
+Assert-Eq (Invoke-Script (Join-Path $scripts 'get-sdl3.ps1') @('-ExeDir', $rgc.Bin, '-Check')).Exit 2 'get-sdl3 -Check missing: exit 2'
 Add-Full $rgc
 Assert-Eq (Invoke-Script (Join-Path $scripts 'get-d3d12.ps1') @('-ExeDir', $rgc.Bin, '-Check')).Exit 0 'get-d3d12 -Check when OK: exit 0'
 Assert-Eq (Invoke-Script (Join-Path $scripts 'get-amd-fsr.ps1') @('-ExeDir', $rgc.Bin, '-Check')).Exit 0 'get-amd-fsr -Check when OK: exit 0'
+Assert-Eq (Invoke-Script (Join-Path $scripts 'get-intel-xess.ps1') @('-ExeDir', $rgc.Bin, '-Check')).Exit 0 'get-intel-xess -Check when OK: exit 0'
+Assert-Eq (Invoke-Script (Join-Path $scripts 'get-sdl3.ps1') @('-ExeDir', $rgc.Bin, '-Check')).Exit 0 'get-sdl3 -Check when OK: exit 0'
 
 # =================================================================================================================
 Write-Section 'fetch with nothing to reach: exit 3, no half file left'

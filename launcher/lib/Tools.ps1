@@ -297,6 +297,20 @@ function Get-PreloadDone($Marker, [string]$Sha256) {
 
 # ---------------------------------------------------------------- preload shaders: command and start
 
+function Get-PrepareModes { @("full", "balanced", "fast") }
+
+function Get-PrepareShadersArguments([string]$GameDir, [string]$Mode = "balanced") {
+    # Pure vodka offline shader preparation: rebar.exe prepare-shaders "<GameDir>" --prepare-mode <mode>.
+    $m = ([string]$Mode).Trim().ToLowerInvariant()
+    if ((Get-PrepareModes) -notcontains $m) { $m = "balanced" }
+    'prepare-shaders "' + $GameDir + '" --prepare-mode ' + $m
+}
+
+function Get-PrepareShadersCommandLine([string]$Exe, [string]$GameDir, [string]$Mode = "balanced") {
+    $argsText = Get-PrepareShadersArguments $GameDir $Mode
+    "title Rebar prepare shaders ($Mode) & `"$Exe`" $argsText & echo. & echo Prepare shaders ended. You can close this window."
+}
+
 function Get-PreloadCommandLine([string]$Exe, [string]$ArgumentsText, [string]$StatusPath) {
     # The command for Start-RebarConsole: the normal run command line (rebar.exe run <game exe>
     # ...), which with REBAR_PRELOAD=1 in its environment only makes the pipelines earlier runs

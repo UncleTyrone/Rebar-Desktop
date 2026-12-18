@@ -435,23 +435,32 @@ function Get-NvidiaArch {
     'other'
 }
 
-# What the PC's adapters say about the NVIDIA-only runtimes. Rtx: 'yes' | 'no' | 'unsure'; Ampere: an RTX 20/30 is
-# there (the external MFG Unlocker's job). Conservative: 'no' only when every adapter is known not to be an RTX.
+# What the PC's adapters say about the NVIDIA-only runtimes.
+#   Rtx:             'yes' | 'no' | 'unsure' (any GeForce RTX / Ada / Blackwell / L40)
+#   Blackwell:       'yes' | 'no' | 'unsure' (RTX 50 / Blackwell: native MFG + NVIDIA-signed DLSS 5 NR)
+#   PreBlackwellRtx: 'yes' | 'no' | 'unsure' (RTX 20/30/40: Universal MFG-Unlocker + unsigned openNR)
+#   Ampere:          'yes' | 'no' | 'unsure' (RTX 20/30: DLSS INT8 Accelerator)
+# Conservative: 'no' only when every adapter is known not to match.
 function Get-NvidiaNeed {
     $gpus = Get-GpuInfo
-    $r = [pscustomobject]@{ Rtx = 'unsure'; Ampere = 'unsure'; Names = '' }
+    $r = [pscustomobject]@{ Rtx = 'unsure'; Blackwell = 'unsure'; PreBlackwellRtx = 'unsure'; Ampere = 'unsure'; Names = '' }
     if (-not $gpus -or @($gpus).Count -eq 0) { return $r }
     $r.Names = (@($gpus | ForEach-Object { $_.Name }) -join '; ')
     $anyRtx = $false
     $anyUnsure = $false
+    $anyBlackwell = $false
+    $anyPreBlackwell = $false
     $anyAmpere = $false
-    $allNotAmpere = $true
+    $allKnownArch = $true
     foreach ($g in $gpus) {
         if ($g.Vendor -eq 'nvidia') {
             if ($g.Name -match 'RTX|L40|TITAN V|Blackwell|\bADA\b') {
                 $anyRtx = $true
-                if ((Get-NvidiaArch $g.Name) -eq 'ampereturing') { $anyAmpere = $true }
-                elseif ((Get-NvidiaArch $g.Name) -eq 'other') { $allNotAmpere = $false; $anyUnsure = $true }
+                $arch = Get-NvidiaArch $g.Name
+                if ($arch -eq 'blackwell') { $anyBlackwell = $true }
+                elseif ($arch -eq 'ada') { $anyPreBlackwell = $true }
+                elseif ($arch -eq 'ampereturing') { $anyPreBlackwell = $true; $anyAmpere = $true }
+                else { $allKnownArch = $false; $anyUnsure = $true }
             } elseif ($g.Name -match 'GTX|GeForce (GT|MX|[0-9])|\bMX[0-9]|\bGT [0-9]') {
                 # a GeForce without RTX hardware: no DLSS
             } else { $anyUnsure = $true }
@@ -460,7 +469,9 @@ function Get-NvidiaNeed {
         } else { $anyUnsure = $true }
     }
     if ($anyRtx) { $r.Rtx = 'yes' } elseif ($anyUnsure) { $r.Rtx = 'unsure' } else { $r.Rtx = 'no' }
-    if ($anyAmpere) { $r.Ampere = 'yes' } elseif ($anyUnsure -or -not $allNotAmpere) { $r.Ampere = 'unsure' } else { $r.Ampere = 'no' }
+    if ($anyBlackwell) { $r.Blackwell = 'yes' } elseif ($anyUnsure -or -not $allKnownArch) { $r.Blackwell = 'unsure' } else { $r.Blackwell = 'no' }
+    if ($anyPreBlackwell) { $r.PreBlackwellRtx = 'yes' } elseif ($anyUnsure -or -not $allKnownArch) { $r.PreBlackwellRtx = 'unsure' } else { $r.PreBlackwellRtx = 'no' }
+    if ($anyAmpere) { $r.Ampere = 'yes' } elseif ($anyUnsure -or -not $allKnownArch) { $r.Ampere = 'unsure' } else { $r.Ampere = 'no' }
     $r
 }
 
@@ -486,9 +497,34 @@ function Get-RuntimeFiles {
         'd3d12' { return @(
             @{ Name = 'D3D12Core.dll'; Kind = 'agility'; Needed = $true })
         }
+        'sdl' { return @(
+            @{ Name = 'SDL3.dll'; Kind = 'pe'; Needed = $true })
+        }
         'dlss' { return @(
             @{ Name = 'nvngx_dlss.dll'; Kind = 'nvidia'; Needed = $true },
             @{ Name = 'nvngx_dlssg.dll'; Kind = 'nvidia'; Needed = $true })
+        }
+        'dlss-rr' { return @(
+            @{ Name = 'nvngx_dlssd.dll'; Kind = 'nvidia'; Needed = $true })
+        }
+        'dlss-latewarp' { return @(
+            @{ Name = 'nvngx_latewarp.dll'; Kind = 'nvidia'; Needed = $true })
+        }
+        'dlss-nr' { return @(
+            @{ Name = 'nvngx_dlssnr.dll'; Kind = 'nvidia'; Needed = $true })
+        }
+        'dlss-nr-compat' { return @(
+            @{ Name = 'nvngx_dlssnr.dll'; Kind = 'pe'; Needed = $true })
+        }
+        'dlss-int8' { return @(
+            @{ Name = 'dlssg_sm86.dll'; Kind = 'pe'; Needed = $true },
+            @{ Name = 'dlssg_sm86\backend\sm86_backend.dll'; Kind = 'pe'; Needed = $true },
+            @{ Name = 'dlssg_sm86\kernels\fg_kernels.dll'; Kind = 'pe'; Needed = $true },
+            @{ Name = 'dlssg_sm86\runtime\nvngx_dlssg.dll'; Kind = 'pe'; Needed = $true },
+            @{ Name = 'dlssg_sm86\sr\nvngx_dlss.dll'; Kind = 'pe'; Needed = $true },
+            @{ Name = 'dlssg_sm86\sr\sr_kernels.dll'; Kind = 'pe'; Needed = $true },
+            @{ Name = 'dlssg_sm86\rr\nvngx_dlssd.dll'; Kind = 'pe'; Needed = $true },
+            @{ Name = 'dlssg_sm86\rr\rr_kernels.dll'; Kind = 'pe'; Needed = $true })
         }
         'streamline' { return @(
             @{ Name = 'sl.interposer.dll'; Kind = 'nvidia'; Needed = $true },
@@ -501,6 +537,11 @@ function Get-RuntimeFiles {
             @{ Name = 'amd_fidelityfx_loader_dx12.dll'; Kind = 'amd'; Needed = $true },
             @{ Name = 'amd_fidelityfx_upscaler_dx12.dll'; Kind = 'amd'; Needed = $true },
             @{ Name = 'amd_fidelityfx_framegeneration_dx12.dll'; Kind = 'amd'; Needed = $true })
+        }
+        'xess' { return @(
+            @{ Name = 'libxess.dll'; Kind = 'pe'; Needed = $true },
+            @{ Name = 'libxess_fg.dll'; Kind = 'pe'; Needed = $true },
+            @{ Name = 'libxell.dll'; Kind = 'pe'; Needed = $true })
         }
         default { return @() }
     }
@@ -519,6 +560,13 @@ function Get-RuntimeCandidates {
             # apps/rebar/src/agility.rs: only D3D12\D3D12Core.dll beside the program, no switch.
             foreach ($b in $bases) { Add-Cand $list (New-Cand (Join-P $b 'D3D12') 'beside rebar.exe (D3D12\)' $true '') }
         }
+        'sdl' {
+            # SDL3.dll beside rebar.exe, or in REBAR_SDL_PATH / %LOCALAPPDATA%\rebar\sdl.
+            $envSdl = Get-EnvPath 'REBAR_SDL_PATH'
+            if ($envSdl) { Add-Cand $list (New-Cand $envSdl 'REBAR_SDL_PATH' $true 'REBAR_SDL_PATH') }
+            foreach ($b in $bases) { Add-Cand $list (New-Cand $b 'beside rebar.exe' ($envSdl -eq $null) 'REBAR_SDL_PATH') }
+            foreach ($h in $homes) { Add-Cand $list (New-Cand (Join-P $h 'sdl') "$h\sdl" $false 'REBAR_SDL_PATH') }
+        }
         'dlss' {
             # crates/rebar-gpu/src/dlss.rs model_folder: REBAR_DLSS_PATH, else dlss\ beside the exe; NGX also looks in
             # the program's own folder.
@@ -528,8 +576,42 @@ function Get-RuntimeCandidates {
             foreach ($b in $bases) { Add-Cand $list (New-Cand $b "rebar.exe's own folder" ($env1 -eq $null) '' $false) }
             foreach ($h in $homes) { Add-Cand $list (New-Cand (Join-P $h 'dlss') "$h\dlss" $false 'REBAR_DLSS_PATH') }
         }
+        'dlss-rr' {
+            # crates/rebar-gpu/src/rr.rs: nvngx_dlssd.dll in REBAR_DLSS_PATH or dlss\ beside rebar.exe.
+            $env1 = Get-EnvPath 'REBAR_DLSS_PATH'
+            if ($env1) { Add-Cand $list (New-Cand $env1 'REBAR_DLSS_PATH' $true 'REBAR_DLSS_PATH') }
+            foreach ($b in $bases) { Add-Cand $list (New-Cand (Join-P $b 'dlss') 'beside rebar.exe (dlss\)' ($env1 -eq $null) 'REBAR_DLSS_PATH') }
+            foreach ($h in $homes) { Add-Cand $list (New-Cand (Join-P $h 'dlss') "$h\dlss" $false 'REBAR_DLSS_PATH') }
+        }
+        'dlss-latewarp' {
+            # crates/rebar-gpu/src/framewarp.rs: REBAR_LATEWARP_PATH, REBAR_DLSS_PATH, REBAR_STREAMLINE_DIR, or dlss\.
+            $envL = Get-EnvPath 'REBAR_LATEWARP_PATH'
+            if ($envL) { Add-Cand $list (New-Cand $envL 'REBAR_LATEWARP_PATH' $true 'REBAR_LATEWARP_PATH') }
+            $envD = Get-EnvPath 'REBAR_DLSS_PATH'
+            if ($envD) { Add-Cand $list (New-Cand $envD 'REBAR_DLSS_PATH' ($envL -eq $null) 'REBAR_DLSS_PATH') }
+            foreach ($b in $bases) { Add-Cand $list (New-Cand (Join-P $b 'dlss') 'beside rebar.exe (dlss\)' ($envL -eq $null -and $envD -eq $null) 'REBAR_LATEWARP_PATH') }
+            foreach ($h in $homes) { Add-Cand $list (New-Cand (Join-P $h 'dlss') "$h\dlss" $false 'REBAR_LATEWARP_PATH') }
+        }
+        'dlss-nr' {
+            # crates/rebar-gpu/src/dlss/nr/runtime.rs: NVIDIA-signed nvngx_dlssnr.dll in dlss\ (RTX 50).
+            $env1 = Get-EnvPath 'REBAR_DLSS_PATH'
+            if ($env1) { Add-Cand $list (New-Cand $env1 'REBAR_DLSS_PATH' $true 'REBAR_DLSS_PATH') }
+            foreach ($b in $bases) { Add-Cand $list (New-Cand (Join-P $b 'dlss') 'beside rebar.exe (dlss\)' ($env1 -eq $null) 'REBAR_DLSS_PATH') }
+            foreach ($h in $homes) { Add-Cand $list (New-Cand (Join-P $h 'dlss') "$h\dlss" $false 'REBAR_DLSS_PATH') }
+        }
+        'dlss-nr-compat' {
+            # crates/rebar-gpu/src/dlss/nr/runtime.rs: hardcoded program.join("dlss-nr-compat"), NEVER dlss\.
+            foreach ($b in $bases) { Add-Cand $list (New-Cand (Join-P $b 'dlss-nr-compat') 'beside rebar.exe (dlss-nr-compat\)' $true '') }
+        }
+        'dlss-int8' {
+            # crates/rebar-gpu/src/streamline.rs: REBAR_DLSS_INT8_DIR, else dlss-int8\ beside rebar.exe.
+            $envI = Get-EnvPath 'REBAR_DLSS_INT8_DIR'
+            if ($envI) { Add-Cand $list (New-Cand $envI 'REBAR_DLSS_INT8_DIR' $true 'REBAR_DLSS_INT8_DIR') }
+            foreach ($b in $bases) { Add-Cand $list (New-Cand (Join-P $b 'dlss-int8') 'beside rebar.exe (dlss-int8\)' ($envI -eq $null) 'REBAR_DLSS_INT8_DIR') }
+            foreach ($h in $homes) { Add-Cand $list (New-Cand (Join-P $h 'dlss-int8') "$h\dlss-int8" $false 'REBAR_DLSS_INT8_DIR') }
+        }
         'streamline' {
-            # crates/rebar-gpu/src/slfg.rs dir(): REBAR_STREAMLINE_DIR (alone), else the first of <exe>\streamline,
+            # crates/rebar-gpu/src/streamline.rs: REBAR_STREAMLINE_DIR (alone), else the first of <exe>\streamline,
             # <exe>\dlss, REBAR_DLSS_PATH holding sl.interposer.dll.
             $envS = Get-EnvPath 'REBAR_STREAMLINE_DIR'
             if ($envS) { Add-Cand $list (New-Cand $envS 'REBAR_STREAMLINE_DIR' $true 'REBAR_STREAMLINE_DIR') }
@@ -549,27 +631,34 @@ function Get-RuntimeCandidates {
             foreach ($b in $bases) { Add-Cand $list (New-Cand (Join-P $b 'fsr') 'beside rebar.exe (fsr\)' ($envF -eq $null) 'REBAR_FSR_PATH') }
             foreach ($h in $homes) { Add-Cand $list (New-Cand (Join-P $h 'fsr') "$h\fsr" $false 'REBAR_FSR_PATH') }
         }
+        'xess' {
+            # crates/rebar-gpu/src/xess.rs & xefg.rs: REBAR_XESS_PATH, else xess\ beside rebar.exe.
+            $envX = Get-EnvPath 'REBAR_XESS_PATH'
+            if ($envX) { Add-Cand $list (New-Cand $envX 'REBAR_XESS_PATH' $true 'REBAR_XESS_PATH') }
+            foreach ($b in $bases) { Add-Cand $list (New-Cand (Join-P $b 'xess') 'beside rebar.exe (xess\)' ($envX -eq $null) 'REBAR_XESS_PATH') }
+            foreach ($h in $homes) { Add-Cand $list (New-Cand (Join-P $h 'xess') "$h\xess" $false 'REBAR_XESS_PATH') }
+        }
         'mfg' {
-            # apps/rebar/src/mods.rs mfg_candidates: <exe>\mfg, <root>\mfg, %LOCALAPPDATA%\rebar\{mfg,mfg-unlocker};
-            # each holding winmm.dll or MFGUnlocker.dll; then <exe>\winmm.dll.
+            # crates/rebar-gpu/src/streamline.rs: REBAR_MFG_UNLOCKER=<path to MFGUnlocker.dll> (launchers auto-wire
+            # <exe>\mfg, <root>\mfg, %LOCALAPPDATA%\rebar\{mfg,mfg-unlocker}).
             foreach ($b in $bases) {
-                Add-Cand $list (New-Cand (Join-P $b 'mfg') 'beside rebar.exe (mfg\)' $true '')
+                Add-Cand $list (New-Cand (Join-P $b 'mfg') 'beside rebar.exe (mfg\)' $true 'REBAR_MFG_UNLOCKER')
                 $root = Get-ParentDir $b
-                if ($root) { Add-Cand $list (New-Cand (Join-P $root 'mfg') "$root\mfg" $true '') }
+                if ($root) { Add-Cand $list (New-Cand (Join-P $root 'mfg') "$root\mfg" $true 'REBAR_MFG_UNLOCKER') }
             }
             $local = Get-EnvPath 'LOCALAPPDATA'
             if ($local) {
-                Add-Cand $list (New-Cand (Join-P $local 'rebar\mfg') '%LOCALAPPDATA%\rebar\mfg' $true '')
-                Add-Cand $list (New-Cand (Join-P $local 'rebar\mfg-unlocker') '%LOCALAPPDATA%\rebar\mfg-unlocker' $true '')
+                Add-Cand $list (New-Cand (Join-P $local 'rebar\mfg') '%LOCALAPPDATA%\rebar\mfg' $true 'REBAR_MFG_UNLOCKER')
+                Add-Cand $list (New-Cand (Join-P $local 'rebar\mfg-unlocker') '%LOCALAPPDATA%\rebar\mfg-unlocker' $true 'REBAR_MFG_UNLOCKER')
             }
             foreach ($b in $bases) {
-                Add-Cand $list (New-Cand (Join-P $b 'mfg-unlocker') 'beside rebar.exe (mfg-unlocker\)' $false 'REBAR_MFG_UNLOCKER_DLL')
+                Add-Cand $list (New-Cand (Join-P $b 'mfg-unlocker') 'beside rebar.exe (mfg-unlocker\)' $false 'REBAR_MFG_UNLOCKER')
                 $root = Get-ParentDir $b
-                if ($root) { Add-Cand $list (New-Cand (Join-P $root 'mfg-unlocker') "$root\mfg-unlocker" $false 'REBAR_MFG_UNLOCKER_DLL') }
+                if ($root) { Add-Cand $list (New-Cand (Join-P $root 'mfg-unlocker') "$root\mfg-unlocker" $false 'REBAR_MFG_UNLOCKER') }
             }
             foreach ($h in $homes) {
-                Add-Cand $list (New-Cand (Join-P $h 'mfg') "$h\mfg" $false 'REBAR_MFG_UNLOCKER_DLL')
-                Add-Cand $list (New-Cand (Join-P $h 'mfg-unlocker') "$h\mfg-unlocker" $false 'REBAR_MFG_UNLOCKER_DLL')
+                Add-Cand $list (New-Cand (Join-P $h 'mfg') "$h\mfg" $false 'REBAR_MFG_UNLOCKER')
+                Add-Cand $list (New-Cand (Join-P $h 'mfg-unlocker') "$h\mfg-unlocker" $false 'REBAR_MFG_UNLOCKER')
             }
             foreach ($b in $bases) { Add-Cand $list (New-Cand $b "rebar.exe's own folder (winmm.dll proxy)" $true '' $false) }
         }
@@ -626,24 +715,59 @@ function Get-UseNote {
 
 $script:CostText = @{
     d3d12 = "Without D3D12\D3D12Core.dll beside rebar.exe the loader's runtime is Windows' own Direct3D 12 (buffer views then fall back to by-element; no ID3D12Device15; see REBAR_AGILITY)."
+    sdl = "Without SDL3.dll beside rebar.exe, DualSense and extended controller support via SDL3 (REBAR_DS_SDL) is unavailable."
     dlss = "Without nvngx_dlss.dll / nvngx_dlssg.dll in the DLSS model folder NGX has no DLSS models there: REBAR_UPSCALER falls back to FSR where ready, else the title's own upscaler; DLSS frame generation is not offered."
-    streamline = "Streamline is optional: only REBAR_FG_BACKEND=streamline and the external MFG Unlocker use it; anything missing gives a warning and the plain present."
+    'dlss-rr' = "Without nvngx_dlssd.dll in the DLSS folder, NVIDIA DLSS Ray Reconstruction (REBAR_RR) is unavailable."
+    'dlss-latewarp' = "Without nvngx_latewarp.dll in the DLSS folder, NVIDIA Reflex 2 Frame Warp (frame_warp) is unavailable."
+    'dlss-nr' = "Without NVIDIA-signed nvngx_dlssnr.dll in dlss\, DLSS 5 Neural Rendering (neural_rendering) is unavailable on RTX 50 cards."
+    'dlss-nr-compat' = "Without nvngx_dlssnr.dll in dlss-nr-compat\ beside rebar.exe, DLSS 5 Neural Rendering (openNR) is unavailable on RTX 20/30/40 cards."
+    'dlss-int8' = "Without dlss-int8\ (dlssg_sm86.dll and its backend DLLs), DLSS INT8 Acceleration (REBAR_DLSS_INT8) for RTX 20/30 cards is unavailable."
+    streamline = "Without NVIDIA Streamline (sl.interposer.dll and plugins), DLSS Frame Generation and Universal MFG-Unlocker are unavailable."
     fsr = "Without amd_fidelityfx_loader_dx12.dll and its effect DLLs in the FSR folder (REBAR_FSR_PATH, or fsr\ beside rebar.exe) FSR upscaling and FSR frame generation are unavailable."
-    mfg = "Without MFG Unlocker's DLL, RTX 20/30 cards get no DLSS frame generation (NVIDIA does not support it there); RTX 40/50 use rebar.exe's built-in unlocker."
+    xess = "Without Intel XeSS 3.0.2 (libxess.dll, libxess_fg.dll, libxell.dll) in xess\ (REBAR_XESS_PATH), Intel XeSS upscaling and XeSS Frame Generation (REBAR_XESS_FG) are unavailable."
+    mfg = "Without Universal MFG-Unlocker (MFGUnlocker.dll), RTX 20/30/40 cards cannot unlock Multi Frame Generation (3x-6x on RTX 40, 2x-6x on RTX 20/30); RTX 50 cards have native Blackwell MFG."
 }
 
-# The state of one of d3d12 | dlss | streamline | fsr | mfg. Returns an object: Id, State (OK | MISSING | PARTIAL |
-# INVALID | NOTNEEDED), Where, Detail, Missing (file names to fetch), Folder, Dedicated, Effective, Var.
+# The state of any runtime id (d3d12, sdl, dlss, dlss-rr, dlss-latewarp, dlss-nr, dlss-nr-compat, dlss-int8,
+# streamline, fsr, xess, mfg). Returns: Id, State (OK | MISSING | PARTIAL | INVALID | NOTNEEDED), Where, Detail,
+# Missing, Folder, Dedicated, Effective, Var.
 function Get-RuntimeState {
     param([string]$Id, $Ctx)
     if ($Id -eq 'mfg') { return (Get-MfgState $Ctx) }
 
-    # NOTNEEDED for the NVIDIA-only ones, only when sure; files that are there still count as OK.
+    # NOTNEEDED for GPU-specific NVIDIA runtimes, only when sure; files that are there still count as OK.
     $notNeeded = $null
-    if ($Id -eq 'dlss' -or $Id -eq 'streamline') {
+    if ($Id -in @('dlss', 'streamline', 'dlss-rr', 'dlss-latewarp')) {
         $need = Get-NvidiaNeed
         if ($need.Rtx -eq 'no') {
-            $notNeeded = New-State $Id 'NOTNEEDED' '-' ("No NVIDIA RTX GPU in this PC ($($need.Names)): DLSS and Streamline need one.")
+            $notNeeded = New-State $Id 'NOTNEEDED' '-' ("No NVIDIA RTX GPU in this PC ($($need.Names)): $Id needs an RTX card.")
+        }
+    } elseif ($Id -eq 'dlss-nr') {
+        $need = Get-NvidiaNeed
+        if ($need.Blackwell -eq 'no') {
+            if ($need.Rtx -eq 'yes') {
+                $notNeeded = New-State $Id 'NOTNEEDED' '-' ("This PC's NVIDIA RTX GPU ($($need.Names)) is RTX 20/30/40: use dlss-nr-compat (openNR) instead of the RTX 50 signed package.")
+            } else {
+                $notNeeded = New-State $Id 'NOTNEEDED' '-' ("No NVIDIA RTX 50 (Blackwell) GPU in this PC ($($need.Names)): dlss-nr needs RTX 50.")
+            }
+        }
+    } elseif ($Id -eq 'dlss-nr-compat') {
+        $need = Get-NvidiaNeed
+        if ($need.PreBlackwellRtx -eq 'no') {
+            if ($need.Blackwell -eq 'yes') {
+                $notNeeded = New-State $Id 'NOTNEEDED' '-' ("This PC's NVIDIA RTX 50 GPU ($($need.Names)) uses NVIDIA-signed dlss-nr instead of dlss-nr-compat.")
+            } else {
+                $notNeeded = New-State $Id 'NOTNEEDED' '-' ("No NVIDIA RTX 20/30/40 GPU in this PC ($($need.Names)): dlss-nr-compat is for RTX 20/30/40.")
+            }
+        }
+    } elseif ($Id -eq 'dlss-int8') {
+        $need = Get-NvidiaNeed
+        if ($need.Ampere -eq 'no') {
+            if ($need.Rtx -eq 'yes') {
+                $notNeeded = New-State $Id 'NOTNEEDED' '-' ("This PC's NVIDIA RTX GPU ($($need.Names)) is RTX 40/50: DLSS INT8 Accelerator is only for RTX 20/30 cards.")
+            } else {
+                $notNeeded = New-State $Id 'NOTNEEDED' '-' ("No NVIDIA RTX 20/30 GPU in this PC ($($need.Names)): DLSS INT8 Accelerator is for RTX 20/30 cards.")
+            }
         }
     }
 
@@ -707,9 +831,16 @@ function Get-OkDetail {
             if ($script:FetchNoSig) { $sig = 'signature not checked' }
             return "Direct3D 12 Agility SDK $vt (D3D12Core.dll), $sig."
         }
-        'dlss' { return 'DLSS and DLSS frame generation models present (nvngx_dlss.dll, nvngx_dlssg.dll).' }
-        'streamline' { return 'NVIDIA Streamline present (sl.interposer.dll and its plugins) for REBAR_FG_BACKEND=streamline and MFG Unlocker.' }
-        'fsr' { return 'AMD FidelityFX present (loader, upscaler, frame generation) for FSR upscaling and frame generation.' }
+        'sdl' { return 'SDL3 3.4.20 present (SDL3.dll) for DualSense and controller input.' }
+        'dlss' { return 'DLSS 310.9.16 and DLSS Frame Generation models present (nvngx_dlss.dll, nvngx_dlssg.dll).' }
+        'dlss-rr' { return 'NVIDIA DLSS Ray Reconstruction 310.9.16 present (nvngx_dlssd.dll).' }
+        'dlss-latewarp' { return 'NVIDIA Reflex 2 Frame Warp 310.7 present (nvngx_latewarp.dll).' }
+        'dlss-nr' { return 'DLSS 5 Neural Rendering 310.9.16 (RTX 50 NVIDIA-signed) present (nvngx_dlssnr.dll).' }
+        'dlss-nr-compat' { return 'DLSS 5 Neural Rendering 310.9.16 (RTX 20/30/40 openNR) present (dlss-nr-compat\nvngx_dlssnr.dll).' }
+        'dlss-int8' { return 'DLSS INT8 Accelerator 0.4.3-bugfix2 present (dlssg_sm86.dll and backends) for RTX 20/30.' }
+        'streamline' { return 'NVIDIA Streamline 2.14.16 present (sl.interposer.dll and its plugins) for DLSS Frame Generation and MFG Unlocker.' }
+        'fsr' { return 'AMD FidelityFX 2.4.0 present (loader, upscaler, frame generation) for FSR upscaling and frame generation.' }
+        'xess' { return 'Intel XeSS 3.0.2 present (libxess.dll, libxess_fg.dll, libxell.dll) for XeSS upscaling and frame generation.' }
     }
     ''
 }
@@ -720,20 +851,28 @@ function Get-MfgState {
     $cost = $script:CostText['mfg']
     $badWhy = ''
     $badWhere = ''
-    # REBAR_MFG_UNLOCKER_DLL names the file and wins alone.
-    $explicit = Get-EnvPath 'REBAR_MFG_UNLOCKER_DLL'
+    # Pure vodka uses REBAR_MFG_UNLOCKER=<path to DLL>; also accept legacy REBAR_MFG_UNLOCKER_DLL.
+    $explicit = ''
+    $explicitVar = ''
+    $rawMfg = [Environment]::GetEnvironmentVariable('REBAR_MFG_UNLOCKER')
+    if ($rawMfg -and $rawMfg.Trim() -and ($rawMfg.Trim() -notin @('0', '1', 'on', 'off', 'true', 'false', 'yes', 'no'))) {
+        $explicit = $rawMfg.Trim()
+        $explicitVar = 'REBAR_MFG_UNLOCKER'
+    } else {
+        $legacy = Get-EnvPath 'REBAR_MFG_UNLOCKER_DLL'
+        if ($legacy) { $explicit = $legacy; $explicitVar = 'REBAR_MFG_UNLOCKER_DLL' }
+    }
     if ($explicit) {
         if (Test-File $explicit) {
             $why = Test-PeFile $explicit
             if (-not $why -and (Get-Item -LiteralPath $explicit -Force).Length -le 0) { $why = 'is empty' }
             if (-not $why) {
-                $s = New-State 'mfg' 'OK' (Get-ParentDir $explicit) "MFG Unlocker file $explicit (REBAR_MFG_UNLOCKER_DLL)."
+                $s = New-State 'mfg' 'OK' (Get-ParentDir $explicit) "MFG Unlocker file $explicit ($explicitVar)."
                 return $s
             }
-            return (New-State 'mfg' 'INVALID' (Get-ParentDir $explicit) "REBAR_MFG_UNLOCKER_DLL=$explicit $why. $cost")
+            return (New-State 'mfg' 'INVALID' (Get-ParentDir $explicit) "$explicitVar=$explicit $why. $cost")
         }
-        # a variable naming a missing file: rebar.exe looks nowhere else
-        $s = New-State 'mfg' 'MISSING' (Get-ParentDir $explicit) "REBAR_MFG_UNLOCKER_DLL names $explicit, which does not exist (rebar.exe looks nowhere else then). $cost"
+        $s = New-State 'mfg' 'MISSING' (Get-ParentDir $explicit) "$explicitVar names $explicit, which does not exist (rebar.exe looks nowhere else then). $cost"
         $s.Missing = @('MFGUnlocker.dll')
         return $s
     }
@@ -744,7 +883,7 @@ function Get-MfgState {
         $why = Test-PeFile $hit
         if (-not $why -and (Get-Item -LiteralPath $hit -Force).Length -le 0) { $why = 'is empty' }
         if ($why) { if (-not $badWhy) { $badWhy = "$hit $why"; $badWhere = $c.Dir }; continue }
-        $d = "MFG Unlocker file $hit."
+        $d = "Universal MFG-Unlocker file $hit."
         $d += (Get-UseNote $c $c.Dir '')
         $s = New-State 'mfg' 'OK' $c.Dir $d
         $s.Folder = $c.Dir; $s.Effective = $c.Effective; $s.Var = $c.Var
@@ -755,13 +894,13 @@ function Get-MfgState {
         $s.Missing = @('MFGUnlocker.dll'); $s.Folder = $badWhere
         return $s
     }
-    # not there: is it needed? Only the RTX 20/30 need an external one (mfg.rs / mods.rs).
+    # Pure vodka: RTX 20, 30, and 40 all need Universal MFG-Unlocker (MFGUnlocker.dll); only RTX 50 has native MFG.
     $need = Get-NvidiaNeed
-    if ($need.Ampere -eq 'no') {
-        if ($need.Rtx -eq 'yes') {
-            return (New-State 'mfg' 'NOTNEEDED' '-' "This PC's NVIDIA RTX GPU ($($need.Names)) is RTX 40/50: rebar.exe has a built-in MFG unlocker (REBAR_MFG_UNLOCKER=1), no external DLL is needed.")
+    if ($need.PreBlackwellRtx -eq 'no') {
+        if ($need.Blackwell -eq 'yes') {
+            return (New-State 'mfg' 'NOTNEEDED' '-' "This PC's NVIDIA RTX 50 GPU ($($need.Names)) supports native Blackwell Multi Frame Generation; Universal MFG-Unlocker is not needed.")
         }
-        return (New-State 'mfg' 'NOTNEEDED' '-' "No NVIDIA RTX GPU in this PC ($($need.Names)): MFG Unlocker is for DLSS frame generation on RTX 20/30 cards.")
+        return (New-State 'mfg' 'NOTNEEDED' '-' "No NVIDIA RTX 20/30/40 GPU in this PC ($($need.Names)): Universal MFG-Unlocker is for Multi Frame Generation on RTX 20/30/40 cards.")
     }
     $default = $null
     foreach ($c in $cands) { if ($c.Dedicated) { $default = $c; break } }
@@ -807,7 +946,7 @@ function Get-ShadersState {
     New-State 'shaders' 'MISSING' $where ("Not found (looked in: $($dirs -join ', ')). $cost")
 }
 
-$script:RuntimeIds = @('d3d12', 'dlss', 'streamline', 'fsr', 'mfg', 'shaders')
+$script:RuntimeIds = @('d3d12', 'sdl', 'dlss', 'dlss-rr', 'dlss-latewarp', 'dlss-nr', 'dlss-nr-compat', 'dlss-int8', 'streamline', 'fsr', 'xess', 'mfg', 'shaders')
 
 function Get-AllRuntimeStates {
     param($Ctx)
@@ -1287,7 +1426,8 @@ function Invoke-RuntimeFetch {
         $bad = @($states | Where-Object { $_.State -in @('PARTIAL', 'INVALID') -and $_.Folder -and $_.Dedicated })
         if ($envDir) { $target = $envDir; $why = "$EnvVar names it" }
         elseif ($bad.Count -gt 0) { $target = $bad[0].Folder; $why = 'it holds part of them' }
-        else { $target = Join-P $Ctx.ExeDir $DefaultSub; $why = 'beside rebar.exe' }
+        elseif ($DefaultSub) { $target = Join-P $Ctx.ExeDir $DefaultSub; $why = 'beside rebar.exe' }
+        else { $target = $Ctx.ExeDir; $why = 'beside rebar.exe' }
     }
     Write-Info ("{0} -> {1} ({2})" -f $Title, $target, $why)
 
@@ -1309,7 +1449,8 @@ function Invoke-RuntimeFetch {
                     $msg += '.'
                 } else { $msg += " No fallback folder under %LOCALAPPDATA%\rebar is known (LOCALAPPDATA is unset): give -To a writable folder." }
             } else {
-                $msg += ' rebar.exe only reads it from D3D12\ beside itself (no switch): run this elevated (Run as administrator), or copy rebar.exe and its folder to a writable place such as your user folder, then run this again with -ExeDir pointing there.'
+                $subName = if ($DefaultSub) { "$DefaultSub\" } else { "the program folder" }
+                $msg += " rebar.exe only reads it from $subName beside itself (no switch): run this elevated (Run as administrator), or copy rebar.exe and its folder to a writable place such as your user folder, then run this again with -ExeDir pointing there."
             }
             Stop-Fetch $script:ExitTarget $msg
         }
@@ -1460,19 +1601,23 @@ function Install-ZipItems {
                     if ($it.Optional) { continue }
                     Stop-Fetch $script:ExitVerify "The archive has no entry matching $($it.Pattern)."
                 }
-                $part = Join-P $Dir ($it.Name + '.part')
+                $rel = ($it.Name -replace '/', '\')
+                $finalPath = Join-P $Dir $rel
+                $finalParent = Get-ParentDir $finalPath
+                if ($finalParent -and -not (Test-Dir $finalParent)) { New-Item -ItemType Directory -Force -Path $finalParent | Out-Null }
+                $part = $finalPath + '.part'
                 try {
                     Save-ZipEntry $zip $entry $part
                     if ($it.Sha) { Assert-Pinned $part $it.Name $it.Sha }
                     if ($it.Kind) { Assert-Signed $part $it.Name $it.Kind }
-                    Install-Verified $part (Join-P $Dir $it.Name) $it.Sha
+                    Install-Verified $part $finalPath $it.Sha
                 } catch {
                     Remove-Quietly $part
                     if ($it.Optional -and (Get-FetchExit $_) -ne $script:ExitTarget) { Write-Info "  ($($it.Name) skipped: $($_.Exception.Message))"; continue }
                     throw
                 }
                 $done[$it.Name] = $true
-                Write-Info ("  {0}  {1}" -f $it.Name, (Format-Size (Get-Item -LiteralPath (Join-P $Dir $it.Name)).Length))
+                Write-Info ("  {0}  {1}" -f $it.Name, (Format-Size (Get-Item -LiteralPath $finalPath).Length))
             }
             return
         } catch {
@@ -1512,20 +1657,24 @@ function Install-ZipItems {
                 if ($it.Optional) { continue }
                 Stop-Fetch $script:ExitVerify "The archive has no entry matching $($it.Pattern)."
             }
-            $part = Join-P $Dir ($it.Name + '.part')
+            $rel = ($it.Name -replace '/', '\')
+            $finalPath = Join-P $Dir $rel
+            $finalParent = Get-ParentDir $finalPath
+            if ($finalParent -and -not (Test-Dir $finalParent)) { New-Item -ItemType Directory -Force -Path $finalParent | Out-Null }
+            $part = $finalPath + '.part'
             try {
                 try { [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $part, $true) } catch [IO.InvalidDataException] {
                     Stop-Fetch $script:ExitVerify "$($it.Name) is corrupt in the archive ($($_.Exception.Message))."
                 }
                 if ($it.Sha) { Assert-Pinned $part $it.Name $it.Sha }
                 if ($it.Kind) { Assert-Signed $part $it.Name $it.Kind }
-                Install-Verified $part (Join-P $Dir $it.Name) $it.Sha
+                Install-Verified $part $finalPath $it.Sha
             } catch {
                 Remove-Quietly $part
                 if ($it.Optional -and (Get-FetchExit $_) -ne $script:ExitTarget) { Write-Info "  ($($it.Name) skipped: $($_.Exception.Message))"; continue }
                 throw
             }
-            Write-Info ("  {0}  {1}" -f $it.Name, (Format-Size (Get-Item -LiteralPath (Join-P $Dir $it.Name)).Length))
+            Write-Info ("  {0}  {1}" -f $it.Name, (Format-Size (Get-Item -LiteralPath $finalPath).Length))
         }
     } finally {
         if ($z) { $z.Dispose() }

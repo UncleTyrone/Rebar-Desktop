@@ -277,13 +277,49 @@ function Get-PcSetupGpuPrefCheck([int]$AdapterCount, [string]$Exe) {
         -Fix "Use High performance GPU"
 }
 
+function Get-AllGpuAdapters {
+    # Per-adapter GPU name + VRAM + driver version across all real display adapters (vodka c00f5ed).
+    $list = New-Object System.Collections.Generic.List[object]
+    try {
+        $class = "HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
+        foreach ($k in @(Get-ChildItem -Path $class -ErrorAction SilentlyContinue)) {
+            $p = Get-ItemProperty -Path $k.PSPath -ErrorAction SilentlyContinue
+            if ($null -eq $p -or $null -eq $p.PSObject.Properties["DriverDesc"]) { continue }
+            $desc = ([string]$p.DriverDesc).Trim()
+            if ($desc -eq "" -or $desc -match 'Basic|Remote|Virtual') { continue }
+            $ver = if ($null -ne $p.PSObject.Properties["DriverVersion"]) { ([string]$p.DriverVersion).Trim() } else { "" }
+            $vramGb = 0.0
+            if ($null -ne $p.PSObject.Properties["HardwareInformation.qwMemorySize"]) {
+                $vramGb = [Math]::Round(([double]$p."HardwareInformation.qwMemorySize") / 1GB, 1)
+            }
+            $pretty = $ver
+            if ($desc -match 'NVIDIA|GeForce|RTX|GTX' -and $ver -match '^(\d+)\.(\d+)\.(\d+)\.(\d+)$') {
+                $joined = (([int]$Matches[3]) % 10) * 10000 + ([int]$Matches[4])
+                $pretty = "{0}.{1:D2}" -f [int][Math]::Floor($joined / 100), ($joined % 100)
+            }
+            $list.Add([pscustomobject]@{ Name = $desc; VramGb = $vramGb; Driver = $pretty; RawDriver = $ver })
+        }
+    } catch { }
+    $list.ToArray()
+}
+
 function Get-PcSetupHagsCheck([bool]$IsNvidia) {
     if (-not $IsNvidia) { return $null }
     $title = "Hardware-accelerated GPU scheduling"
     $raw = Get-RegValueText "HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers" "HwSchMode"
     $mode = if ($null -ne $raw) { ConvertFrom-RegDword $raw } else { $null }
+    $rawCap = Get-RegValueText "HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers" "HwSchTreatExperimentalAsSupported"
+    $liveState = ""
+    try {
+        # Check whether the graphics kernel reports active scheduling (vodka a635166).
+        $k = Get-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers" -ErrorAction SilentlyContinue
+        if ($null -ne $k -and $null -ne $k.PSObject.Properties["HwSchMode"]) {
+            if ([int]$k.HwSchMode -eq 2) { $liveState = "configured on" }
+        }
+    } catch { }
     if ($mode -eq 2) {
-        return New-PcSetupCheck -Id "hags" -Title $title -Status "ok" -Detail "On (needed for DLSS Frame Generation)."
+        $note = if ($liveState -ne "") { "On (HwSchMode=2, active after Windows boot; needed for DLSS Frame Generation)." } else { "On (needed for DLSS Frame Generation)." }
+        return New-PcSetupCheck -Id "hags" -Title $title -Status "ok" -Detail $note
     }
     New-PcSetupCheck -Id "hags" -Title $title -Status "warn" `
         -Detail "Off: DLSS Frame Generation cannot run without it." `
@@ -492,6 +528,11 @@ function Get-PcSetupChecks {
     $driver = if ($isNvidia) { Get-NvidiaDriverVersionFromGpu $gpu } else { $null }
     $d = Get-PcSetupDriverCheck $driver
     if ($null -ne $d) { $checks.Add($d) }
+    $allAdapters = @(Get-AllGpuAdapters)
+    if ($allAdapters.Count -gt 1) {
+        $parts = @($allAdapters | ForEach-Object { "{0} (driver {1})" -f $_.Name, $(if ($_.Driver) { $_.Driver } else { "unknown" }) })
+        $checks.Add((New-PcSetupCheck -Id "adapters" -Title "Detected display adapters" -Status "info" -Detail ($parts -join "; ")))
+    }
     $p = Get-PcSetupPresetCheck $vram $console $texture
     if ($null -ne $p) { $checks.Add($p) }
     $checks.Add((Get-PcSetupPagefileCheck $ram $paging))

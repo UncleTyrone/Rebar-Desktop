@@ -725,10 +725,33 @@ function Get-RuntimeSdkStatus {
             AutoEnv = $auto; Cost = $cost; Note = $note })
     }
 
-    & $folderItem "dlss" "NVIDIA DLSS" "optional" "REBAR_DLSS_PATH" (& $beside "dlss") @(
+    & $folderItem "dlss" "NVIDIA DLSS 310.9.16" "optional" "REBAR_DLSS_PATH" (& $beside "dlss") @(
         [pscustomobject]@{ Dir = (& $homeDir "dlss"); Label = "%LOCALAPPDATA%\rebar\dlss" }
         [pscustomobject]@{ Dir = (& $pkgBin "dlss"); Label = "<Rebar folder>\bin\dlss" }) "nvngx_dlss*.dll" "REBAR_DLSS_PATH" ""
-    & $folderItem "streamline" "Streamline (frame generation)" "optional" "REBAR_STREAMLINE_DIR" "" @(
+    & $folderItem "dlss-rr" "NVIDIA DLSS Ray Reconstruction" "optional" "REBAR_DLSS_PATH" (& $beside "dlss") @(
+        [pscustomobject]@{ Dir = (& $homeDir "dlss"); Label = "%LOCALAPPDATA%\rebar\dlss" }
+        [pscustomobject]@{ Dir = (& $pkgBin "dlss"); Label = "<Rebar folder>\bin\dlss" }) "nvngx_dlssd.dll" "REBAR_RR" ""
+    & $folderItem "dlss-latewarp" "NVIDIA Reflex 2 Frame Warp 310.7" "optional" "REBAR_LATEWARP_PATH" (& $beside "dlss") @(
+        [pscustomobject]@{ Dir = (& $setValue "REBAR_DLSS_PATH"); Label = "REBAR_DLSS_PATH" }
+        [pscustomobject]@{ Dir = [string]$items[0].Where; Label = "the DLSS folder" }
+        [pscustomobject]@{ Dir = (& $homeDir "dlss"); Label = "%LOCALAPPDATA%\rebar\dlss" }
+        [pscustomobject]@{ Dir = (& $pkgBin "dlss"); Label = "<Rebar folder>\bin\dlss" }) "nvngx_latewarp.dll" "REBAR_LATEWARP_PATH" ""
+    $lw = $items[$items.Count - 1]
+    if ($null -ne $lw.AutoEnv -and ($lw.Source -eq "REBAR_DLSS_PATH" -or $lw.Source -eq "the DLSS folder")) { $lw.AutoEnv = $null; $lw.Note = "found: $($lw.Where) ($($lw.Source))" }
+    & $folderItem "dlss-nr" "DLSS 5 Neural Rendering (RTX 50 signed)" "optional" "REBAR_DLSS_PATH" (& $beside "dlss") @(
+        [pscustomobject]@{ Dir = (& $homeDir "dlss"); Label = "%LOCALAPPDATA%\rebar\dlss" }
+        [pscustomobject]@{ Dir = (& $pkgBin "dlss"); Label = "<Rebar folder>\bin\dlss" }) "nvngx_dlssnr.dll" "REBAR_DLSS_PATH" ""
+    # DLSS 5 Neural Rendering (RTX 20/30/40 unsigned openNR): ONLY <exe>\dlss-nr-compat\nvngx_dlssnr.dll (hardcoded in rebar-gpu).
+    $nrCompatHit = Test-RuntimeSdkFile @($(if ($exeDir -ne "") { [IO.Path]::Combine($exeDir, "dlss-nr-compat", "nvngx_dlssnr.dll") } else { "" }))
+    $items.Add([pscustomobject]@{ Id = "dlss-nr-compat"; Label = "DLSS 5 Neural Rendering (RTX 20/30/40 openNR)"; Needed = "optional"; Present = ($null -ne $nrCompatHit)
+        Where = $(if ($null -ne $nrCompatHit) { [IO.Path]::GetDirectoryName($nrCompatHit) } else { $null })
+        Source = $(if ($null -ne $nrCompatHit) { "beside rebar.exe (dlss-nr-compat\)" } else { "" }); AutoEnv = $null
+        Cost = "DLSS 5 Neural Rendering (openNR) on RTX 20/30/40 needs dlss-nr-compat\nvngx_dlssnr.dll beside rebar.exe."
+        Note = $(if ($null -ne $nrCompatHit) { "found: $nrCompatHit (beside rebar.exe)" } else { "not found (rebar.exe looks only in dlss-nr-compat\ beside itself, never in dlss\)" }) })
+    & $folderItem "dlss-int8" "DLSS INT8 Accelerator (RTX 20/30)" "optional" "REBAR_DLSS_INT8_DIR" (& $beside "dlss-int8") @(
+        [pscustomobject]@{ Dir = (& $homeDir "dlss-int8"); Label = "%LOCALAPPDATA%\rebar\dlss-int8" }
+        [pscustomobject]@{ Dir = (& $pkgBin "dlss-int8"); Label = "<Rebar folder>\bin\dlss-int8" }) "dlssg_sm86.dll" "REBAR_DLSS_INT8_DIR" ""
+    & $folderItem "streamline" "NVIDIA Streamline 2.14.16 (DLSS FG + MFG)" "optional" "REBAR_STREAMLINE_DIR" "" @(
         [pscustomobject]@{ Dir = (& $beside "streamline"); Label = "beside rebar.exe (streamline)" }
         [pscustomobject]@{ Dir = (& $beside "dlss"); Label = "beside rebar.exe (dlss)" }
         [pscustomobject]@{ Dir = (& $setValue "REBAR_DLSS_PATH"); Label = "REBAR_DLSS_PATH" }
@@ -741,7 +764,13 @@ function Get-RuntimeSdkStatus {
         [pscustomobject]@{ Dir = [string]$FidelityFxDir; Label = "the FSR folder in Settings" }
         [pscustomobject]@{ Dir = (& $homeDir "fsr"); Label = "%LOCALAPPDATA%\rebar\fsr" }
         [pscustomobject]@{ Dir = (& $pkgBin "fsr"); Label = "<Rebar folder>\bin\fsr" })
-    & $folderItem "fsr" "AMD FSR" "optional" "REBAR_FSR_PATH" (& $beside "fsr") $fsrExtra "amd_fidelityfx*.dll" "REBAR_FSR_PATH" ""
+    & $folderItem "fsr" "AMD FidelityFX 2.4.0 (FSR 3/4)" "optional" "REBAR_FSR_PATH" (& $beside "fsr") $fsrExtra "amd_fidelityfx*.dll" "REBAR_FSR_PATH" ""
+    & $folderItem "xess" "Intel XeSS 3.0.2 (SR + FG)" "optional" "REBAR_XESS_PATH" (& $beside "xess") @(
+        [pscustomobject]@{ Dir = (& $homeDir "xess"); Label = "%LOCALAPPDATA%\rebar\xess" }
+        [pscustomobject]@{ Dir = (& $pkgBin "xess"); Label = "<Rebar folder>\bin\xess" }) "libxess.dll" "REBAR_XESS_PATH" ""
+    & $folderItem "sdl" "SDL3 3.4.20 (Controllers)" "optional" "REBAR_SDL_PATH" $exeDir @(
+        [pscustomobject]@{ Dir = (& $homeDir "sdl"); Label = "%LOCALAPPDATA%\rebar\sdl" }
+        [pscustomobject]@{ Dir = (& $pkgBin "sdl"); Label = "<Rebar folder>\bin\sdl" }) "SDL3.dll" "REBAR_SDL_PATH" ""
 
     # D3D12 Agility: ONLY beside rebar.exe (no switch to point elsewhere; REBAR_AGILITY=0 turns it off).
     $d3d12Hit = Test-RuntimeSdkFile @($(if ($exeDir -ne "") { [IO.Path]::Combine($exeDir, "D3D12", "D3D12Core.dll") } else { "" }))
@@ -749,7 +778,7 @@ function Get-RuntimeSdkStatus {
     $agNote = if ($off) { "REBAR_AGILITY=0: rebar.exe runs on Windows' own D3D12 runtime" }
         elseif ($null -ne $d3d12Hit) { "found: $d3d12Hit (beside rebar.exe)" }
         else { "not found: rebar.exe falls back to Windows' own D3D12 runtime (it only looks in D3D12\ beside rebar.exe)" }
-    $items.Add([pscustomobject]@{ Id = "d3d12"; Label = "D3D12 Agility SDK"; Needed = "optional"; Present = ($null -ne $d3d12Hit); Where = $(if ($null -ne $d3d12Hit) { [IO.Path]::GetDirectoryName($d3d12Hit) } else { $null })
+    $items.Add([pscustomobject]@{ Id = "d3d12"; Label = "D3D12 Agility SDK 1.620.2"; Needed = "optional"; Present = ($null -ne $d3d12Hit); Where = $(if ($null -ne $d3d12Hit) { [IO.Path]::GetDirectoryName($d3d12Hit) } else { $null })
         Source = $(if ($null -ne $d3d12Hit) { "beside rebar.exe" } else { "" }); AutoEnv = $null; Cost = (Get-RuntimeDocText "REBAR_AGILITY"); Note = $agNote })
 
     & $folderItem "shader-replace" "Replacement shaders" "needed" "REBAR_SHADER_REPLACE" (& $beside "shader-replace") @(
@@ -758,16 +787,21 @@ function Get-RuntimeSdkStatus {
     $sr = $items[$items.Count - 1]
     if ((& $setValue "REBAR_SHADER_REPLACE") -eq "0") { $sr.Present = $true; $sr.Note = "REBAR_SHADER_REPLACE=0: every shader runs as translated, no folder needed" }
 
-    # MFG unlocker: optional, found by rebar.exe itself (no switch names the folder).
+    # Universal MFG-Unlocker 1.7.3 (RTX 20/30/40): pure vodka loads the DLL path passed in REBAR_MFG_UNLOCKER.
     $mfgDirs = @((& $beside "mfg"), $(if ($exeDir -ne "") { [IO.Path]::Combine([IO.Path]::GetDirectoryName($exeDir), "mfg") } else { "" }),
+        $(if ($Root -ne "") { [IO.Path]::Combine($Root, "mfg") } else { "" }),
         (& $homeDir "mfg"), (& $homeDir "mfg-unlocker"))
     $mfgHit = $null
-    foreach ($f in @("winmm.dll", "MFGUnlocker.dll")) { if ($null -eq $mfgHit) { $mfgHit = Find-RuntimeSdkDll $mfgDirs $f } }
+    $rawMfg = & $setValue "REBAR_MFG_UNLOCKER"
+    if ($rawMfg -ne "" -and $rawMfg -notin @("0", "1", "on", "off", "true", "false", "yes", "no") -and [IO.File]::Exists($rawMfg)) {
+        $mfgHit = $rawMfg
+    }
+    foreach ($f in @("MFGUnlocker.dll", "winmm.dll")) { if ($null -eq $mfgHit) { $mfgHit = Find-RuntimeSdkDll $mfgDirs $f } }
     if ($null -eq $mfgHit -and $exeDir -ne "") { $mfgHit = Test-RuntimeSdkFile @([IO.Path]::Combine($exeDir, "winmm.dll")) }
-    $items.Add([pscustomobject]@{ Id = "mfg"; Label = "MFG Unlocker"; Needed = "optional"; Present = ($null -ne $mfgHit)
-        Where = $(if ($null -ne $mfgHit) { [IO.Path]::GetDirectoryName($mfgHit) } else { $null }); Source = $(if ($null -ne $mfgHit) { "where rebar.exe looks" } else { "" })
+    $items.Add([pscustomobject]@{ Id = "mfg"; Label = "Universal MFG-Unlocker 1.7.3 (RTX 20/30/40)"; Needed = "optional"; Present = ($null -ne $mfgHit)
+        Where = $(if ($null -ne $mfgHit) { [IO.Path]::GetDirectoryName($mfgHit) } else { $null }); Source = $(if ($null -ne $mfgHit) { "where the launcher looks" } else { "" })
         AutoEnv = $null; Cost = (Get-RuntimeDocText "REBAR_MFG_UNLOCKER")
-        Note = $(if ($null -ne $mfgHit) { "found: $mfgHit (rebar.exe loads it when REBAR_MFG_UNLOCKER=1)" } else { "not found (rebar.exe looks in mfg\ beside it, in %LOCALAPPDATA%\rebar\mfg and mfg-unlocker)" }) })
+        Note = $(if ($null -ne $mfgHit) { "found: $mfgHit (passed via REBAR_MFG_UNLOCKER when enabled)" } else { "not found (looks in mfg\ beside rebar.exe, <Rebar folder>\mfg, and %LOCALAPPDATA%\rebar\mfg)" }) })
 
     $all = $items.ToArray()
     [pscustomobject]@{
@@ -874,25 +908,34 @@ function Get-RuntimeLaunchWarnings($Status, $LaunchEnv) {
     $up = & $get "REBAR_UPSCALER"
     if ($up -eq "dlss" -or $up -eq "1") { & $add "dlss" "REBAR_UPSCALER=dlss" }
     elseif ($up -eq "fsr" -or $up -eq "2") { & $add "fsr" "REBAR_UPSCALER=fsr" }
+    elseif ($up -eq "xess" -or $up -eq "3") { & $add "xess" "REBAR_UPSCALER=xess" }
     elseif ($up -eq "" -and (& $missing "dlss") -and (& $missing "fsr")) {
         & $add "dlss" "the upscaler (unset: DLSS, else FSR; neither is there)"
         & $add "fsr" "the upscaler (unset: DLSS, else FSR; neither is there)"
     }
+    $rr = & $get "REBAR_RR"
+    if ($rr -eq "1" -or $rr -eq "on" -or $rr -eq "true") { & $add "dlss-rr" "REBAR_RR=$rr (NVIDIA DLSS Ray Reconstruction)" }
+    $int8 = & $get "REBAR_DLSS_INT8"
+    if ($int8 -ne "" -and $int8 -notin @("0", "off", "false", "no")) { & $add "dlss-int8" "REBAR_DLSS_INT8=$int8" }
     $fg = & $get "REBAR_FRAME_GENERATOR"
     $fgOn = (Get-FrameGenerationMultiplier (& $get "REBAR_FRAME_GENERATION")) -gt 1
+    $xessFg = & $get "REBAR_XESS_FG"
     if ($fg -eq "dlss" -or $fg -eq "1") { & $add "dlss" "REBAR_FRAME_GENERATOR=dlss" }
     elseif ($fg -eq "fsr" -or $fg -eq "2") { & $add "fsr" "REBAR_FRAME_GENERATOR=fsr" }
+    elseif ($fg -eq "xess" -or $fg -eq "3" -or ($xessFg -match '^[234]$')) { & $add "xess" $(if ($xessFg -match '^[234]$') { "REBAR_XESS_FG=$xessFg" } else { "REBAR_FRAME_GENERATOR=xess" }) }
     elseif ($fg -eq "" -and (& $missing "dlss") -and (& $missing "fsr")) {
         foreach ($id in @("dlss", "fsr")) { & $add $id "frame generation (unset: DLSS, else FSR; neither can run)" }
     }
-    # Streamline only where DLSS frame generation goes through it: REBAR_FG_BACKEND=streamline, or
-    # unset with the MFG unlocker on (rebar.exe then picks Streamline when its files are there).
+    # Pure vodka runs DLSS Frame Generation and Universal MFG-Unlocker through NVIDIA Streamline.
     $mfg = & $get "REBAR_MFG_UNLOCKER"
-    $mfgOn = $mfg -eq "1" -or $mfg -eq "true" -or $mfg -eq "on"
+    $mfgOn = $mfg -ne "" -and $mfg -notin @("0", "off", "false", "no")
     $backend = & $get "REBAR_FG_BACKEND"
     $dlssFg = $fg -eq "dlss" -or $fg -eq "1" -or $fg -eq ""
-    if ($dlssFg -and ($backend -eq "streamline" -or $backend -eq "sl")) {
-        & $add "streamline" $(if ($fgOn) { "REBAR_FG_BACKEND=$backend (DLSS frame generation goes through Streamline)" } else { "REBAR_FG_BACKEND=$backend (when frame generation is on)" })
+    if ($dlssFg -and ($fgOn -or $mfgOn -or $backend -eq "streamline" -or $backend -eq "sl")) {
+        $whySl = if ($backend -eq "streamline" -or $backend -eq "sl") { "REBAR_FG_BACKEND=$backend (DLSS frame generation goes through Streamline)" }
+            elseif ($fgOn) { "REBAR_FRAME_GENERATION=$($LaunchEnv['REBAR_FRAME_GENERATION']) (DLSS frame generation uses NVIDIA Streamline)" }
+            else { "REBAR_MFG_UNLOCKER (Universal MFG-Unlocker uses NVIDIA Streamline)" }
+        & $add "streamline" $whySl
     }
     if ($mfgOn) { & $add "mfg" "REBAR_MFG_UNLOCKER=$mfg" }
     $out.ToArray()
@@ -902,7 +945,7 @@ function Get-FrameGenerationAdvice($Facts) {
     # The settings Get-SystemRecommendations gives this PC for frame generation, as one line:
     # "REBAR_UPSCALER=dlss, REBAR_FRAME_GENERATOR=dlss, REBAR_FRAME_GENERATION=4x or more, ...";
     # "" when it recommends none (no card with DLSS frame generation).
-    $keys = @("REBAR_UPSCALER", "REBAR_FRAME_GENERATOR", "REBAR_FRAME_GENERATION", "REBAR_FG_BACKEND", "REBAR_SL_BUFFERS")
+    $keys = @("REBAR_UPSCALER", "REBAR_FRAME_GENERATOR", "REBAR_FRAME_GENERATION")
     $parts = New-Object System.Collections.Generic.List[string]
     if ($null -eq $Facts) { return "" }
     $recs = @(Get-SystemRecommendations $Facts)
@@ -917,59 +960,54 @@ function Get-FrameGenerationAdvice($Facts) {
 
 function Get-RuntimeImpact([string]$Id, $LaunchEnv) {
     # What a missing runtime means for this launch, as one or two sentences for its warning.
-    $get = { param($n) if ($null -ne $LaunchEnv -and $LaunchEnv.Contains($n)) { ([string]$LaunchEnv[$n]).Trim().ToLowerInvariant() } else { "" } }
-    $backend = & $get "REBAR_FG_BACKEND"
     switch ($Id) {
-        "streamline" {
-            if ($backend -eq "streamline" -or $backend -eq "sl") {
-                return "Frame generation will not work until Streamline is downloaded: REBAR_FG_BACKEND=streamline runs DLSS frame generation through it, and without it the game shows only the frames it renders."
-            }
-            return "Only the Streamline frame generation backend uses it; the layer's own DLSS frame generation runs without it, but judders at 3x and more."
-        }
-        "dlss" { return "DLSS upscaling is off (the title's own upscaler runs instead) and DLSS frame generation cannot run on either backend." }
-        "fsr" { return "FSR upscaling and FSR frame generation are off." }
-        "d3d12" { return "rebar.exe runs on Windows' own D3D12 runtime instead of the Agility SDK it is built for: features the layer uses can be missing, and the picture can be wrong or the game can crash." }
+        "streamline" { return "DLSS frame generation and Universal MFG-Unlocker will not work until NVIDIA Streamline 2.14.16 is downloaded." }
+        "dlss" { return "DLSS upscaling is off (the title's own upscaler runs instead) and DLSS frame generation cannot run." }
+        "dlss-rr" { return "NVIDIA DLSS Ray Reconstruction is unavailable until nvngx_dlssd.dll is downloaded." }
+        "dlss-latewarp" { return "NVIDIA Reflex 2 Frame Warp is unavailable until nvngx_latewarp.dll is downloaded." }
+        "dlss-nr" { return "DLSS 5 Neural Rendering (RTX 50 signed) is unavailable until nvngx_dlssnr.dll is downloaded to dlss\." }
+        "dlss-nr-compat" { return "DLSS 5 Neural Rendering (RTX 20/30/40 openNR) is unavailable until nvngx_dlssnr.dll is downloaded to dlss-nr-compat\." }
+        "dlss-int8" { return "DLSS INT8 Acceleration (RTX 20/30) is unavailable until dlss-int8\ is downloaded." }
+        "fsr" { return "AMD FSR upscaling and FSR frame generation are off." }
+        "xess" { return "Intel XeSS upscaling and XeSS frame generation are off." }
+        "sdl" { return "SDL3 controller support (REBAR_DS_SDL) is unavailable." }
+        "d3d12" { return "rebar.exe runs on Windows' own D3D12 runtime instead of the Agility SDK 1.620.2 it is built for: features the layer uses can be missing, and the picture can be wrong or the game can crash." }
         "shader-replace" { return "Every shader runs as translated: ray traced shadows and reflections are missing." }
-        "mfg" { return "Frame generation above 2x is not unlocked on RTX 40 cards (REBAR_MFG_UNLOCKER is on, but the unlocker it loads is not there)." }
+        "mfg" { return "Universal MFG-Unlocker (MFGUnlocker.dll) is missing, so Multi Frame Generation cannot be unlocked on RTX 20/30/40 cards." }
     }
     ""
 }
 
 function Get-FrameGenerationSettingsWarning($LaunchEnv, $Facts) {
     # Settings that keep frame generation from working although it is asked for (no runtime is
-    # missing): Streamline with fewer than 8 swap chain buffers at 3x and more, Streamline without
-    # Reflex, frame generation without an upscaler of the layer's, DLSS frame generation on a card
-    # without it. One warning (Id, Title, Message, Details) listing each, with this PC's recommended
-    # frame generation settings; $null when nothing stands in the way.
+    # missing): Streamline without Reflex, frame generation without an upscaler of the layer's,
+    # DLSS frame generation on a non-NVIDIA card or RTX 20/30 without Universal MFG-Unlocker.
     $get = { param($n) if ($null -ne $LaunchEnv -and $LaunchEnv.Contains($n)) { ([string]$LaunchEnv[$n]).Trim().ToLowerInvariant() } else { "" } }
     $times = Get-FrameGenerationMultiplier (& $get "REBAR_FRAME_GENERATION")
     if ($times -le 1) { return $null }
     $problems = New-Object System.Collections.Generic.List[string]
     $fg = & $get "REBAR_FRAME_GENERATOR"
     $dlssFg = $fg -eq "dlss" -or $fg -eq "1" -or $fg -eq ""
-    $backend = & $get "REBAR_FG_BACKEND"
-    $streamline = $dlssFg -and ($backend -eq "streamline" -or $backend -eq "sl")
-    if ($streamline -and $times -gt 2) {
-        $raw = & $get "REBAR_SL_BUFFERS"
-        $buffers = 4
-        if ($raw -match '^[0-9]+$' -and [int]$raw -ge 2 -and [int]$raw -le 8) { $buffers = [int]$raw }
-        if ($buffers -lt 8) {
-            $problems.Add("Streamline's swap chain has $buffers buffers (REBAR_SL_BUFFERS$(if ($raw -eq '') { ' unset' } else { "=$raw" })): at ${times}x, multi frame generation has no room for its generated frames and shows only the rendered ones. Set REBAR_SL_BUFFERS=8.")
-        }
-    }
-    if ($streamline -and (& $get "REBAR_REFLEX") -eq "off") {
+    if ($dlssFg -and (& $get "REBAR_REFLEX") -eq "off") {
         $problems.Add("REBAR_REFLEX=off: Streamline's DLSS frame generation needs Reflex and does not turn on without it. Set REBAR_REFLEX=on or boost.")
+    }
+    $slBufRaw = & $get "REBAR_SL_BUFFERS"
+    if ($dlssFg -and $times -ge 3 -and $slBufRaw -match '^\d+$' -and ([int]$slBufRaw) -lt ($times + 1)) {
+        $needBuf = if ($times -ge 5) { 8 } else { $times + 1 }
+        $problems.Add("REBAR_SL_BUFFERS=${slBufRaw} at ${times}x: raise REBAR_SL_BUFFERS=${needBuf} (or leave unset for auto) so Streamline has enough swapchain buffers.")
     }
     $up = & $get "REBAR_UPSCALER"
     if ($up -eq "off" -or $up -eq "0") {
-        $problems.Add("REBAR_UPSCALER=off: frame generation takes its depth and motion vectors from the layer's upscaler (DLSS, FSR or DittoSR), so with it off no frames are generated. Set REBAR_UPSCALER=dlss (NVIDIA) or fsr.")
+        $problems.Add("REBAR_UPSCALER=off: frame generation takes its depth and motion vectors from the layer's upscaler (DLSS, FSR or XeSS), so with it off no frames are generated. Set REBAR_UPSCALER=dlss (NVIDIA), fsr or xess.")
     }
+    $mfg = & $get "REBAR_MFG_UNLOCKER"
+    $mfgOn = $mfg -ne "" -and $mfg -notin @("0", "off", "false", "no")
     $gpu = if ($null -ne $Facts) { [string]$Facts.Gpu } else { "" }
     if (($fg -eq "dlss" -or $fg -eq "1") -and $gpu -ne "" -and $gpu -notmatch 'Test GPU') {
         if ($gpu -notmatch 'NVIDIA|GeForce|RTX') {
-            $problems.Add("REBAR_FRAME_GENERATOR=dlss on ${gpu}: DLSS frame generation is NVIDIA's (RTX 40 and 50). Use REBAR_FRAME_GENERATOR=fsr (2x) or mvfg (any card).")
-        } elseif ($gpu -match 'RTX\s*[23]0\d\d') {
-            $problems.Add("REBAR_FRAME_GENERATOR=dlss on an $(([regex]::Match($gpu, 'RTX\s*[23]0\d\d')).Value): DLSS frame generation needs an RTX 40 or 50 card, and on RTX 20 and 30 cards the game shows its frames unchanged. Use REBAR_FRAME_GENERATOR=mvfg (up to 4x) or fsr (2x).")
+            $problems.Add("REBAR_FRAME_GENERATOR=dlss on ${gpu}: DLSS frame generation requires an NVIDIA RTX GPU. Use REBAR_FRAME_GENERATOR=fsr (2x) or xess (2x on AMD, 2x-4x on Intel Arc).")
+        } elseif ($gpu -match 'RTX\s*[23]0\d\d' -and -not $mfgOn) {
+            $problems.Add("REBAR_FRAME_GENERATOR=dlss on an $(([regex]::Match($gpu, 'RTX\s*[23]0\d\d')).Value): enable Universal MFG-Unlocker (REBAR_MFG_UNLOCKER), or use REBAR_FRAME_GENERATOR=fsr or xess (2x).")
         }
     }
     if ($problems.Count -eq 0) { return $null }

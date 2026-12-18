@@ -78,10 +78,17 @@ function Write-StatusLines {
 }
 
 $groups = [ordered]@{
-    d3d12 = @{ Script = 'get-d3d12.ps1'; Rows = @('d3d12'); Sub = 'D3D12'; Fallback = $false }
-    dlss = @{ Script = 'get-nvidia-dlss.ps1'; Rows = @('dlss', 'streamline'); Sub = 'dlss'; Fallback = $true }
-    fsr = @{ Script = 'get-amd-fsr.ps1'; Rows = @('fsr'); Sub = 'fsr'; Fallback = $true }
-    mfg = @{ Script = 'get-mfg-unlocker.ps1'; Rows = @('mfg'); Sub = 'mfg'; Fallback = $true }
+    d3d12            = @{ Script = 'get-d3d12.ps1';         Rows = @('d3d12');              Sub = 'D3D12';          Fallback = $false; Extra = @{} }
+    sdl              = @{ Script = 'get-sdl3.ps1';          Rows = @('sdl');                Sub = '';               Fallback = $true;  Extra = @{} }
+    dlss             = @{ Script = 'get-nvidia-dlss.ps1';   Rows = @('dlss', 'streamline'); Sub = 'dlss';           Fallback = $true;  Extra = @{} }
+    'dlss-rr'        = @{ Script = 'get-dlss-rr.ps1';       Rows = @('dlss-rr');            Sub = 'dlss';           Fallback = $true;  Extra = @{} }
+    'dlss-latewarp'  = @{ Script = 'get-dlss-latewarp.ps1'; Rows = @('dlss-latewarp');      Sub = 'dlss';           Fallback = $true;  Extra = @{} }
+    'dlss-nr'        = @{ Script = 'get-dlss-nr.ps1';       Rows = @('dlss-nr');            Sub = 'dlss';           Fallback = $true;  Extra = @{} }
+    'dlss-nr-compat' = @{ Script = 'get-dlss-nr.ps1';       Rows = @('dlss-nr-compat');     Sub = 'dlss-nr-compat'; Fallback = $false; Extra = @{ Compat = $true } }
+    'dlss-int8'      = @{ Script = 'get-dlss-int8.ps1';     Rows = @('dlss-int8');          Sub = 'dlss-int8';      Fallback = $true;  Extra = @{} }
+    fsr              = @{ Script = 'get-amd-fsr.ps1';       Rows = @('fsr');                Sub = 'fsr';            Fallback = $true;  Extra = @{} }
+    xess             = @{ Script = 'get-intel-xess.ps1';    Rows = @('xess');               Sub = 'xess';           Fallback = $true;  Extra = @{} }
+    mfg              = @{ Script = 'get-mfg-unlocker.ps1';  Rows = @('mfg');                Sub = 'mfg';            Fallback = $true;  Extra = @{} }
 }
 
 $exitCode = 0
@@ -90,7 +97,7 @@ try {
     foreach ($f in $Fetch) { foreach ($p in ($f -split '[,;\s]+')) { if ($p) { $ids += $p.ToLowerInvariant() } } }
     if (-not $Status -and $ids.Count -eq 0) {
         Write-Host 'usage: get-runtimes.ps1 -Status [-Json] [-ExeDir <dir>] [-Exe <path>]'
-        Write-Host '       get-runtimes.ps1 -Fetch <d3d12|dlss|streamline|fsr|mfg|all>[,...] [-Force] [-ExeDir <dir>] [-Exe <path>] [-To <dir>] [-Fallback] [-Proxy <url>] [-Log <file>]'
+        Write-Host '       get-runtimes.ps1 -Fetch <d3d12|sdl|dlss|dlss-rr|dlss-latewarp|dlss-nr|dlss-nr-compat|dlss-int8|streamline|fsr|xess|mfg|all>[,...] [-Force] [-ExeDir <dir>] [-Exe <path>] [-To <dir>] [-Fallback] [-Proxy <url>] [-Log <file>]'
         exit 1
     }
     $ctx = New-RuntimeContext -ExeDir $ExeDir -Exe $Exe
@@ -103,17 +110,26 @@ try {
     }
 
     # ---- fetch
+    # 'all' matches vodka's bulk_packages(): fetches every standard runtime needed by this PC; experimental
+    # 745 MB DLSS 5 Neural Rendering packages (dlss-nr / dlss-nr-compat) are opt-in by explicit name.
     $want = @()
     foreach ($id in $ids) {
         switch ($id) {
-            'all' { $want += @('d3d12', 'dlss', 'fsr', 'mfg') }
-            'streamline' { $want += 'dlss' }
-            'd3d12' { $want += 'd3d12' }
-            'dlss' { $want += 'dlss' }
-            'fsr' { $want += 'fsr' }
-            'mfg' { $want += 'mfg' }
-            'shaders' { Write-Host "shaders cannot be fetched: the replacement shaders are built by cargo and shipped in the release packages (...-FULL.zip)."; exit 1 }
-            default { Write-Host "unknown runtime '$id' (known: d3d12, dlss, streamline, fsr, mfg, all)"; exit 1 }
+            'all'            { $want += @('d3d12', 'sdl', 'dlss', 'dlss-rr', 'dlss-latewarp', 'dlss-int8', 'fsr', 'xess', 'mfg') }
+            'streamline'     { $want += 'dlss' }
+            'd3d12'          { $want += 'd3d12' }
+            'sdl'            { $want += 'sdl' }
+            'dlss'           { $want += 'dlss' }
+            'dlss-rr'        { $want += 'dlss-rr' }
+            'dlss-latewarp'  { $want += 'dlss-latewarp' }
+            'dlss-nr'        { $want += 'dlss-nr' }
+            'dlss-nr-compat' { $want += 'dlss-nr-compat' }
+            'dlss-int8'      { $want += 'dlss-int8' }
+            'fsr'            { $want += 'fsr' }
+            'xess'           { $want += 'xess' }
+            'mfg'            { $want += 'mfg' }
+            'shaders'        { Write-Host "shaders cannot be fetched: the replacement shaders are built by cargo and shipped in the release packages."; exit 1 }
+            default          { Write-Host "unknown runtime '$id' (known: d3d12, sdl, dlss, dlss-rr, dlss-latewarp, dlss-nr, dlss-nr-compat, dlss-int8, streamline, fsr, xess, mfg, all)"; exit 1 }
         }
     }
     $want = @($want | Select-Object -Unique)
@@ -123,7 +139,7 @@ try {
     $before = Get-AllRuntimeStates $ctx
     $byId = @{}
     foreach ($s in $before) { $byId[$s.Id] = $s }
-    foreach ($s in $before) { if ($s.Id -ne 'shaders') { Write-Host ("  {0,-10} {1,-9} {2}" -f $s.Id, $s.State, $s.Where) } }
+    foreach ($s in $before) { if ($s.Id -ne 'shaders') { Write-Host ("  {0,-14} {1,-9} {2}" -f $s.Id, $s.State, $s.Where) } }
 
     $need = @()
     foreach ($g in $want) {
@@ -131,7 +147,12 @@ try {
         if ($g -eq 'dlss' -and $explicitStreamline -and ($ids -notcontains 'dlss') -and -not $isAll) { $rows = @('streamline') }
         $bad = @($rows | Where-Object { $byId[$_].State -in @('MISSING', 'PARTIAL', 'INVALID') })
         if ($Force -and -not $isAll) { $need += $g; continue }
-        if ($Force -and $isAll) { $need += $g; continue }
+        if ($Force -and $isAll) {
+            # With -Fetch all -Force, still skip runtimes that are NOTNEEDED for this GPU.
+            $applicable = @($rows | Where-Object { $byId[$_].State -ne 'NOTNEEDED' })
+            if ($applicable.Count -gt 0) { $need += $g }
+            continue
+        }
         if ($bad.Count -gt 0) { $need += $g }
         else { Write-Host ("  {0}: nothing to fetch ({1})" -f $g, ((@($rows | ForEach-Object { $byId[$_].State }) | Select-Object -Unique) -join '/')) }
     }
@@ -139,9 +160,12 @@ try {
     foreach ($g in $need) {
         $spec = $groups[$g]
         $args2 = @{ ExeDir = $ctx.ExeDir }
+        foreach ($ek in $spec.Extra.Keys) { $args2[$ek] = $spec.Extra[$ek] }
         if ($ctx.ExePath) { $args2['Exe'] = $ctx.ExePath }
         if ($To) {
-            if ($need.Count -eq 1) { $args2['To'] = $To } else { $args2['To'] = (Join-P $To $spec.Sub) }
+            if ($need.Count -eq 1) { $args2['To'] = $To }
+            elseif ($spec.Sub) { $args2['To'] = (Join-P $To $spec.Sub) }
+            else { $args2['To'] = $To }
         }
         if ($Force) { $args2['Force'] = $true }
         if ($Fallback -and $spec.Fallback) { $args2['Fallback'] = $true }

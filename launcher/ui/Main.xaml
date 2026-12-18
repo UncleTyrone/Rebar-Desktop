@@ -659,6 +659,22 @@
                             ToolTip="Sets REBAR_NO_MODS=1: rebar.exe loads no mod, whatever the list below says. The same switch is under Game Settings > Startup.">
                     <TextBlock Text="Disable all native mods" FontSize="12" FontWeight="SemiBold"/>
                   </CheckBox>
+                  <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto"/>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto"/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Extra mods folder" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0"
+                               ToolTip="Optional extra folder passed via REBAR_MODS_DIR (scanned first before built-in mod folders)."/>
+                    <TextBox x:Name="ModsExtraDirBox" Grid.Column="1" IsReadOnly="True" MinHeight="28" Height="28" VerticalContentAlignment="Center" FontSize="11.5"
+                             ToolTip="Extra mods folder (REBAR_MODS_DIR)"/>
+                    <Button x:Name="ModsExtraDirBrowse" Grid.Column="2" Content="Browse..." Padding="10,0" Margin="8,0,0,0" MinHeight="28" Height="28" FontSize="11"
+                            ToolTip="Choose an extra folder of .dll / .asi mods for REBAR_MODS_DIR"/>
+                    <Button x:Name="ModsExtraDirClear" Grid.Column="3" Content="Clear" Padding="10,0" Margin="6,0,0,0" MinHeight="28" Height="28" FontSize="11"
+                            ToolTip="Clear the extra mods folder"/>
+                  </Grid>
                   <TextBlock x:Name="ModsSummary" Style="{StaticResource Caption}" TextWrapping="Wrap" Text=""/>
                 </StackPanel>
               </HeaderedContentControl>
@@ -730,17 +746,51 @@
                 </StackPanel>
               </HeaderedContentControl>
 
-              <HeaderedContentControl Style="{StaticResource Card}" Header="Profile" Margin="0,16,0,0">
-                <DockPanel>
-                  <Button x:Name="GameUseRecommended" DockPanel.Dock="Right" Content="Use recommended" Style="{StaticResource Primary}" Padding="14,0" Margin="8,0,0,0" VerticalAlignment="Center"
-                          ToolTip="The recommended settings for this PC: larp's profile for this GPU (every game setting back to it) and, on NVIDIA, the shader heap"/>
-                  <Button x:Name="GameRebarRecommend" DockPanel.Dock="Right" Content="Recommend for this PC" Padding="14,0" Margin="8,0,0,0" VerticalAlignment="Center"
-                          ToolTip="rebar.exe recommend: the in-game settings players with this card, memory and display report as working best, each with its reason; Apply writes them to settings.ini, as F10's Recommend settings for my PC does"/>
-                  <Button x:Name="GameSettingsReset" DockPanel.Dock="Right" Content="Reset this category" Padding="14,0" VerticalAlignment="Center"
-                          ToolTip="Put the open category back to what the selected profile recommends"/>
-                  <TextBlock x:Name="GamePresetLede" Style="{StaticResource Caption}" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,16,0" TextWrapping="Wrap"
-                             Text="A row on Default sends nothing of its own: the profile larp recommends (chosen on Play) applies. Your changes are saved as differences from it."/>
-                </DockPanel>
+              <HeaderedContentControl Style="{StaticResource Card}" Header="Profile &amp; VRAM Fit" Margin="0,16,0,0">
+                <StackPanel>
+                  <DockPanel>
+                    <Button x:Name="GameUseRecommended" DockPanel.Dock="Right" Content="Use recommended" Style="{StaticResource Primary}" Padding="14,0" Margin="8,0,0,0" VerticalAlignment="Center"
+                            ToolTip="The recommended settings for this PC: Rebar's profile for this GPU (every game setting back to it) and, on NVIDIA, the shader heap"/>
+                    <Button x:Name="GameRebarRecommend" DockPanel.Dock="Right" Content="Recommend for this PC" Padding="14,0" Margin="8,0,0,0" VerticalAlignment="Center"
+                            ToolTip="rebar.exe recommend: the in-game settings players with this card, memory and display report as working best, each with its reason; Apply writes them to settings.ini, as F10's Recommend settings for my PC does"/>
+                    <Button x:Name="GameSettingsReset" DockPanel.Dock="Right" Content="Reset this category" Padding="14,0" VerticalAlignment="Center"
+                            ToolTip="Put the open category back to what the selected profile recommends"/>
+                    <TextBlock x:Name="GamePresetLede" Style="{StaticResource Caption}" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,16,0" TextWrapping="Wrap"
+                               Text="A row on Default sends nothing of its own: the profile applies. Your changes are saved as differences from it."/>
+                  </DockPanel>
+                  <Border Height="1" Margin="0,12,0,12" Background="{DynamicResource Line}" Opacity="0.5"/>
+                  <!-- Named & shareable settings profiles (vodka v0.7.7) -->
+                  <DockPanel x:Name="ProfilesBar" Margin="0,0,0,10">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                      <Button x:Name="ProfileNew" Content="New..." Padding="10,0" MinHeight="28" Height="28" FontSize="11" Margin="6,0,0,0" ToolTip="Save current settings as a new named profile"/>
+                      <Button x:Name="ProfileRename" Content="Rename..." Padding="10,0" MinHeight="28" Height="28" FontSize="11" Margin="6,0,0,0" ToolTip="Rename the active profile"/>
+                      <Button x:Name="ProfileDelete" Content="Delete" Padding="10,0" MinHeight="28" Height="28" FontSize="11" Margin="6,0,0,0" ToolTip="Delete the active profile"/>
+                      <Button x:Name="ProfileImport" Content="Import..." Padding="10,0" MinHeight="28" Height="28" FontSize="11" Margin="6,0,0,0" ToolTip="Import a shareable Rebar profile JSON (machine-local and DLC settings stay untouched)"/>
+                      <Button x:Name="ProfileExport" Content="Export..." Padding="10,0" MinHeight="28" Height="28" FontSize="11" Margin="6,0,0,0" ToolTip="Export the active profile to a shareable JSON file"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                      <TextBlock Text="Saved profile" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                      <ComboBox x:Name="ProfilePicker" MinWidth="170" MinHeight="28" Height="28" FontSize="11.5" VerticalAlignment="Center" ToolTip="Switch between named settings profiles"/>
+                    </StackPanel>
+                  </DockPanel>
+                  <!-- Live VRAM Fit Estimator + 1-click Trim-to-Fit / Undo (vodka v0.7.7) -->
+                  <Border x:Name="VramFitPanel" Style="{StaticResource Well}" Padding="12,10">
+                    <StackPanel>
+                      <DockPanel Margin="0,0,0,6">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                          <Button x:Name="VramFitTrim" Content="Trim to fit" Style="{StaticResource Primary}" Padding="10,0" MinHeight="26" Height="26" FontSize="11" Margin="6,0,0,0" Visibility="Collapsed"
+                                  ToolTip="Step down VRAM-heavy settings to reach a comfortable 85% budget fit (reversible with Undo)"/>
+                          <Button x:Name="VramFitUndo" Content="Undo trim" Padding="10,0" MinHeight="26" Height="26" FontSize="11" Margin="6,0,0,0" Visibility="Collapsed"
+                                  ToolTip="Restore the settings changed by Trim to fit"/>
+                        </StackPanel>
+                        <TextBlock x:Name="VramFitSummary" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Text="VRAM Fit: checking GPU..."/>
+                      </DockPanel>
+                      <ProgressBar x:Name="VramFitBar" Maximum="100" Value="0" Height="6" Margin="0,0,0,6"/>
+                      <TextBlock x:Name="VramFitBreakdown" Style="{StaticResource Caption}" FontSize="11" TextWrapping="Wrap" Text=""/>
+                      <TextBlock x:Name="VramFitAdvisory" Style="{StaticResource Caption}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed" Foreground="{StaticResource Gold}" Text=""/>
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
               </HeaderedContentControl>
 
               <HeaderedContentControl Style="{StaticResource Card}" Header="Options" Margin="0,16,0,0">
@@ -773,12 +823,121 @@
                     <TextBlock x:Name="ShaderHeapNote" Style="{StaticResource Caption}" FontSize="11.5" TextWrapping="Wrap" Text=""/>
                     <Border Height="1" Margin="0,14,0,14" Background="{DynamicResource Line}" Opacity="0.6"/>
                   </StackPanel>
-                  <StackPanel x:Name="FrameGenAddonsPanel" Visibility="Collapsed">
+                  <StackPanel x:Name="UpscalingAddonsPanel" Visibility="Collapsed">
                     <TextBlock Style="{StaticResource Caption}" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,10"
-                               Text="Add-ons for frame generation, put beside rebar.exe. rebar.exe finds them by their version resource at start: OptiScaler with MFG Unlocker gives 2x to 5x on RTX 20 and 30 cards (Intel's XeFG makes the frames); MFG Unlocker alone unlocks above 2x on RTX 40; Streamline is NVIDIA's frame pacing, which OptiScaler needs."/>
+                               Text="Upscaler &amp; neural rendering runtimes (SHA-256 verified): DLSS 5 Neural Rendering (RTX 50 signed or RTX 20/30/40 openNR), DLSS Ray Reconstruction, DLSS INT8 for RTX 20/30, and Intel XeSS 3.0.2."/>
                     <Grid Margin="0,0,0,10">
                       <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                      <TextBlock Text="OptiScaler" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Top"
+                      <TextBlock Text="DLSS 5 Neural Rendering" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Top"
+                                 ToolTip="Experimental DLSS 5 Neural Rendering (310.9.16, ~745 MB). Toggle Neural Rendering below after downloading. RTX 50 uses the NVIDIA signed build; RTX 20/30/40 uses openNR beside rebar.exe."/>
+                      <StackPanel Grid.Column="1">
+                        <TextBlock x:Name="UpscalingDlssNrText" FontSize="12.5" TextWrapping="Wrap" Text="-"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                          <Button x:Name="UpscalingDlssNrFetch" Content="Download RTX 50 (signed)" Tag="dlss-nr" Padding="12,0" MinHeight="30" Height="30" VerticalAlignment="Center"
+                                  ToolTip="get-runtimes.ps1 -Fetch dlss-nr: RTX 50 signed nvngx_dlssnr.dll (~745 MB)"/>
+                          <Button x:Name="UpscalingDlssNrCompatFetch" Content="Download RTX 20/30/40 (openNR)" Tag="dlss-nr-compat" Padding="12,0" MinHeight="30" Height="30" Margin="8,0,0,0" VerticalAlignment="Center"
+                                  ToolTip="get-runtimes.ps1 -Fetch dlss-nr-compat: RTX 20/30/40 openNR nvngx_dlssnr.dll (~745 MB) into dlss-nr-compat\ beside rebar.exe"/>
+                        </StackPanel>
+                      </StackPanel>
+                    </Grid>
+                    <Grid Margin="0,0,0,10">
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                      <TextBlock Text="DLSS Ray Reconstruction" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Top"
+                                 ToolTip="DLSS Ray Reconstruction 310.9.16 (nvngx_dlssd.dll) for REBAR_RR=1."/>
+                      <StackPanel Grid.Column="1">
+                        <TextBlock x:Name="UpscalingDlssRrText" FontSize="12.5" TextWrapping="Wrap" Text="-"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                          <Button x:Name="UpscalingDlssRrFetch" Content="Download" Tag="dlss-rr" Padding="12,0" MinHeight="30" Height="30" VerticalAlignment="Center"
+                                  ToolTip="get-runtimes.ps1 -Fetch dlss-rr: nvngx_dlssd.dll (310.9.16)"/>
+                        </StackPanel>
+                      </StackPanel>
+                    </Grid>
+                    <Grid Margin="0,0,0,10">
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                      <TextBlock Text="DLSS INT8 (RTX 20/30)" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Top"
+                                 ToolTip="INT8 tensor accelerator for RTX 20/30 GPUs lacking FP8 tensor cores (REBAR_DLSS_INT8=1)."/>
+                      <StackPanel Grid.Column="1">
+                        <TextBlock x:Name="UpscalingDlssInt8Text" FontSize="12.5" TextWrapping="Wrap" Text="-"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                          <Button x:Name="UpscalingDlssInt8Fetch" Content="Download" Tag="dlss-int8" Padding="12,0" MinHeight="30" Height="30" VerticalAlignment="Center"
+                                  ToolTip="get-runtimes.ps1 -Fetch dlss-int8: INT8 backend DLLs (v0.4.3-bugfix2)"/>
+                        </StackPanel>
+                      </StackPanel>
+                    </Grid>
+                    <Grid Margin="0,0,0,10">
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                      <TextBlock Text="Intel XeSS 3.0.2" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Top"
+                                 ToolTip="Intel XeSS 3.0.2 upscaling + Frame Generation + XeLL (libxess.dll, libxess_fg.dll, libxell.dll)."/>
+                      <StackPanel Grid.Column="1">
+                        <TextBlock x:Name="UpscalingXessText" FontSize="12.5" TextWrapping="Wrap" Text="-"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                          <Button x:Name="UpscalingXessFetch" Content="Download" Tag="xess" Padding="12,0" MinHeight="30" Height="30" VerticalAlignment="Center"
+                                  ToolTip="get-runtimes.ps1 -Fetch xess: Intel XeSS 3.0.2 SDK DLLs"/>
+                        </StackPanel>
+                      </StackPanel>
+                    </Grid>
+                    <Border Height="1" Margin="0,14,0,14" Background="{DynamicResource Line}" Opacity="0.6"/>
+                  </StackPanel>
+                  <StackPanel x:Name="FrameGenAddonsPanel" Visibility="Collapsed">
+                    <TextBlock Style="{StaticResource Caption}" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,10"
+                               Text="Frame generation &amp; low-latency add-ons: Universal MFG-Unlocker 1.7.3 unlocks Multi Frame Generation on RTX 20/30/40 via Streamline (REBAR_MFG_UNLOCKER); Intel XeSS 3.0.2 provides XeSS FG (2x on NVIDIA/AMD, 2x-4x on Arc); NVIDIA Reflex 2 Frame Warp lowers perceived latency; OptiScaler remains optional."/>
+                    <Grid Margin="0,0,0,10">
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                      <TextBlock Text="Universal MFG-Unlocker" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Top"
+                                 ToolTip="Universal MFG-Unlocker 1.7.3 (dashdogy/MFG-Unlocker): unlocks Multi Frame Generation on RTX 20/30/40 via Streamline. Passed to rebar.exe as REBAR_MFG_UNLOCKER=full DLL path."/>
+                      <StackPanel Grid.Column="1">
+                        <TextBlock x:Name="FrameGenMfgText" FontSize="12.5" TextWrapping="Wrap" Text="-"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                          <Button x:Name="FrameGenMfgFetch" Content="Download 1.7.3" Tag="mfg" Padding="12,0" MinHeight="30" Height="30" VerticalAlignment="Center"
+                                  ToolTip="get-runtimes.ps1 -Fetch mfg: Universal MFG-Unlocker 1.7.3, checked against its SHA-256, into %LOCALAPPDATA%\rebar\mfg"/>
+                          <Button x:Name="FrameGenMfgBrowse" Content="Custom DLL..." Padding="12,0" MinHeight="30" Height="30" Margin="8,0,0,0" VerticalAlignment="Center"
+                                  ToolTip="Choose a custom MFGUnlocker.dll path for REBAR_MFG_UNLOCKER"/>
+                          <Button x:Name="FrameGenMfgClear" Content="Clear custom" Padding="10,0" MinHeight="30" Height="30" Margin="8,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"
+                                  ToolTip="Stop using a custom MFGUnlocker.dll path and return to auto-detection"/>
+                          <Button x:Name="FrameGenMfgRemove" Content="Remove" Padding="12,0" MinHeight="30" Height="30" Margin="8,0,0,0" VerticalAlignment="Center"
+                                  ToolTip="Deletes every MFG Unlocker rebar.exe would find"/>
+                        </StackPanel>
+                      </StackPanel>
+                    </Grid>
+                    <Grid Margin="0,0,0,10">
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                      <TextBlock Text="Streamline" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Top"
+                                 ToolTip="NVIDIA Streamline 2.14.16: sl.interposer.dll and its plugins, signed by NVIDIA"/>
+                      <StackPanel Grid.Column="1">
+                        <TextBlock x:Name="FrameGenStreamlineText" FontSize="12.5" TextWrapping="Wrap" Text="-"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                          <Button x:Name="FrameGenStreamlineFetch" Content="Download" Tag="streamline" Padding="12,0" MinHeight="30" Height="30" VerticalAlignment="Center"
+                                  ToolTip="get-runtimes.ps1 -Fetch streamline: NVIDIA Streamline 2.14.16"/>
+                        </StackPanel>
+                      </StackPanel>
+                    </Grid>
+                    <Grid Margin="0,0,0,10">
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                      <TextBlock Text="Reflex 2 Frame Warp" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Top"
+                                 ToolTip="NVIDIA Reflex 2 Frame Warp 310.7 (nvngx_latewarp.dll): reprojects frames with latest mouse/camera input."/>
+                      <StackPanel Grid.Column="1">
+                        <TextBlock x:Name="FrameGenLatewarpText" FontSize="12.5" TextWrapping="Wrap" Text="-"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                          <Button x:Name="FrameGenLatewarpFetch" Content="Download" Tag="dlss-latewarp" Padding="12,0" MinHeight="30" Height="30" VerticalAlignment="Center"
+                                  ToolTip="get-runtimes.ps1 -Fetch dlss-latewarp: nvngx_latewarp.dll (310.7)"/>
+                        </StackPanel>
+                      </StackPanel>
+                    </Grid>
+                    <Grid Margin="0,0,0,10">
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                      <TextBlock Text="Intel XeSS 3.0.2 FG" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Top"
+                                 ToolTip="Intel XeSS Frame Generation (libxess_fg.dll + libxell.dll): 2x on NVIDIA/AMD, 2x-4x on Intel Arc."/>
+                      <StackPanel Grid.Column="1">
+                        <TextBlock x:Name="FrameGenXessText" FontSize="12.5" TextWrapping="Wrap" Text="-"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                          <Button x:Name="FrameGenXessFetch" Content="Download" Tag="xess" Padding="12,0" MinHeight="30" Height="30" VerticalAlignment="Center"
+                                  ToolTip="get-runtimes.ps1 -Fetch xess: Intel XeSS 3.0.2 SDK (libxess_fg.dll, libxell.dll)"/>
+                        </StackPanel>
+                      </StackPanel>
+                    </Grid>
+                    <Grid Margin="0,0,0,10">
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                      <TextBlock Text="OptiScaler (optional)" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Top"
                                  ToolTip="OptiScaler 0.9.5 or newer, github.com/optiscaler/OptiScaler/releases (GPL-3.0). Its OptiScaler.dll goes beside rebar.exe as dxgi.dll."/>
                       <StackPanel Grid.Column="1">
                         <TextBlock x:Name="FrameGenOptiText" FontSize="12.5" TextWrapping="Wrap" Text="-"/>
@@ -788,35 +947,9 @@
                           <ComboBox x:Name="FrameGenOptiMultiplier" MinHeight="30" Height="30" FontSize="12" MinWidth="90" Margin="8,0,0,0" VerticalAlignment="Center"
                                     ToolTip="XeFG's multiplier (OptiScaler.ini [XeFG] InterpolationCount). Start at 2x."/>
                           <Button x:Name="FrameGenOptiSetup" Content="Set up OptiScaler.ini" Style="{StaticResource Primary}" Padding="12,0" MinHeight="30" Height="30" Margin="8,0,0,0" VerticalAlignment="Center"
-                                  ToolTip="Writes the guide's lines: Dx12Upscaler=dlss, FrameGen Enabled=true, FGInput=dlssg, FGOutput=xefg, the multiplier, RenderPresetOverride=auto. The first time, the file as it was is kept as OptiScaler.ini.before-rebar."/>
+                                  ToolTip="Writes OptiScaler.ini for Rebar."/>
                           <Button x:Name="FrameGenOptiRemove" Content="Remove" Padding="12,0" MinHeight="30" Height="30" Margin="8,0,0,0" VerticalAlignment="Center"
-                                  ToolTip="Takes OptiScaler out of rebar.exe's folder: its dxgi.dll, OptiScaler.ini, Intel's XeSS files and what the launcher copied in"/>
-                        </StackPanel>
-                      </StackPanel>
-                    </Grid>
-                    <Grid Margin="0,0,0,10">
-                      <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                      <TextBlock Text="MFG Unlocker" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Top"
-                                 ToolTip="MFG Unlocker, github.com/dashdogy/MFG-Unlocker (someone else's mod). Downloaded and checked against its published SHA-256 by get-mfg-unlocker.ps1."/>
-                      <StackPanel Grid.Column="1">
-                        <TextBlock x:Name="FrameGenMfgText" FontSize="12.5" TextWrapping="Wrap" Text="-"/>
-                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                          <Button x:Name="FrameGenMfgFetch" Content="Download" Tag="mfg" Padding="12,0" MinHeight="30" Height="30" VerticalAlignment="Center"
-                                  ToolTip="get-runtimes.ps1 -Fetch mfg: the release, checked against its SHA-256, into %LOCALAPPDATA%\rebar\mfg, where rebar.exe looks"/>
-                          <Button x:Name="FrameGenMfgRemove" Content="Remove" Padding="12,0" MinHeight="30" Height="30" Margin="8,0,0,0" VerticalAlignment="Center"
-                                  ToolTip="Deletes every MFG Unlocker rebar.exe would find (known by its version resource)"/>
-                        </StackPanel>
-                      </StackPanel>
-                    </Grid>
-                    <Grid Margin="0,0,0,10">
-                      <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                      <TextBlock Text="Streamline" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Top"
-                                 ToolTip="NVIDIA Streamline 2.14 or newer: sl.interposer.dll and its plugins, signed by NVIDIA"/>
-                      <StackPanel Grid.Column="1">
-                        <TextBlock x:Name="FrameGenStreamlineText" FontSize="12.5" TextWrapping="Wrap" Text="-"/>
-                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                          <Button x:Name="FrameGenStreamlineFetch" Content="Download" Tag="streamline" Padding="12,0" MinHeight="30" Height="30" VerticalAlignment="Center"
-                                  ToolTip="get-runtimes.ps1 -Fetch streamline: NVIDIA's Streamline files, checked against their signature, into %LOCALAPPDATA%\rebar\streamline; the launcher points the launch at them"/>
+                                  ToolTip="Removes OptiScaler from rebar.exe's folder"/>
                         </StackPanel>
                       </StackPanel>
                     </Grid>
@@ -824,7 +957,7 @@
                       <Button x:Name="FrameGenAddonsRefresh" DockPanel.Dock="Right" Content="Re-check" Padding="12,0" MinHeight="28" Height="28" Margin="8,0,0,0" VerticalAlignment="Center"
                               ToolTip="Look for the add-ons again"/>
                       <Button x:Name="FrameGenAddonsGuide" DockPanel.Dock="Right" Content="Setup guide" Padding="12,0" MinHeight="28" Height="28" VerticalAlignment="Center"
-                              ToolTip="larp's frame-generation.md: what works on which card, the files and the known issues"/>
+                              ToolTip="frame-generation.md: what works on which card, the files and the known issues"/>
                       <TextBlock x:Name="FrameGenAddonsNote" Style="{StaticResource Caption}" FontSize="11.5" TextWrapping="Wrap" VerticalAlignment="Center" Text=""/>
                     </DockPanel>
                     <Border Height="1" Margin="0,14,0,14" Background="{DynamicResource Line}" Opacity="0.6"/>
@@ -1067,6 +1200,10 @@
                         <TextBlock x:Name="PreloadStartText" Text="Preload pipelines"/>
                       </StackPanel>
                     </Button>
+                    <ComboBox x:Name="PrepareModePicker" MinWidth="106" MinHeight="32" Height="32" FontSize="11.5" Margin="0,0,6,6" VerticalAlignment="Center"
+                              ToolTip="Shader preparation mode for rebar.exe prepare-shaders (Full, Balanced, Fast)"/>
+                    <Button x:Name="PrepareShadersStart" Content="Prepare shaders" Padding="12,0" Margin="0,0,8,6" MinHeight="32" Height="32"
+                            ToolTip="Run rebar.exe prepare-shaders with the selected preparation mode on the game folder"/>
                     <Button x:Name="PreloadBrowseGame" Content="Browse game folder..." Padding="10,0" Margin="0,0,0,6" ToolTip="Select the folder containing game_scarlett_master.exe"/>
                   </WrapPanel>
                   <ProgressBar x:Name="PreloadProgress" Maximum="1" Value="0" Margin="0,14,0,0"/>

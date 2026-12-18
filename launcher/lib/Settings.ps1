@@ -586,6 +586,11 @@ function New-RebarSettings {
         ShowIntroMusic = $true
         # The startup music's volume (0 to 1), as last set on the music panel's slider.
         IntroMusicVolume = 0.9
+        # Pure vodka extras: custom Universal MFG-Unlocker DLL path, extra mods folder (REBAR_MODS_DIR),
+        # and shader preparation mode (full | balanced | fast).
+        MfgUnlockerPath = ""
+        ModsDir = ""
+        PrepareMode = "balanced"
         # Version of the launcher's own saved-choice layout (see Get-LauncherDefaultsVersion).
         DefaultsVersion = (Get-LauncherDefaultsVersion)
     }
@@ -702,6 +707,9 @@ function Get-SettingRules {
         ShowIntro          = @{ Kind = "bool" }
         ShowIntroMusic     = @{ Kind = "bool" }
         IntroMusicVolume   = @{ Kind = "number"; Min = 0; Max = 1 }
+        MfgUnlockerPath    = @{ Kind = "path" }
+        ModsDir            = @{ Kind = "path" }
+        PrepareMode        = @{ Kind = "choice"; Allowed = @("full", "balanced", "fast") }
         DefaultsVersion    = @{ Kind = "int"; Min = 0; Max = 1000000 }
     }
 }
@@ -820,11 +828,48 @@ function Resolve-RowValue([string]$Value, $Folders) {
     $Value.Replace("%REBAR_ROOT%", [string]$Folders.Root).Replace("%REBAR_GAME_DIR%", [string]$Folders.GameDir)
 }
 
+function Resolve-MfgUnlockerDllPath($Settings, $Folders) {
+    # Resolves the concrete Universal MFG-Unlocker DLL path (pure vodka expects a file path in
+    # REBAR_MFG_UNLOCKER, not "1"). Order: explicit MfgUnlockerPath, <exe>\mfg, <exe>\..\mfg,
+    # <Root>\mfg, %LOCALAPPDATA%\rebar\mfg, %LOCALAPPDATA%\rebar\mfg-unlocker, <exe>\winmm.dll.
+    if ($null -ne $Settings -and $Settings.Contains("MfgUnlockerPath") -and [string]$Settings.MfgUnlockerPath -ne "") {
+        $p = [string]$Settings.MfgUnlockerPath
+        if ([IO.File]::Exists($p)) { return $p }
+    }
+    $exe = if ($null -ne $Settings) { [string]$Settings.Exe } else { "" }
+    $exeDir = if ($exe -ne "" -and [IO.File]::Exists($exe)) { [IO.Path]::GetDirectoryName($exe) } else { "" }
+    $root = if ($null -ne $Folders) { [string]$Folders.Root } else { "" }
+    $homeDir = Get-RebarHomeDir
+    $dirs = New-Object System.Collections.Generic.List[string]
+    if ($exeDir -ne "") {
+        [void]$dirs.Add([IO.Path]::Combine($exeDir, "mfg"))
+        $parent = [IO.Path]::GetDirectoryName($exeDir)
+        if ($parent) { [void]$dirs.Add([IO.Path]::Combine($parent, "mfg")) }
+    }
+    if ($root -ne "") { [void]$dirs.Add([IO.Path]::Combine($root, "mfg")) }
+    if ($homeDir -ne "") {
+        [void]$dirs.Add([IO.Path]::Combine($homeDir, "mfg"))
+        [void]$dirs.Add([IO.Path]::Combine($homeDir, "mfg-unlocker"))
+    }
+    foreach ($d in $dirs) {
+        foreach ($name in @("MFGUnlocker.dll", "winmm.dll")) {
+            $cand = [IO.Path]::Combine($d, $name)
+            if ([IO.File]::Exists($cand)) { return $cand }
+        }
+    }
+    if ($exeDir -ne "") {
+        $proxy = [IO.Path]::Combine($exeDir, "winmm.dll")
+        if ([IO.File]::Exists($proxy)) { return $proxy }
+    }
+    ""
+}
+
 function Get-GameEnvironment($Settings, $Folders, [switch]$NoRuntimes) {
     # The child's environment: the launcher's own (paths, log, panel), then the grid's REBAR_* rows
     # (the profile's recommendation with the user's deltas), %REBAR_ROOT% / %REBAR_GAME_DIR%
-    # resolved. A row naming a path under those tokens is skipped when the path is not there
-    # (rebar.exe finds its own dlss, fsr and shader-replace folders beside itself).
+    # resolved. Pure vodka launch wiring: REBAR_MFG_UNLOCKER carries the DLL file path (never "0"),
+    # REBAR_XESS_FG tracks XeSS FG multiplier, REBAR_MODS_DIR carries extra mods, TrueKeys sets
+    # REBAR_MOUSE_RAW_THREAD=0 when unset.
     $envs = [ordered]@{}
     if (-not $Settings.KeepLogs) { $envs["REBAR_LOG"] = "warn" }
     elseif ($Settings.AdvancedLogging) { $envs["REBAR_LOG"] = "info,rebar=debug" }
@@ -844,6 +889,7 @@ function Get-GameEnvironment($Settings, $Folders, [switch]$NoRuntimes) {
     else { $envs["REBAR_PERF_OVERLAY"] = "0" }
     # The FPS overlay is the rates alone, "60 FPS 120 FG": no frame time or 1 % low after them.
     if ($Settings.Contains("FpsOverlay") -and [bool]$Settings.FpsOverlay) { $envs["REBAR_PANEL_SMALL_DETAIL"] = "0" }
+    if ($Settings.Contains("ModsDir") -and [string]$Settings.ModsDir -ne "") { $envs["REBAR_MODS_DIR"] = [string]$Settings.ModsDir }
     $reserved = Get-ReservedSwitches
     $launcherOnly = Get-LauncherOnlySwitches
     $grid = Get-GridTable $Settings
@@ -862,6 +908,40 @@ function Get-GameEnvironment($Settings, $Folders, [switch]$NoRuntimes) {
     }
     if ($packIds.Count -gt 0) { $envs["REBAR_OWNED"] = $packIds -join "," }
     if ([string]$Folders.FidelityFxDir -ne "") { $envs["REBAR_FSR_PATH"] = [string]$Folders.FidelityFxDir }
+
+    # Pure vodka XeSS Frame Generation: when frame generator is xess and frame generation is 2x-4x, set REBAR_XESS_FG.
+    $fgGen = if ($envs.Contains("REBAR_FRAME_GENERATOR")) { ([string]$envs["REBAR_FRAME_GENERATOR"]).Trim().ToLowerInvariant() } else { "" }
+    $fgMult = if ($envs.Contains("REBAR_FRAME_GENERATION")) { Get-FrameGenerationMultiplier ([string]$envs["REBAR_FRAME_GENERATION"]) } else { 1 }
+    if ($fgGen -eq "xess" -and $fgMult -ge 2 -and -not $envs.Contains("REBAR_XESS_FG")) {
+        $envs["REBAR_XESS_FG"] = [string][Math]::Min($fgMult, 4)
+    }
+
+    # Pure vodka Universal MFG-Unlocker: expects a DLL file path in REBAR_MFG_UNLOCKER (never "0"/"off",
+    # and skipped when XeSS FG or DLSS INT8 FG is active).
+    $int8On = $envs.Contains("REBAR_DLSS_INT8") -and -not (Test-SwitchWordOff ([string]$envs["REBAR_DLSS_INT8"]))
+    $int8FgOff = $envs.Contains("REBAR_DLSS_INT8_FG") -and (Test-SwitchWordOff ([string]$envs["REBAR_DLSS_INT8_FG"]))
+    $mfgConflict = ($fgGen -eq "xess") -or ($int8On -and -not $int8FgOff)
+    if ($envs.Contains("REBAR_MFG_UNLOCKER")) {
+        $rawMfg = ([string]$envs["REBAR_MFG_UNLOCKER"]).Trim()
+        if (Test-SwitchWordOff $rawMfg) {
+            $envs.Remove("REBAR_MFG_UNLOCKER")
+        } elseif ($mfgConflict) {
+            $envs.Remove("REBAR_MFG_UNLOCKER")
+        } elseif (Test-SwitchWordOn $rawMfg) {
+            $dll = Resolve-MfgUnlockerDllPath $Settings $Folders
+            if ($dll -ne "") { $envs["REBAR_MFG_UNLOCKER"] = $dll }
+        }
+    } elseif (-not $mfgConflict -and $Settings.Contains("MfgUnlockerPath") -and [string]$Settings.MfgUnlockerPath -ne "" -and [IO.File]::Exists([string]$Settings.MfgUnlockerPath)) {
+        $envs["REBAR_MFG_UNLOCKER"] = [string]$Settings.MfgUnlockerPath
+    }
+
+    # Pure vodka TrueKeys compatibility: disable raw mouse thread if truekeys.ini sits in the game folder and user didn't override.
+    if (-not $envs.Contains("REBAR_MOUSE_RAW_THREAD") -and [string]$Folders.GameDir -ne "") {
+        if ([IO.File]::Exists([IO.Path]::Combine([string]$Folders.GameDir, "truekeys.ini"))) {
+            $envs["REBAR_MOUSE_RAW_THREAD"] = "0"
+        }
+    }
+
     # A vendor runtime folder that exists where rebar.exe does not look (%LOCALAPPDATA%\rebar\dlss,
     # <Rebar folder>\bin\fsr, ...) gets its documented switch for this launch; a switch the profile,
     # the grid or the process already sets is left alone. Nothing is copied or downloaded.
@@ -1036,16 +1116,17 @@ function Get-SwitchChoiceSpec {
             (& $c "0.25" "+0.25" "+0.25"), (& $c "0.5" "+0.5" "+0.5"), (& $c "0.75" "+0.75" "+0.75"), (& $c "1.0" "+1.0" "+1.0,1"), (& $c "1.5" "+1.5" "+1.5"), (& $c "2.0" "+2.0" "+2.0,2"))
         REBAR_NO_TEARING = & $s "Tearing is allowed by default, which variable refresh (G-Sync, FreeSync) needs. Turn it off only if you see a tear line." "allowed" @(
             (& $c "1" "Never tear" "on,true,yes"))
+        REBAR_VSYNC = & $s "Locks presentation to monitor vertical sync (off allows unlocked / VRR presentation)." "off" @($off, $on)
         REBAR_STRETCH = & $s "On a window that is not 16:9, keep the picture's shape with black bars, or stretch it to fill." "keep shape (black bars)" @(
             (& $c "0" "Keep shape (black bars)"), (& $c "1" "Stretch to fill"))
         REBAR_BORDERLESS_STRETCH = & $s "In borderless mode under Wine (or when set), stretch the picture to fill the monitor instead of letterboxing." "letterbox (except Wine)" @(
             (& $c "1" "Stretch to fill" "on,true,yes"))
-        REBAR_ULTRAWIDE = & $s "Loads the bundled ultrawide mod so the game renders at your monitor's own aspect (21:9, 32:9) with the HUD and menus fitted. Options in ultrawide\uw-options.ini beside rebar.exe." "off" @($off, $on)
+        REBAR_ULTRAWIDE = & $s "Native ultrawide camera and HUD aspect scaling for 21:9 and 32:9 monitors." "off" @($off, $on)
         REBAR_DARK_TITLE = & $s "The colour of the window's title bar." "follow Windows" @(
             (& $c "auto" "Follow Windows"), (& $c "1" "Dark"), (& $c "0" "Light"))
         # Upscaling
-        REBAR_UPSCALER = & $s "What upscales the picture. DLSS is sharpest on NVIDIA RTX cards, FSR works on any card. Frame generation needs one of them." "DLSS where it can run, else FSR" @(
-            (& $c "dlss" "DLSS"), (& $c "fsr" "FSR"), (& $c "dittosr" "DittoSR"), (& $c "xess" "XeSS (any card)" "4"), (& $c "off" "The game's own" "0" "No upscaler of the layer's: frame generation cannot run."))
+        REBAR_UPSCALER = & $s "What upscales the picture. DLSS is sharpest on NVIDIA RTX cards; FSR and Intel XeSS 3.0.2 work on any card. Frame generation needs one of them." "DLSS where it can run, else FSR" @(
+            (& $c "dlss" "DLSS (NVIDIA RTX)" "1"), (& $c "fsr" "AMD FSR 3/4 (any card)" "2"), (& $c "xess" "Intel XeSS 3.0.2 (any card)" "3,4"), (& $c "off" "The game's own" "0" "No upscaler of the layer's: frame generation cannot run."))
         REBAR_UPSCALER_SCALE = & $s "How large the game renders before the upscaler: lower is faster, higher is sharper." "performance (50%)" @(
             (& $c "native" "Native (100%)"), (& $c "ultra quality" "Ultra quality (77%)"), (& $c "quality" "Quality (67%)"), (& $c "balanced" "Balanced (58%)"), (& $c "performance" "Performance (50%)"), (& $c "ultra performance" "Ultra performance (33%)"))
         REBAR_FSR_AUTO_EXPOSURE = & $s "AMD FSR only, experimental: turns FSR's automatic exposure off. Leave it at the default unless the picture's brightness pumps with FSR." "the game's choice" @(
@@ -1074,26 +1155,29 @@ function Get-SwitchChoiceSpec {
         REBAR_MIP_BIAS = & $s "Optional texture LOD bias added to the title's samplers. Negative values make textures sharper; auto follows the render-to-display ratio." "off (the title's own)" @(
             (& $c "auto" "Auto"), (& $c "-1.5" "-1.5"), (& $c "-1.0" "-1.0"), (& $c "-0.5" "-0.5"), (& $c "0" "0"), (& $c "0.5" "+0.5"), (& $c "1.0" "+1.0"))
         # Frame generation
-        REBAR_FRAME_GENERATION = & $s "How many frames are shown for each frame the game renders. Higher is smoother; needs an upscaler of the layer's (DLSS, FSR or DittoSR)." "off" @(
+        REBAR_FRAME_GENERATION = & $s "How many frames are shown for each frame the game renders. Higher is smoother; needs an upscaler of the layer's (DLSS, FSR or XeSS)." "off" @(
             (& $c "off" "Off" "0"), (& $c "2x" "2x" "1,2"), (& $c "3x" "3x" "3"), (& $c "4x" "4x" "4"), (& $c "5x" "5x" "5"), (& $c "6x" "6x" "6"))
-        REBAR_FRAME_GENERATOR = & $s "What makes the generated frames. DLSS needs an RTX 40 or 50 card; MVFG is the layer's own and runs on any card." "DLSS where it can, else FSR" @(
-            (& $c "dlss" "DLSS (RTX 40/50)" "1"), (& $c "fsr" "FSR" "2"), (& $c "mvfg" "MVFG (any card)" "3"), (& $c "ditto" "DittoSR" "4"), (& $c "xess" "XeSS (any card, 2x to 4x)" "5"))
-        REBAR_REFLEX = & $s "NVIDIA Reflex lowers input latency. Boost also keeps the card at its highest clock. Streamline frame generation needs it on." "on" @(
+        REBAR_FRAME_GENERATOR = & $s "What makes the generated frames: NVIDIA DLSS (Streamline; RTX 50 native MFG, RTX 20/30/40 via Universal MFG-Unlocker 1.7.3), AMD FSR (2x on any card), or Intel XeSS 3.0.2 (2x on NVIDIA/AMD, 2x-4x on Intel Arc)." "DLSS where it can, else FSR" @(
+            (& $c "dlss" "DLSS (Streamline / MFG)" "1"), (& $c "fsr" "AMD FSR (2x, any card)" "2"), (& $c "xess" "Intel XeSS (2x any card, 2x-4x Arc)" "3,5"))
+        REBAR_XESS_FG = & $s "Intel XeSS 3.0.2 Frame Generation multiplier (2x on NVIDIA/AMD/Intel, 3x-4x on Intel Arc). Requires Intel XeSS 3.0.2 downloaded." "off" @(
+            (& $c "off" "Off" "0"), (& $c "2" "2x" "2x"), (& $c "3" "3x (Intel Arc)" "3x"), (& $c "4" "4x (Intel Arc)" "4x"))
+        REBAR_REFLEX = & $s "NVIDIA Reflex lowers input latency. Boost also keeps the card at its highest clock. Streamline DLSS frame generation needs it on." "on" @(
             (& $c "off" "Off"), (& $c "on" "On"), (& $c "boost" "Boost"))
         REBAR_REFLEX_SLEEP = & $s "Reflex's wait before each frame. Turning it off can raise throughput a little at the cost of about one frame more latency; leave it on unless testing." "on" @(
             (& $c "0" "Off" "off,false,no"))
+        REBAR_FRAME_WARP_MAX_DEG = & $s "Maximum camera rotation warp angle (degrees) for NVIDIA Reflex 2 Frame Warp. Under 2.0 deg keeps the clean single-pass gather kernel." "1.9" @(
+            (& $c "0.8" "0.8 deg (subtle)"), (& $c "1.2" "1.2 deg"), (& $c "1.9" "1.9 deg (default)"), (& $c "2.5" "2.5 deg"), (& $c "3.5" "3.5 deg"))
+        REBAR_FRAME_WARP_WITH_FG = & $s "Experimental: allow NVIDIA Reflex 2 Frame Warp to run alongside Frame Generation." "off" @($off, $on)
         REBAR_FG_HUDLESS = & $s "Keeps the HUD out of generated frames, so it does not smear. Turn it off only if the HUD looks wrong with frame generation." "on" @(
             (& $c "0" "Off" "off,false,no"))
-        REBAR_FG_BACKEND = & $s "How DLSS frame generation runs. NVIDIA Streamline paces the frames evenly (smooth at 3x and more) and needs Streamline downloaded; Rebar's own path judders at high multipliers." "Rebar's own" @(
-            (& $c "ngx" "Rebar's own"), (& $c "streamline" "NVIDIA Streamline" "sl"))
-        REBAR_SL_BUFFERS = & $s "Swap chain buffers while Streamline runs frame generation. 8 gives multi frame generation (3x and more) room for its frames; with fewer it shows only the rendered ones. Used only with the Streamline backend." "4" @(
-            (& $c "4" "4"), (& $c "6" "6"), (& $c "8" "8"))
-        REBAR_MFG_UNLOCKER = & $s "Unlocks DLSS multi frame generation (above 2x) on RTX 40 cards, and loads an external MFG unlocker if one is installed. Default uses an MFG Unlocker found in rebar's own folder (as winmm.dll, or in mfg\); Off keeps it out." "off" @($off, (& $c "1" "On" "on,true,yes"))
+        REBAR_SL_BUFFERS = & $s "Swap chain buffers while Streamline runs frame generation. Leave on Default unless testing pacing." "4" @(
+            (& $c "2" "2 (RTX 50 default)"), (& $c "4" "4"), (& $c "6" "6"), (& $c "8" "8"))
+        REBAR_MFG_UNLOCKER = & $s "Universal MFG-Unlocker 1.7.3 (MFGUnlocker.dll) unlocks Multi Frame Generation (3x-6x on RTX 40, 2x-6x on RTX 20/30) through NVIDIA Streamline. RTX 50 has native Blackwell MFG and does not need it. Do not combine with DLSS INT8 FG or XeSS FG." "off" @($off, (& $c "1" "On (auto-resolve DLL)" "on,true,yes"))
         REBAR_FG_PACE_MADE = & $s "Paces the shown frames from when the card made the first generated one, which removes the short-long judder of even multipliers. Turn it off only to compare." "on" @(
             (& $c "0" "Off" "off,false,no"))
         REBAR_STREAMLINE_VERIFY = & $s "Checks NVIDIA's signature on Streamline's files before loading them. Turn it off only for an unsigned test build of Streamline." "on" @(
             (& $c "0" "Off" "off,false,no"))
-        REBAR_SLFG_NO_CAMERA = & $s "Streamline only, for comparing: gives the frame generator no camera, as v1.2.5 to v1.3.0-rc.1 did. A driven car's bumper and wheels can flicker with it." "off" @($off, $on)
+        REBAR_SLFG_NO_CAMERA = & $s "Streamline only, for comparing: gives the frame generator no camera. A driven car's bumper and wheels can flicker with it." "off" @($off, $on)
         # Picture
         REBAR_TEXTURE_DETAIL = & $s "Streamed texture detail. One or two levels lower saves video memory on a card that runs out." "full" @(
             (& $c "0" "Full" "full"), (& $c "1" "One level lower" "1 level down"), (& $c "2" "Two levels lower" "2 levels down"))
@@ -1112,13 +1196,23 @@ function Get-SwitchChoiceSpec {
             (& $c "0" "Off" "off,false,no"), (& $c "1" "On" "on,true,yes"))
         REBAR_HEAT_HAZE = & $s "Heat shimmer distortion in early composite and scattering. Off skips it while keeping sky/atmosphere." "on" @(
             (& $c "0" "Off" "off,false,no"), (& $c "1" "On" "on,true,yes"))
-        REBAR_OVERLAY_THEME = & $s "Colour theme of the in-game F9 / F10 overlay." "the built-in theme" @(
-            (& $c "ember" "Ember"), (& $c "obsidian" "Obsidian"), (& $c "paper" "Paper"), (& $c "zinc" "Zinc"), (& $c "chalk" "Chalk"))
+        REBAR_OVERLAY_THEME = & $s "Colour theme of the in-game F9 / F10 overlay." "ember" @(
+            (& $c "ember" "Ember"), (& $c "cobalt" "Cobalt"), (& $c "emerald" "Emerald"), (& $c "violet" "Violet"), (& $c "amber" "Amber"), (& $c "rose" "Rose"), (& $c "slate" "Slate"),
+            (& $c "obsidian" "Obsidian"), (& $c "paper" "Paper"), (& $c "zinc" "Zinc"), (& $c "chalk" "Chalk"))
+        REBAR_DRAW_SCALE = & $s "World draw distance multiplier (higher draws farther objects at higher CPU/GPU cost)." "1.0" @(
+            (& $c "0.6" "0.6x"), (& $c "0.8" "0.8x"), (& $c "1.0" "1.0x (default)"), (& $c "1.25" "1.25x"), (& $c "1.5" "1.5x"), (& $c "2.0" "2.0x"))
+        REBAR_CROWD_DENSITY = & $s "Pedestrian crowd density multiplier." "1.0" @(
+            (& $c "0.0" "0.0x (off)"), (& $c "0.5" "0.5x"), (& $c "0.75" "0.75x"), (& $c "1.0" "1.0x (default)"), (& $c "1.5" "1.5x"), (& $c "2.0" "2.0x"))
+        REBAR_TRAFFIC_DENSITY = & $s "Vehicle traffic density multiplier." "1.0" @(
+            (& $c "0.0" "0.0x (off)"), (& $c "0.5" "0.5x"), (& $c "0.75" "0.75x"), (& $c "1.0" "1.0x (default)"), (& $c "1.5" "1.5x"), (& $c "2.0" "2.0x"))
         REBAR_TITLE_DENOISERS = & $s "The title's own temporal reflection/GI denoisers. Off disables them (Ray Reconstruction usually replaces them); reflections keeps filter passes only." "on" @(
             (& $c "0" "Off" "off"), (& $c "reflections" "Reflections only"), (& $c "1" "On" "on"))
         # Controls
         REBAR_CONTROLS = & $s "Mouse and keyboard, a controller, or automatic (mouse and keyboard until a controller is used)." "automatic" @(
             (& $c "auto" "Automatic"), (& $c "mnk" "Mouse and keyboard"), (& $c "pad" "Controller"))
+        REBAR_DUALSENSE = & $s "PlayStation DualSense/DS4 native HID reader: Automatic uses HID when no XInput pad is connected, On reads DualSense alongside XInput, Off disables native HID." "automatic" @(
+            (& $c "1" "Native HID (always)" "on"), (& $c "0" "Off" "off,false,no"))
+        REBAR_DS_SDL = & $s "Use SDL3 (requires SDL3.dll) for PlayStation controllers instead of native HID (no adaptive triggers/lightbar)." "off" @($off, $on)
         REBAR_MNK = & $s "Mouse and keyboard as a pad (bindings.ini). Off disables MnK even when Controls is Automatic or Mouse and keyboard." "on" @(
             (& $c "0" "Off" "off,false,no"), (& $c "1" "On" "on,true,yes"))
         REBAR_MNK_BINDINGS = & $s "Explicit bindings.ini for MnK. Default searches beside rebar.exe, under Data, and LocalAppData. Use Browse bindings.ini on this page to pick a file." "searched" @(
@@ -1168,6 +1262,10 @@ function Get-SwitchChoiceSpec {
         REBAR_LANGUAGE = & $s "The language of the layer's menu, overlay and messages." "Windows' language" @(
             (& $c "auto" "Windows' language"), (& $c "en" "English"), (& $c "de" "German"), (& $c "fr" "French"), (& $c "es" "Spanish"), (& $c "it" "Italian"), (& $c "pl" "Polish"),
             (& $c "pt-BR" "Portuguese (Brazil)"), (& $c "ru" "Russian"), (& $c "tr" "Turkish"), (& $c "zh-CN" "Chinese (Simplified)"), (& $c "zh-TW" "Chinese (Traditional)"))
+        REBAR_GAME_LANGUAGE = & $s "Override the in-game language (BCP-47 tag) given to the title instead of your Windows system language." "system language" @(
+            (& $c "auto" "System language"), (& $c "en-US" "English (US)"), (& $c "en-GB" "English (UK)"), (& $c "fr-FR" "French"), (& $c "de-DE" "German"),
+            (& $c "es-ES" "Spanish (Spain)"), (& $c "es-MX" "Spanish (Mexico)"), (& $c "it-IT" "Italian"), (& $c "pt-BR" "Portuguese (Brazil)"),
+            (& $c "pl-PL" "Polish"), (& $c "ru-RU" "Russian"), (& $c "ja-JP" "Japanese"), (& $c "ko-KR" "Korean"), (& $c "zh-CN" "Chinese (Simplified)"), (& $c "zh-TW" "Chinese (Traditional)"))
         REBAR_NO_MODS = & $s "Loads the .dll and .asi files in the mods folder, or skips them." "load mods" @(
             (& $c "0" "Load mods"), (& $c "1" "Skip mods"))
         REBAR_OWNED_PACK_ULTIMATE = & $s (Get-OwnedPackCatalog)["REBAR_OWNED_PACK_ULTIMATE"].Help "off" @($off, $on)
@@ -1208,7 +1306,10 @@ function Get-SwitchChoiceSpec {
         REBAR_QUAD_VARIANT_WAIT = & $s "Waits for each fade-in shader to be compiled before drawing, as older versions did. Off draws with the base shader for a few frames instead of hitching for seconds." "off" @($off, $on)
         REBAR_PIPELINE_BLOBS_MEMORY_MB = & $s "When there is no folder for compiled shaders on disk, how much of them a run keeps in memory; the oldest go first." "1024 MB" @(
             (& $c "0" "None"), (& $c "512" "512 MB"), (& $c "1024" "1024 MB"), (& $c "2048" "2048 MB"), (& $c "4096" "4096 MB"))
+        REBAR_HIDE_PIPELINE_BANNER = & $s "Hides the top-left shader compilation progress banner during play." "off" @($off, $on)
         # Performance
+        REBAR_ASYNC_COMPUTE = & $s "Runs async compute workloads on the separate D3D12 compute queue (off serializes onto graphics)." "on" @(
+            (& $c "1" "On" "on,true,yes"), (& $c "0" "Off" "off,false,no"))
         REBAR_KEEP_WORLD_LOAD = & $s "Keeps the shaders the game makes while the world loads, which removes a long hitch at world entry." "off" @($off, $on)
         REBAR_TITLE_MEMORY = & $s "What the game is told it uses: everything the process uses, or only its own memory." "everything" @(
             (& $c "process" "Everything"), (& $c "title" "Only the game's own"))
@@ -1259,6 +1360,7 @@ function Get-SwitchChoiceSpec {
             (& $c "0" "Off"), (& $c "10" "10 ms"), (& $c "20" "20 ms"), (& $c "40" "40 ms"))
         # Fixes
         REBAR_WEATHER_FIX = & $s "Experimental: fixes the game's stuck weather (expired weather holds, weather locks that scripts leave behind) and sets the season of the story chapter reached. Weather still changes slowly, on the game's own schedule. Game build 1.0.2.1 only; read at start. Also F10 and settings.ini (weather_fix); a value here wins." "off" @($off, $on)
+        REBAR_RAIN_FIX = & $s "Experimental: fixes rain streak rendering artifacts on build 1.0.2.1 (also rain_fix in settings.ini)." "off" @($off, $on)
         REBAR_ALLOW_NO_RT = & $s "Starts the game on a card without DirectX ray tracing, which rebar otherwise refuses (exit code 78). Expect stalls or a crash in 3D scenes." "off" @($off, $on)
         REBAR_RT = & $s "Host ray tracing. Off keeps DXR bindings valid against an empty TLAS (broken lighting / bloom); only for GPUs without DXR." "hardware" @(
             (& $c "hardware" "Hardware"), (& $c "off" "Off" "0"))
@@ -1321,8 +1423,14 @@ function Get-SwitchRowNames {
         REBAR_UPSCALER_SCALE = "Upscaler quality"; REBAR_FSR_AUTO_EXPOSURE = "FSR auto exposure"
         REBAR_SHARPENER = "Sharpening filter"; REBAR_RR = "Ray Reconstruction"; REBAR_RR_PRESET = "Ray Reconstruction preset"
         REBAR_DLSS_INT8 = "DLSS INT8"; REBAR_DLSS_INT8_FG = "DLSS INT8 frame generation"; REBAR_MIP_BIAS = "Texture mip bias"
-        REBAR_FG_HUDLESS = "HUD out of generated frames"; REBAR_FG_BACKEND = "Frame generation backend"; REBAR_SL_BUFFERS = "Streamline buffers"
-        REBAR_MFG_UNLOCKER = "Multi frame generation unlocker"; REBAR_PROMPTS = "Button prompts"; REBAR_MOUSE_SENS = "Mouse sensitivity"
+        REBAR_FG_HUDLESS = "HUD out of generated frames"; REBAR_SL_BUFFERS = "Streamline buffers"
+        REBAR_MFG_UNLOCKER = "Universal MFG-Unlocker 1.7.3"; REBAR_XESS_FG = "Intel XeSS Frame Generation"
+        REBAR_FRAME_WARP_MAX_DEG = "Reflex 2 Frame Warp max angle"; REBAR_FRAME_WARP_WITH_FG = "Reflex 2 Frame Warp with FG"
+        REBAR_VSYNC = "VSync"; REBAR_RAIN_FIX = "Rain streak fix"; REBAR_HIDE_PIPELINE_BANNER = "Hide shader compile banner"
+        REBAR_ASYNC_COMPUTE = "Async compute queue"; REBAR_DRAW_SCALE = "Draw distance scale"
+        REBAR_CROWD_DENSITY = "Crowd density"; REBAR_TRAFFIC_DENSITY = "Traffic density"
+        REBAR_DUALSENSE = "PlayStation native HID"; REBAR_DS_SDL = "PlayStation SDL3 mode"; REBAR_GAME_LANGUAGE = "In-game language"
+        REBAR_PROMPTS = "Button prompts"; REBAR_MOUSE_SENS = "Mouse sensitivity"
         REBAR_ADS_SENS = "Aiming sensitivity"; REBAR_MOUSE_INVERT_Y = "Invert mouse Y"; REBAR_WALK_SCALE = "Walk speed"; REBAR_LMB_MELEE = "Left click punches"
         REBAR_WHEEL_SCROLL_INVERT = "Invert mouse wheel"; REBAR_MAP_MOUSE = "Mouse on the map"; REBAR_VEHICLE_AUTO_CENTER = "Car camera re-centers"
         REBAR_STICK_DRAG_RANGE = "Puzzle drag range"; REBAR_DS_TRIGGERS = "DualSense triggers"; REBAR_DS_TRIGGER_STRENGTH = "DualSense trigger strength"
@@ -1366,14 +1474,15 @@ function Get-SwitchRowNames {
 }
 
 function Get-PortedSwitchKeys {
-    # Switches the launcher exposes before they land in docs/environment-variables.md via sync.
-    # Get-GameSettingRows adds a row for each that has a Get-SwitchChoiceSpec entry and is not
-    # already documented.
+    # Switches the launcher exposes even if omitted from a shorter environment-variables.md.
     @(
-        "REBAR_ULTRAWIDE", "REBAR_BORDERLESS_STRETCH", "REBAR_SHARPENER", "REBAR_RR", "REBAR_RR_PRESET",
+        "REBAR_VSYNC", "REBAR_ULTRAWIDE", "REBAR_BORDERLESS_STRETCH", "REBAR_SHARPENER", "REBAR_RR", "REBAR_RR_PRESET",
         "REBAR_DLSS_INT8", "REBAR_DLSS_INT8_FG", "REBAR_MIP_BIAS",
+        "REBAR_XESS_FG", "REBAR_FRAME_WARP_MAX_DEG", "REBAR_FRAME_WARP_WITH_FG",
+        "REBAR_DRAW_SCALE", "REBAR_CROWD_DENSITY", "REBAR_TRAFFIC_DENSITY",
         "REBAR_DEPTH_OF_FIELD", "REBAR_VIGNETTE", "REBAR_AIM_VIGNETTE", "REBAR_DARK_EDGES", "REBAR_HEAT_HAZE",
-        "REBAR_OVERLAY_THEME", "REBAR_TITLE_DENOISERS", "REBAR_MNK",
+        "REBAR_OVERLAY_THEME", "REBAR_TITLE_DENOISERS", "REBAR_MNK", "REBAR_DUALSENSE", "REBAR_DS_SDL",
+        "REBAR_GAME_LANGUAGE", "REBAR_RAIN_FIX", "REBAR_HIDE_PIPELINE_BANNER", "REBAR_ASYNC_COMPUTE",
         "REBAR_AUDIO_ASYNC", "REBAR_AUDIO_PRIORITY", "REBAR_AUDIO_BUFFER_MS", "REBAR_XMA_HOLD_MS", "REBAR_XMA_REFILL", "REBAR_XMA_PRIORITY",
         "REBAR_LAZY_PIPELINES", "REBAR_WAIT_PIPELINES", "REBAR_RT", "REBAR_RT_FAST_TRACE",
         "REBAR_SUBRENDER_WORKERS", "REBAR_OWNED_PACK_ULTIMATE", "REBAR_OWNED_PACK_VICE_CITY"
@@ -1487,18 +1596,18 @@ function Get-GameGroups {
                 "REBAR_NO_TEARING", "REBAR_STRETCH", "REBAR_BORDERLESS_STRETCH", "REBAR_BORDERLESS_COMPOSED", "REBAR_BORDERLESS_EXACT", "REBAR_DARK_TITLE",
                 "REBAR_EVEN_PACING",
                 "REBAR_VSYNC") },
-        [pscustomobject]@{ id = "upscaling"; title = "Upscaling"; blurb = "DLSS, FSR or DittoSR, Ray Reconstruction, sharpening filter, INT8 and mip bias."; keys = @(
+        [pscustomobject]@{ id = "upscaling"; title = "Upscaling"; always = $true; blurb = "DLSS 5 Neural Rendering, NVIDIA DLSS, AMD FSR 3/4, Intel XeSS 3.0.2, Ray Reconstruction, sharpening, INT8 and mip bias."; keys = @(
                 "REBAR_UPSCALER", "REBAR_UPSCALER_SCALE", "REBAR_SHARPENING", "REBAR_SHARPENER", "REBAR_RR", "REBAR_RR_PRESET", "REBAR_DLSS_PRESET",
                 "REBAR_DLSS_INT8", "REBAR_DLSS_INT8_FG", "REBAR_DLSS_INT8_DIR", "REBAR_MIP_BIAS", "REBAR_FSR_AUTO_EXPOSURE", "REBAR_FSR_PRE_EXPOSURE", "REBAR_TITLE_DENOISERS",
                 "REBAR_RR_CAMERA", "REBAR_RR_TRANSLATION", "REBAR_RR_HIT", "REBAR_RR_PROBE",
                 "REBAR_FSR_VERSION", "REBAR_DLSS_KEEP_SR", "REBAR_RR_PREWARM_SR", "REBAR_RR_FRESH_FRAMES") },
-        [pscustomobject]@{ id = "frame-generation"; title = "Frame gen"; always = $true; blurb = "Frame generation (DLSS, FSR, MFG), its multiplier, NVIDIA Reflex latency, and the add-ons it can use (OptiScaler, MFG Unlocker, Streamline)."; keys = @(
-                "REBAR_FRAME_GENERATION", "REBAR_FRAME_GENERATOR", "REBAR_REFLEX", "REBAR_REFLEX_SLEEP", "REBAR_FG_HUDLESS", "REBAR_FG_BACKEND", "REBAR_SL_BUFFERS", "REBAR_MFG_UNLOCKER",
-                "REBAR_FG_PACE_MADE", "REBAR_STREAMLINE_VERIFY", "REBAR_SLFG_NO_CAMERA", "REBAR_FG_MIDFRAME", "REBAR_FSR_FG_VERSION", "REBAR_XESS_FG",
-                "REBAR_ANTILAG2", "REBAR_FRAME_WARP_WITH_FG", "REBAR_FRAME_WARP_MAX_DEG", "REBAR_FRAME_WARP_INPUT_DELAY_MS",
-                "REBAR_FSR_PROXY", "REBAR_FSR_PROXY_UI") },
-        [pscustomobject]@{ id = "picture"; title = "Picture"; blurb = "Texture detail, HUD, first-person, postFX (DoF, vignette, dark edges, heat haze) and overlay theme."; keys = @(
-                "REBAR_TEXTURE_DETAIL", "REBAR_HUD_PLACEMENT", "REBAR_HUD_SCALE", "REBAR_FIRST_PERSON",
+        [pscustomobject]@{ id = "frame-generation"; title = "Frame gen"; always = $true; blurb = "Frame generation (DLSS via Streamline, AMD FSR, Intel XeSS 3.0.2), Universal MFG-Unlocker 1.7.3 (RTX 20/30/40), NVIDIA Reflex & Reflex 2 Frame Warp, and add-ons."; keys = @(
+                "REBAR_FRAME_GENERATION", "REBAR_FRAME_GENERATOR", "REBAR_XESS_FG", "REBAR_MFG_UNLOCKER", "REBAR_REFLEX", "REBAR_REFLEX_SLEEP",
+                "REBAR_FRAME_WARP_MAX_DEG", "REBAR_FRAME_WARP_WITH_FG", "REBAR_FRAME_WARP_INPUT_DELAY_MS",
+                "REBAR_FG_HUDLESS", "REBAR_SL_BUFFERS", "REBAR_FG_PACE_MADE", "REBAR_STREAMLINE_VERIFY", "REBAR_SLFG_NO_CAMERA", "REBAR_FG_MIDFRAME", "REBAR_FSR_FG_VERSION",
+                "REBAR_ANTILAG2", "REBAR_FSR_PROXY", "REBAR_FSR_PROXY_UI") },
+        [pscustomobject]@{ id = "picture"; title = "Picture"; blurb = "Texture detail, draw distance, crowd & traffic density, HUD, first-person, postFX and overlay theme."; keys = @(
+                "REBAR_TEXTURE_DETAIL", "REBAR_DRAW_SCALE", "REBAR_CROWD_DENSITY", "REBAR_TRAFFIC_DENSITY", "REBAR_HUD_PLACEMENT", "REBAR_HUD_SCALE", "REBAR_FIRST_PERSON",
                 "REBAR_DEPTH_OF_FIELD", "REBAR_VIGNETTE", "REBAR_AIM_VIGNETTE", "REBAR_DARK_EDGES", "REBAR_HEAT_HAZE", "REBAR_OVERLAY_THEME",
                 "REBAR_PANEL_SCALE", "REBAR_PANEL_OPACITY", "REBAR_PANEL_CORNER", "REBAR_PANEL_COLOR", "REBAR_PANEL_SMALL_DETAIL") },
         [pscustomobject]@{ id = "controls"; title = "Controls"; blurb = "Keyboard and mouse or a pad, button prompts, mouse feel and driving, and the DualSense: adaptive triggers, haptics, light bar and touchpad."; keys = @(
@@ -1529,8 +1638,8 @@ function Get-GameGroups {
                 "REBAR_UPLOAD_ARENA_SHARED", "REBAR_UPLOAD_ARENA_AHEAD", "REBAR_UPLOAD_HEAP_RETAIN", "REBAR_HEAP_GROW_ONE", "REBAR_ASYNC_RESIDENT", "REBAR_MIPS_READ_POOL",
                 "REBAR_SHADOW_SLABS", "REBAR_TEXTURE_ALLOC_INFO_CACHE", "REBAR_TEXHEAP_FAST_SEARCH", "REBAR_ALIAS_LET_GO",
                 "REBAR_D3D12_BACKGROUND", "REBAR_ALLOCATOR_PER_LIST", "REBAR_DSTORAGE_PRIORITY", "REBAR_COMMITTED_GUARD") },
-        [pscustomobject]@{ id = "workarounds"; title = "Fixes"; blurb = "Fixes for the game (its stuck weather, its reverb and audio, its watchdog, ray tracing) and for particular cards and systems: NVIDIA, AMD, Wine."; keys = @(
-                "REBAR_WEATHER_FIX", "REBAR_DSP_REVERB", "REBAR_AUDIO_ASYNC", "REBAR_AUDIO_PRIORITY", "REBAR_AUDIO_BUFFER_MS", "REBAR_XMA_HOLD_MS", "REBAR_XMA_REFILL", "REBAR_XMA_PRIORITY",
+        [pscustomobject]@{ id = "workarounds"; title = "Fixes"; blurb = "Fixes for the game (its stuck weather, rain streaks, reverb and audio, watchdog, ray tracing) and for particular cards and systems: NVIDIA, AMD, Wine."; keys = @(
+                "REBAR_WEATHER_FIX", "REBAR_RAIN_FIX", "REBAR_DSP_REVERB", "REBAR_AUDIO_ASYNC", "REBAR_AUDIO_PRIORITY", "REBAR_AUDIO_BUFFER_MS", "REBAR_XMA_HOLD_MS", "REBAR_XMA_REFILL", "REBAR_XMA_PRIORITY",
                 "REBAR_TITLE_WATCHDOG", "REBAR_CVV", "REBAR_HOST_FLOAT", "REBAR_AMD_GLASS_PREPASS", "REBAR_PS_KEEP_WATERFALL", "REBAR_ALLOW_NO_RT", "REBAR_RT", "REBAR_RT_FAST_TRACE",
                 "REBAR_F16_NATIVE", "REBAR_INTERP_HIGH_HALF", "REBAR_MESH_EXACT", "REBAR_MESH_REST",
                 "REBAR_INTEL_DEPTH16_AS_32", "REBAR_HOST_INTEL", "REBAR_GROUP_SYNC", "REBAR_LDS_WAVE_FENCE", "REBAR_TABLE_ATOMICS",

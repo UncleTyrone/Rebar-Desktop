@@ -6,8 +6,9 @@
 
 function Get-ModFileKinds { @(".dll", ".asi") }
 
-function Get-ModFolders([string]$Exe, [string]$LocalAppData = "") {
-    # The folders rebar.exe searches, in its order, as @{ Path; Label; Exists }.
+function Get-ModFolders([string]$Exe, [string]$LocalAppData = "", [string]$ExtraModsDir = "") {
+    # The folders rebar.exe searches, in its order, as @{ Path; Label; Exists }:
+    # REBAR_MODS_DIR (when set), then <exe folder>\..\mods, <exe folder>\mods, %LOCALAPPDATA%\rebar\mods.
     if ($LocalAppData -eq "") { $LocalAppData = [Environment]::GetFolderPath("LocalApplicationData") }
     $list = New-Object System.Collections.Generic.List[object]
     $seen = @{}
@@ -19,6 +20,7 @@ function Get-ModFolders([string]$Exe, [string]$LocalAppData = "") {
         $seen[$full.ToLowerInvariant()] = $true
         $list.Add([pscustomobject]@{ Path = $full; Label = $Label; Exists = [IO.Directory]::Exists($full) })
     }
+    if ($ExtraModsDir -ne "") { & $add $ExtraModsDir "extra mods folder (REBAR_MODS_DIR)" }
     if ($Exe -ne "") {
         $exeDir = [IO.Path]::GetDirectoryName($Exe)
         if ($exeDir) {

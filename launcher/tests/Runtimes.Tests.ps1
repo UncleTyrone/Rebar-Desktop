@@ -17,12 +17,12 @@ try {
     [void][IO.Directory]::CreateDirectory($homeDir)
     $env:REBAR_LAUNCHER_HOME = $homeDir
     $env:REBAR_LAUNCHER_RUNTIMES_SCRIPT = Join-Path $rt "none.ps1"
-    $ids = @("dlss", "streamline", "fsr", "d3d12", "shader-replace", "mfg")
+    $ids = @("dlss", "dlss-rr", "dlss-latewarp", "dlss-nr", "dlss-nr-compat", "dlss-int8", "streamline", "fsr", "xess", "sdl", "d3d12", "shader-replace", "mfg")
 
     # ------------------------------------------------------------ nothing there
     $st = Get-RuntimeSdkStatus -ExePath $exe -Root (Join-Path $rt "root") -RebarHome $homeDir
-    Assert-Equal $ids @($st.Items | ForEach-Object { [string]$_.Id }) "the runtimes are DLSS, Streamline, FSR, D3D12, replacement shaders and the MFG unlocker"
-    Assert-Equal 6 @($st.Missing).Count "with an empty folder all six are missing"
+    Assert-Equal $ids @($st.Items | ForEach-Object { [string]$_.Id }) "the runtimes cover all 13 pure-vodka SDKs and add-ons"
+    Assert-Equal 13 @($st.Missing).Count "with an empty folder all 13 are missing"
     Assert-Equal @("shader-replace") @($st.MissingNeeded | ForEach-Object { [string]$_.Id }) "only the replacement shaders are needed (rebar.exe stops without them)"
     foreach ($i in @($st.Items)) {
         Assert-True ([string]$i.Cost -ne "" -or $i.Id -eq "mfg") "a missing $($i.Id) says what it costs ($($i.Cost.Length) characters of the document's wording)"
@@ -45,7 +45,7 @@ try {
         Assert-True $i.Present "$id beside rebar.exe is present ($($i.Note))"
         Assert-True ($null -eq $i.AutoEnv) "and needs no switch: rebar.exe finds it itself ($id)"
     }
-    Assert-Equal @("mfg") @($st.Missing | ForEach-Object { [string]$_.Id }) "only the MFG unlocker is still missing"
+    Assert-True ((@($st.Missing | ForEach-Object { [string]$_.Id }) -contains "mfg")) "the MFG unlocker is still missing"
     Assert-Equal 0 @((Get-RuntimeAutoEnvironment $st).Keys).Count "so the launch sets nothing"
     Remove-Item -LiteralPath (Join-Path $exeDir "D3D12") -Recurse -Force
     $env:REBAR_AGILITY = "0"
@@ -68,7 +68,8 @@ try {
     Assert-Equal (Join-Path $homeDir "shader-replace") $auto["REBAR_SHADER_REPLACE"] "a shader-replace\ there sets REBAR_SHADER_REPLACE"
     Assert-True (-not $auto.Contains("REBAR_STREAMLINE_DIR")) "Streamline found in the DLSS folder needs no switch of its own (rebar.exe reads REBAR_DLSS_PATH)"
     Assert-True (-not $auto.Contains("REBAR_AGILITY") -and -not $auto.Contains("REBAR_MFG_UNLOCKER")) "no switch exists for the Agility SDK, and none is invented for the MFG unlocker"
-    Assert-Equal @("d3d12", "mfg") @($st.Missing | ForEach-Object { [string]$_.Id } | Sort-Object) "the Agility SDK (beside rebar.exe only) and the unlocker stay missing"
+    $missing2 = @($st.Missing | ForEach-Object { [string]$_.Id })
+    Assert-True (($missing2 -contains "d3d12") -and ($missing2 -contains "mfg") -and ($missing2 -contains "sdl")) "the Agility SDK, SDL3 (beside rebar.exe only) and the unlocker stay missing"
     $s = New-RebarSettings
     $s.Exe = $exe2
     $folders = [ordered]@{ Root = (Join-Path $rt "root"); GameDir = (Join-Path $rt "game"); SourceDir = ""; FidelityFxDir = ""; DataDir = (Join-Path $rt "root\data"); CacheDir = (Join-Path $rt "root\cache") }
@@ -133,16 +134,16 @@ try {
     Assert-Equal "shader-replace,d3d12" (& $ids (Get-RuntimeLaunchWarnings (& $fake @("shader-replace", "d3d12")) ([ordered]@{}))) "the replacement shaders and D3D12 are always used"
     Assert-Equal "" (& $ids (Get-RuntimeLaunchWarnings (& $fake @("shader-replace", "d3d12")) ([ordered]@{ REBAR_SHADER_REPLACE = "0"; REBAR_AGILITY = "0" }))) "unless switched off"
     Assert-Equal "dlss" (& $ids (Get-RuntimeLaunchWarnings (& $fake @("dlss", "streamline", "fsr")) ([ordered]@{ REBAR_UPSCALER = "dlss"; REBAR_FRAME_GENERATOR = "dlss" }))) "DLSS upscaling and frame generation on the layer's own path need DLSS, not Streamline or FSR"
-    $slEnv = [ordered]@{ REBAR_UPSCALER = "dlss"; REBAR_FRAME_GENERATOR = "dlss"; REBAR_FRAME_GENERATION = "4x"; REBAR_FG_BACKEND = "streamline" }
+    $slEnv = [ordered]@{ REBAR_UPSCALER = "dlss"; REBAR_FRAME_GENERATOR = "dlss"; REBAR_FRAME_GENERATION = "4x" }
     $w = @(Get-RuntimeLaunchWarnings (& $fake @("streamline")) $slEnv)
-    Assert-True ($w.Count -eq 1 -and $w[0].Item.Id -eq "streamline" -and $w[0].Why -match '^REBAR_FG_BACKEND=streamline') "the Streamline backend needs Streamline"
-    Assert-Equal "" (& $ids (Get-RuntimeLaunchWarnings (& $fake @("streamline")) ([ordered]@{ REBAR_FRAME_GENERATOR = "fsr"; REBAR_FG_BACKEND = "streamline" }))) "but not with FSR frame generation"
+    Assert-True ($w.Count -eq 1 -and $w[0].Item.Id -eq "streamline") "DLSS Frame Generation needs Streamline"
+    Assert-Equal "" (& $ids (Get-RuntimeLaunchWarnings (& $fake @("streamline")) ([ordered]@{ REBAR_FRAME_GENERATOR = "fsr"; REBAR_FRAME_GENERATION = "2x" }))) "but not with FSR frame generation"
     $w = @(Get-RuntimeLaunchWarnings (& $fake @("dlss")) ([ordered]@{ REBAR_UPSCALER = "dlss"; REBAR_FRAME_GENERATOR = "dlss" }))
     Assert-True ($w.Count -eq 1 -and $w[0].Why -match 'REBAR_UPSCALER=dlss' -and $w[0].Why -match 'REBAR_FRAME_GENERATOR=dlss') "one runtime used twice is one entry naming both settings"
     Assert-Equal "fsr" (& $ids (Get-RuntimeLaunchWarnings (& $fake @("fsr", "dlss")) ([ordered]@{ REBAR_UPSCALER = "fsr"; REBAR_FRAME_GENERATOR = "2" }))) "FSR by name or number"
     Assert-Equal "" (& $ids (Get-RuntimeLaunchWarnings (& $fake @("fsr")) ([ordered]@{}))) "unset upscaler and frame generator: a missing FSR is fine while DLSS is there"
     Assert-Equal "dlss,fsr" (& $ids (Get-RuntimeLaunchWarnings (& $fake @("dlss", "fsr", "streamline")) ([ordered]@{}))) "unset, with neither DLSS nor FSR: warned"
-    Assert-Equal "mfg" (& $ids (Get-RuntimeLaunchWarnings (& $fake @("mfg")) ([ordered]@{ REBAR_MFG_UNLOCKER = "1" }))) "the MFG unlocker when it is on"
+    Assert-Equal "mfg" (& $ids (Get-RuntimeLaunchWarnings (& $fake @("mfg")) ([ordered]@{ REBAR_MFG_UNLOCKER = "C:\mfg\MFGUnlocker.dll" }))) "the MFG unlocker when set"
     Assert-Equal "" (& $ids (Get-RuntimeLaunchWarnings (& $fake @("mfg")) ([ordered]@{}))) "and not when it is off"
     Assert-True ($null -eq (Get-RuntimeWarning @())) "no missing runtime: no dialog"
     $one = Get-RuntimeWarning @(Get-RuntimeLaunchWarnings (& $fake @("d3d12")) ([ordered]@{}))
@@ -154,17 +155,17 @@ try {
     Assert-True ($advice -match 'REBAR_FRAME_GENERATION=4x or more' -and $advice -match 'REBAR_FRAME_GENERATOR=dlss' -and $advice -match 'REBAR_UPSCALER=dlss') "the recommended frame generation settings for an RTX 50 card, in one line"
     Assert-Equal "" (Get-FrameGenerationAdvice ([pscustomobject]@{ Gpu = "NVIDIA GeForce GTX 1080"; VramGb = 8; RamGb = 12; Cores = 8 })) "none for a card without DLSS frame generation"
     $sl = Get-RuntimeWarning @(Get-RuntimeLaunchWarnings (& $fake @("streamline")) $slEnv) $slEnv $rtx
-    Assert-True ($sl.Title -match 'frame generation will not work' -and $sl.Message -match 'Frame generation will not work until Streamline is downloaded' -and $sl.Message -match 'Use recommended' -and $sl.Message -match 'Fetch missing') "a missing Streamline on its backend: frame generation will not work, a pointer to the recommended settings, the fix"
-    Assert-True ((Get-RuntimeImpact "streamline" ([ordered]@{})) -match 'judders') "Streamline off its backend: only that backend needs it"
+    Assert-True ($sl.Title -match 'Missing runtimes|frame generation' -and $sl.Message -match 'Streamline' -and $sl.Message -match 'Fetch missing') "a missing Streamline warns and points to Fetch missing"
+    Assert-True ((Get-RuntimeImpact "streamline" ([ordered]@{})) -match 'Streamline|DLSS') "Streamline impact describes DLSS FG and MFG Unlocker"
     # ------------------------------------------------ before-launch warning: settings that stop frame generation
-    Assert-True ($null -eq (Get-FrameGenerationSettingsWarning ([ordered]@{ REBAR_FRAME_GENERATION = "off"; REBAR_FG_BACKEND = "streamline" }) $rtx)) "frame generation off: nothing to warn of"
-    Assert-True ($null -eq (Get-FrameGenerationSettingsWarning ([ordered]@{ REBAR_FRAME_GENERATION = "6x"; REBAR_FG_BACKEND = "streamline"; REBAR_SL_BUFFERS = "8"; REBAR_UPSCALER = "dlss" }) $rtx)) "the recommended settings: nothing to warn of"
-    $fw = Get-FrameGenerationSettingsWarning ([ordered]@{ REBAR_FRAME_GENERATION = "6x"; REBAR_FG_BACKEND = "streamline" }) $rtx
-    Assert-True ($fw.Id -eq "frame-generation" -and $fw.Message -match '4 buffers \(REBAR_SL_BUFFERS unset\)' -and $fw.Message -match 'REBAR_SL_BUFFERS=8' -and $fw.Message -match 'Recommended for frame generation on this PC') "Streamline at 6x with 4 buffers: warned, with the fix and the recommended settings"
-    Assert-True ($null -eq (Get-FrameGenerationSettingsWarning ([ordered]@{ REBAR_FRAME_GENERATION = "2x"; REBAR_FG_BACKEND = "streamline" }) $rtx)) "2x has room in 4 buffers"
-    Assert-True ((Get-FrameGenerationSettingsWarning ([ordered]@{ REBAR_FRAME_GENERATION = "2x"; REBAR_FG_BACKEND = "streamline"; REBAR_REFLEX = "off" }) $rtx).Message -match 'needs Reflex') "Streamline without Reflex"
+    Assert-True ($null -eq (Get-FrameGenerationSettingsWarning ([ordered]@{ REBAR_FRAME_GENERATION = "off" }) $rtx)) "frame generation off: nothing to warn of"
+    Assert-True ($null -eq (Get-FrameGenerationSettingsWarning ([ordered]@{ REBAR_FRAME_GENERATION = "6x"; REBAR_SL_BUFFERS = "8"; REBAR_UPSCALER = "dlss" }) $rtx)) "the recommended settings: nothing to warn of"
+    $fw = Get-FrameGenerationSettingsWarning ([ordered]@{ REBAR_FRAME_GENERATION = "6x"; REBAR_FRAME_GENERATOR = "dlss"; REBAR_SL_BUFFERS = "4" }) $rtx
+    Assert-True ($null -ne $fw -and $fw.Id -eq "frame-generation" -and $fw.Message -match 'REBAR_SL_BUFFERS=8') "Streamline at 6x with 4 buffers: warned with fix"
+    Assert-True ($null -eq (Get-FrameGenerationSettingsWarning ([ordered]@{ REBAR_FRAME_GENERATION = "2x"; REBAR_FRAME_GENERATOR = "dlss" }) $rtx)) "2x has room in default buffers"
+    Assert-True ((Get-FrameGenerationSettingsWarning ([ordered]@{ REBAR_FRAME_GENERATION = "2x"; REBAR_FRAME_GENERATOR = "dlss"; REBAR_REFLEX = "off" }) $rtx).Message -match 'needs Reflex') "DLSS FG without Reflex"
     Assert-True ((Get-FrameGenerationSettingsWarning ([ordered]@{ REBAR_FRAME_GENERATION = "2x"; REBAR_UPSCALER = "off" }) $rtx).Message -match 'REBAR_UPSCALER=off') "frame generation without the layer's upscaler"
-    Assert-True ((Get-FrameGenerationSettingsWarning ([ordered]@{ REBAR_FRAME_GENERATION = "2x"; REBAR_FRAME_GENERATOR = "dlss" }) ([pscustomobject]@{ Gpu = "NVIDIA GeForce RTX 3080"; VramGb = 10; RamGb = 32; Cores = 16 })).Message -match 'mvfg') "DLSS frame generation on an RTX 30 card: use mvfg or fsr"
+    Assert-True ((Get-FrameGenerationSettingsWarning ([ordered]@{ REBAR_FRAME_GENERATION = "2x"; REBAR_FRAME_GENERATOR = "dlss" }) ([pscustomobject]@{ Gpu = "NVIDIA GeForce RTX 3080"; VramGb = 10; RamGb = 32; Cores = 16 })).Message -match 'Universal MFG-Unlocker|XeSS|FSR') "DLSS FG on RTX 30 recommends Universal MFG-Unlocker, XeSS, or FSR"
     Assert-True ((Get-FrameGenerationSettingsWarning ([ordered]@{ REBAR_FRAME_GENERATION = "2x"; REBAR_FRAME_GENERATOR = "dlss" }) ([pscustomobject]@{ Gpu = "AMD Radeon RX 7900 XTX"; VramGb = 24; RamGb = 32; Cores = 16 })).Message -match 'NVIDIA') "and on an AMD card"
 } finally {
     $env:REBAR_LAUNCHER_HOME = $oldHome

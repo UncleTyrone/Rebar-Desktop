@@ -667,32 +667,45 @@ function Update-RuntimeSdkStatus($App, [switch]$WithScript) {
 }
 
 function Get-FetchableRuntimeIds {
-    # The runtimes get-runtimes.ps1 can fetch (its ids; the panel's "shader-replace" is built by cargo, never fetched).
-    @("d3d12", "dlss", "streamline", "fsr", "mfg")
+    # All 12 pure-vodka v0.7.7 runtimes get-runtimes.ps1 can fetch ("shader-replace" is built by cargo).
+    @("d3d12", "sdl", "dlss", "dlss-rr", "dlss-latewarp", "dlss-nr", "dlss-nr-compat", "dlss-int8", "streamline", "fsr", "xess", "mfg")
+}
+
+function Get-ExperimentalRuntimeIds {
+    # Opt-in 745 MB DLSS 5 Neural Rendering weights: never pulled by bulk "Fetch missing", only when clicked explicitly.
+    @("dlss-nr", "dlss-nr-compat")
 }
 
 function Get-RuntimeFetchIds($Status) {
-    # The panel's missing runtimes that get-runtimes.ps1 -Fetch can download, in the panel's order.
+    # The panel's missing non-experimental runtimes that get-runtimes.ps1 -Fetch can download, in the panel's order.
     $ids = New-Object System.Collections.Generic.List[string]
+    $exp = Get-ExperimentalRuntimeIds
     foreach ($i in @($Status.Items)) {
-        if (-not $i.Present -and (Get-FetchableRuntimeIds) -contains [string]$i.Id) { $ids.Add([string]$i.Id) }
+        $id = [string]$i.Id
+        if (-not $i.Present -and (Get-FetchableRuntimeIds) -contains $id -and $exp -notcontains $id) { $ids.Add($id) }
     }
     $ids.ToArray()
 }
 
 function Get-RuntimeFetchPlan([string[]]$Ids, [string]$HomeDir) {
     # One get-runtimes.ps1 -Fetch call per runtime: { Fetch = its id; To = the folder, "" for the default }.
-    # DLSS (with Streamline), FSR and MFG go under the launcher's home (%LOCALAPPDATA%\rebar\<name>), which
-    # the launcher searches and hands to the launch through REBAR_DLSS_PATH / REBAR_FSR_PATH: beside a
-    # build's rebar.exe they would be removed by the next scripts\build\build.ps1. D3D12 has no switch
-    # (rebar.exe reads only D3D12\ beside itself), so it goes there. Streamline comes with DLSS; alone
-    # it goes to <home>\streamline, which the launcher also searches.
+    # d3d12 (<exe>\D3D12\), sdl (beside rebar.exe), and dlss-nr-compat (<exe>\dlss-nr-compat\) MUST live beside
+    # rebar.exe so To = "". dlss-rr / dlss-latewarp / dlss-nr share %LOCALAPPDATA%\rebar\dlss with nvngx_dlss.dll.
+    # All other runtimes live under %LOCALAPPDATA%\rebar\<id> so builds\ wipes never remove them.
     $plan = New-Object System.Collections.Generic.List[object]
     $want = @($Ids | ForEach-Object { ([string]$_).ToLowerInvariant() } | Where-Object { (Get-FetchableRuntimeIds) -contains $_ })
     foreach ($id in (Get-FetchableRuntimeIds)) {
         if ($want -notcontains $id) { continue }
         if ($id -eq "streamline" -and $want -contains "dlss") { continue }
-        $to = if ($id -eq "d3d12") { "" } else { [IO.Path]::Combine($HomeDir, $id) }
+        $to = switch ($id) {
+            "d3d12"          { "" }
+            "sdl"            { "" }
+            "dlss-nr-compat" { "" }
+            "dlss-rr"        { [IO.Path]::Combine($HomeDir, "dlss") }
+            "dlss-latewarp"  { [IO.Path]::Combine($HomeDir, "dlss") }
+            "dlss-nr"        { [IO.Path]::Combine($HomeDir, "dlss") }
+            default          { [IO.Path]::Combine($HomeDir, $id) }
+        }
         $plan.Add([pscustomobject]@{ Fetch = $id; To = $to })
     }
     $plan.ToArray()
@@ -727,8 +740,14 @@ function Get-RuntimeFetchCommand([string]$Script, [string]$Exe, $Plan) {
 }
 
 function Get-RuntimeFetchText([string[]]$Ids) {
-    # "DLSS and Streamline, D3D12 Agility SDK": what a fetch downloads, in words.
-    $words = @{ dlss = "DLSS and Streamline"; streamline = "Streamline"; d3d12 = "the D3D12 Agility SDK"; fsr = "AMD FSR"; mfg = "the MFG unlocker" }
+    # Human-readable summary of what a fetch downloads.
+    $words = @{
+        d3d12 = "the D3D12 Agility SDK"; sdl = "SDL3 3.4.20"; dlss = "DLSS and Streamline"
+        "dlss-rr" = "DLSS Ray Reconstruction"; "dlss-latewarp" = "NVIDIA Reflex 2 Frame Warp"
+        "dlss-nr" = "DLSS 5 Neural Rendering (RTX 50)"; "dlss-nr-compat" = "DLSS 5 Neural Rendering (RTX 20/30/40 openNR)"
+        "dlss-int8" = "DLSS INT8 Accelerator"; streamline = "NVIDIA Streamline"
+        fsr = "AMD FSR"; xess = "Intel XeSS 3.0.2"; mfg = "Universal MFG-Unlocker 1.7.3"
+    }
     (@($Ids | ForEach-Object { if ($words.ContainsKey([string]$_)) { $words[[string]$_] } else { [string]$_ } }) -join ", ")
 }
 
@@ -948,9 +967,50 @@ function Get-UiRebarExeDir($App) {
     [IO.Path]::GetDirectoryName($exe)
 }
 
+function Get-UpscalingAddonsPageKey { "upscaling" }
+
+function Get-RuntimeItemById($App, [string]$Id) {
+    try {
+        if ($null -eq $App.RuntimeSdks) { Update-RuntimeSdkStatus $App }
+        return @($App.RuntimeSdks.Items | Where-Object { [string]$_.Id -eq $Id }) | Select-Object -First 1
+    } catch { return $null }
+}
+
+function Update-UpscalingAddonsPanel($App) {
+    $e = $App.El
+    if (-not $e.ContainsKey("UpscalingAddonsPanel")) { return }
+    $haveDir = (Get-UiRebarExeDir $App) -ne ""
+    $nr = Get-RuntimeItemById $App "dlss-nr"
+    $nrc = Get-RuntimeItemById $App "dlss-nr-compat"
+    $rr = Get-RuntimeItemById $App "dlss-rr"
+    $i8 = Get-RuntimeItemById $App "dlss-int8"
+    $xe = Get-RuntimeItemById $App "xess"
+
+    if ($e.ContainsKey("UpscalingDlssNrText")) {
+        $parts = New-Object System.Collections.Generic.List[string]
+        if ($null -ne $nr -and $nr.Present) { $parts.Add("RTX 50 signed present ($($nr.Where))") }
+        if ($null -ne $nrc -and $nrc.Present) { $parts.Add("RTX 20/30/40 openNR present ($($nrc.Where))") }
+        $e.UpscalingDlssNrText.Text = if ($parts.Count -gt 0) { ($parts -join "; ") + ". Enable Neural Rendering below." } else { "Not downloaded (~745 MB, experimental). Pick RTX 50 signed or RTX 20/30/40 openNR." }
+    }
+    if ($e.ContainsKey("UpscalingDlssNrFetch")) { $e.UpscalingDlssNrFetch.IsEnabled = $haveDir -and ($null -eq $nr -or -not $nr.Present) }
+    if ($e.ContainsKey("UpscalingDlssNrCompatFetch")) { $e.UpscalingDlssNrCompatFetch.IsEnabled = $haveDir -and ($null -eq $nrc -or -not $nrc.Present) }
+    if ($e.ContainsKey("UpscalingDlssRrText")) {
+        $e.UpscalingDlssRrText.Text = if ($null -eq $rr) { "Not checked." } elseif ($rr.Present) { "Present: $($rr.Where)." } else { "Not found: download for DLSS Ray Reconstruction (REBAR_RR=1)." }
+    }
+    if ($e.ContainsKey("UpscalingDlssRrFetch")) { $e.UpscalingDlssRrFetch.IsEnabled = $haveDir -and ($null -eq $rr -or -not $rr.Present) }
+    if ($e.ContainsKey("UpscalingDlssInt8Text")) {
+        $e.UpscalingDlssInt8Text.Text = if ($null -eq $i8) { "Not checked." } elseif ($i8.Present) { "Present: $($i8.Where)." } else { "Not found: optional INT8 tensor backend for RTX 20/30 (REBAR_DLSS_INT8=1)." }
+    }
+    if ($e.ContainsKey("UpscalingDlssInt8Fetch")) { $e.UpscalingDlssInt8Fetch.IsEnabled = $haveDir -and ($null -eq $i8 -or -not $i8.Present) }
+    if ($e.ContainsKey("UpscalingXessText")) {
+        $e.UpscalingXessText.Text = if ($null -eq $xe) { "Not checked." } elseif ($xe.Present) { "Present: $($xe.Where)." } else { "Not found: download Intel XeSS 3.0.2 for REBAR_UPSCALER=xess and XeSS FG." }
+    }
+    if ($e.ContainsKey("UpscalingXessFetch")) { $e.UpscalingXessFetch.IsEnabled = $haveDir -and ($null -eq $xe -or -not $xe.Present) }
+}
+
 function Update-FrameGenAddonsPanel($App) {
-    # What is beside the selected rebar.exe: OptiScaler (and what its OptiScaler.ini does), MFG
-    # Unlocker, Streamline (from the Runtimes check), and which buttons can act.
+    # What is beside the selected rebar.exe / %LOCALAPPDATA%\rebar: Universal MFG-Unlocker 1.7.3,
+    # Streamline, Reflex 2 Frame Warp, Intel XeSS 3.0.2 FG, and optional OptiScaler.
     $e = $App.El
     if (-not $e.ContainsKey("FrameGenAddonsPanel")) { return }
     $dir = Get-UiRebarExeDir $App
@@ -959,10 +1019,26 @@ function Update-FrameGenAddonsPanel($App) {
     $App.FrameGenAddons = $found
     $text = Get-FrameGenAddonsText $found
     $e.FrameGenOptiText.Text = $text.OptiScaler
-    $e.FrameGenMfgText.Text = $text.Mfg
-    $sl = $null
-    try { if ($null -eq $App.RuntimeSdks) { Update-RuntimeSdkStatus $App }; $sl = @($App.RuntimeSdks.Items | Where-Object { [string]$_.Id -eq "streamline" }) | Select-Object -First 1 } catch { }
-    $e.FrameGenStreamlineText.Text = if ($null -eq $sl) { "Not checked (no rebar.exe selected)." } elseif ($sl.Present) { "Present: $($sl.Where) ($($sl.Source))." } else { "Not found: OptiScaler's DLSS-G route and an external MFG Unlocker need it." }
+    $customMfg = if ($App.Settings.Contains("MfgUnlockerPath")) { ([string]$App.Settings.MfgUnlockerPath).Trim() } else { "" }
+    if ($customMfg -ne "") {
+        $existsTag = if ([IO.File]::Exists($customMfg)) { "custom DLL selected" } else { "custom path missing" }
+        $e.FrameGenMfgText.Text = "Custom ($existsTag): $customMfg"
+    } else {
+        $e.FrameGenMfgText.Text = $text.Mfg
+    }
+    if ($e.ContainsKey("FrameGenMfgClear")) {
+        $e.FrameGenMfgClear.Visibility = if ($customMfg -ne "") { "Visible" } else { "Collapsed" }
+    }
+    $sl = Get-RuntimeItemById $App "streamline"
+    $lw = Get-RuntimeItemById $App "dlss-latewarp"
+    $xe = Get-RuntimeItemById $App "xess"
+    $e.FrameGenStreamlineText.Text = if ($null -eq $sl) { "Not checked (no rebar.exe selected)." } elseif ($sl.Present) { "Present: $($sl.Where) ($($sl.Source))." } else { "Not found: needed for DLSS Frame Generation and Universal MFG-Unlocker." }
+    if ($e.ContainsKey("FrameGenLatewarpText")) {
+        $e.FrameGenLatewarpText.Text = if ($null -eq $lw) { "Not checked." } elseif ($lw.Present) { "Present: $($lw.Where)." } else { "Not found: download nvngx_latewarp.dll for NVIDIA Reflex 2 Frame Warp." }
+    }
+    if ($e.ContainsKey("FrameGenXessText")) {
+        $e.FrameGenXessText.Text = if ($null -eq $xe) { "Not checked." } elseif ($xe.Present) { "Present: $($xe.Where)." } else { "Not found: download Intel XeSS 3.0.2 (2x FG on NVIDIA/AMD, 2x-4x on Arc)." }
+    }
     if ($e.FrameGenOptiMultiplier.Items.Count -eq 0) {
         foreach ($m in 2, 3, 4, 5) {
             $item = New-Object System.Windows.Controls.ComboBoxItem
@@ -984,12 +1060,38 @@ function Update-FrameGenAddonsPanel($App) {
     $e.FrameGenMfgRemove.IsEnabled = [string]$found.Mfg -ne ""
     $e.FrameGenMfgFetch.IsEnabled = $haveDir -and [string]$found.Mfg -eq ""
     $e.FrameGenStreamlineFetch.IsEnabled = $haveDir -and ($null -eq $sl -or -not $sl.Present)
+    if ($e.ContainsKey("FrameGenLatewarpFetch")) { $e.FrameGenLatewarpFetch.IsEnabled = $haveDir -and ($null -eq $lw -or -not $lw.Present) }
+    if ($e.ContainsKey("FrameGenXessFetch")) { $e.FrameGenXessFetch.IsEnabled = $haveDir -and ($null -eq $xe -or -not $xe.Present) }
     $notes = New-Object System.Collections.Generic.List[string]
-    if (-not $haveDir) { $notes.Add("Select a rebar.exe on Play: the add-ons go beside it.") }
+    if (-not $haveDir) { $notes.Add("Select a rebar.exe on Play: the add-ons go beside it or in %LOCALAPPDATA%\rebar.") }
     if ([string]$text.Other -ne "") { $notes.Add($text.Other) }
     if ($haveOpti -and [string]$found.Route -eq "streamline") { $notes.Add("In F10: Upscaler DLSS, Frame generator DLSS, Frame generation 2x, Reflex on. Insert opens OptiScaler's menu.") }
     if ($haveOpti -and $null -ne $found.Ini -and [bool]$found.Ini.PresetOverride) { $notes.Add("OptiScaler.ini forces a DLSS preset (RenderPresetOverride), which makes surfaces shimmer: Set up puts it back to auto.") }
     $e.FrameGenAddonsNote.Text = ($notes -join " ")
+}
+
+function Invoke-UiMfgUnlockerBrowse($App, $Control, $Info) {
+    $pick = Get-AppOverride $App "PickFile"
+    $chosen = ""
+    if ($null -ne $pick) { $chosen = [string](& $pick "MfgUnlocker") }
+    elseif (-not $App.Headless) {
+        $dlg = New-Object Microsoft.Win32.OpenFileDialog
+        $dlg.Title = "Select MFGUnlocker.dll (or custom MFG unlocker DLL)"
+        $dlg.Filter = "DLL files (*.dll)|*.dll|All files (*.*)|*.*"
+        if ($dlg.ShowDialog() -eq $true) { $chosen = [string]$dlg.FileName }
+    }
+    if ($chosen -eq "") { return }
+    $App.Settings.MfgUnlockerPath = $chosen
+    Save-RebarSettings $App.Settings (Get-RebarPaths $App.Folders).SettingsPath
+    Update-FrameGenAddonsPanel $App
+    Set-Status $App "Custom MFG-Unlocker set to $chosen (REBAR_MFG_UNLOCKER)." "ok"
+}
+
+function Invoke-UiMfgUnlockerClear($App, $Control, $Info) {
+    $App.Settings.MfgUnlockerPath = ""
+    Save-RebarSettings $App.Settings (Get-RebarPaths $App.Folders).SettingsPath
+    Update-FrameGenAddonsPanel $App
+    Set-Status $App "Cleared custom MFG-Unlocker path; auto-detection restored." "ok"
 }
 
 function Test-UiAddonsChangeAllowed($App, [string]$What) {
@@ -1725,6 +1827,7 @@ function New-RebarWindow {
         IntroMusicPaused = $false; IntroMusicVolume = 0.9; IntroMusicVolumeUi = $false; IntroVolumeSaveTimer = $null
         BrandHeld = $false
         GameF1Page = "picture"; GameF1Topic = ""; GameF1TopicPage = ""; GameF1Controls = @{}; GameF1Built = $false; ShaderHeapView = $null; IniValues = @{}
+        VramTrimUndo = $null; ProfilesStore = $null
         DefaultsReset = $false
         HostExe = ""
         UpdateInfo = $null; PcSetupChecks = @(); PcSetupSaveSources = @()
@@ -1955,6 +2058,8 @@ function Connect-RebarHandlers($App) {
     if ($e.ContainsKey("SavesPageOpen")) { Add-UiHandler $e.SavesPageOpen "Click" "Invoke-UiSavesPageOpen" }
     if ($e.ContainsKey("ModsRefresh")) { Add-UiHandler $e.ModsRefresh "Click" "Invoke-UiModsRefresh" }
     if ($e.ContainsKey("ModsOpen")) { Add-UiHandler $e.ModsOpen "Click" "Invoke-UiModsOpen" }
+    if ($e.ContainsKey("ModsExtraDirBrowse")) { Add-UiHandler $e.ModsExtraDirBrowse "Click" "Invoke-UiModsExtraDirBrowse" }
+    if ($e.ContainsKey("ModsExtraDirClear")) { Add-UiHandler $e.ModsExtraDirClear "Click" "Invoke-UiModsExtraDirClear" }
     if ($e.ContainsKey("ModsDisableAll")) {
         foreach ($ev in "Checked", "Unchecked") { Add-UiHandler $e.ModsDisableAll $ev "Invoke-UiModsDisableAll" }
     }
@@ -1973,10 +2078,27 @@ function Connect-RebarHandlers($App) {
     if ($e.ContainsKey("FrameGenOptiSetup")) { Add-UiHandler $e.FrameGenOptiSetup "Click" "Invoke-UiOptiScalerSetup" }
     if ($e.ContainsKey("FrameGenOptiRemove")) { Add-UiHandler $e.FrameGenOptiRemove "Click" "Invoke-UiOptiScalerRemove" }
     if ($e.ContainsKey("FrameGenMfgFetch")) { Add-UiHandler $e.FrameGenMfgFetch "Click" "Invoke-UiAddonFetch" }
+    if ($e.ContainsKey("FrameGenMfgBrowse")) { Add-UiHandler $e.FrameGenMfgBrowse "Click" "Invoke-UiMfgUnlockerBrowse" }
+    if ($e.ContainsKey("FrameGenMfgClear")) { Add-UiHandler $e.FrameGenMfgClear "Click" "Invoke-UiMfgUnlockerClear" }
     if ($e.ContainsKey("FrameGenStreamlineFetch")) { Add-UiHandler $e.FrameGenStreamlineFetch "Click" "Invoke-UiAddonFetch" }
+    if ($e.ContainsKey("FrameGenLatewarpFetch")) { Add-UiHandler $e.FrameGenLatewarpFetch "Click" "Invoke-UiAddonFetch" }
+    if ($e.ContainsKey("FrameGenXessFetch")) { Add-UiHandler $e.FrameGenXessFetch "Click" "Invoke-UiAddonFetch" }
     if ($e.ContainsKey("FrameGenMfgRemove")) { Add-UiHandler $e.FrameGenMfgRemove "Click" "Invoke-UiMfgUnlockerRemove" }
     if ($e.ContainsKey("FrameGenAddonsGuide")) { Add-UiHandler $e.FrameGenAddonsGuide "Click" "Invoke-UiAddonsGuide" }
     if ($e.ContainsKey("FrameGenAddonsRefresh")) { Add-UiHandler $e.FrameGenAddonsRefresh "Click" "Invoke-UiAddonsRefresh" }
+    if ($e.ContainsKey("UpscalingDlssNrFetch")) { Add-UiHandler $e.UpscalingDlssNrFetch "Click" "Invoke-UiAddonFetch" }
+    if ($e.ContainsKey("UpscalingDlssNrCompatFetch")) { Add-UiHandler $e.UpscalingDlssNrCompatFetch "Click" "Invoke-UiAddonFetch" }
+    if ($e.ContainsKey("UpscalingDlssRrFetch")) { Add-UiHandler $e.UpscalingDlssRrFetch "Click" "Invoke-UiAddonFetch" }
+    if ($e.ContainsKey("UpscalingDlssInt8Fetch")) { Add-UiHandler $e.UpscalingDlssInt8Fetch "Click" "Invoke-UiAddonFetch" }
+    if ($e.ContainsKey("UpscalingXessFetch")) { Add-UiHandler $e.UpscalingXessFetch "Click" "Invoke-UiAddonFetch" }
+    if ($e.ContainsKey("ProfilePicker")) { Add-UiHandler $e.ProfilePicker "SelectionChanged" "Invoke-UiProfilePicked" }
+    if ($e.ContainsKey("ProfileNew")) { Add-UiHandler $e.ProfileNew "Click" "Invoke-UiProfileNew" }
+    if ($e.ContainsKey("ProfileRename")) { Add-UiHandler $e.ProfileRename "Click" "Invoke-UiProfileRename" }
+    if ($e.ContainsKey("ProfileDelete")) { Add-UiHandler $e.ProfileDelete "Click" "Invoke-UiProfileDelete" }
+    if ($e.ContainsKey("ProfileImport")) { Add-UiHandler $e.ProfileImport "Click" "Invoke-UiProfileImport" }
+    if ($e.ContainsKey("ProfileExport")) { Add-UiHandler $e.ProfileExport "Click" "Invoke-UiProfileExport" }
+    if ($e.ContainsKey("VramFitTrim")) { Add-UiHandler $e.VramFitTrim "Click" "Invoke-UiVramFitTrim" }
+    if ($e.ContainsKey("VramFitUndo")) { Add-UiHandler $e.VramFitUndo "Click" "Invoke-UiVramFitUndo" }
     if ($e.ContainsKey("GameSettingsResetAll")) { Add-UiHandler $e.GameSettingsResetAll "Click" "Invoke-UiGameSettingsResetAll" }
     if ($e.ContainsKey("GamePageSegmentHost")) { Add-UiHandler $e.GamePageSegmentHost "SizeChanged" "Invoke-UiGamePageSegmentSized" }
     if ($e.ContainsKey("GameTopicSegmentHost")) { Add-UiHandler $e.GameTopicSegmentHost "SizeChanged" "Invoke-UiGameTopicSegmentSized" }
@@ -2042,6 +2164,8 @@ function Connect-RebarHandlers($App) {
     Add-UiHandler $e.CompileStart "Click" "Invoke-UiCompileStart"
     Add-UiHandler $e.CompileUse "Click" "Invoke-UiCompileUse"
     Add-UiHandler $e.PreloadStart "Click" "Invoke-UiPreloadStart"
+    if ($e.ContainsKey("PrepareModePicker")) { Add-UiHandler $e.PrepareModePicker "SelectionChanged" "Invoke-UiPrepareModePicked" }
+    if ($e.ContainsKey("PrepareShadersStart")) { Add-UiHandler $e.PrepareShadersStart "Click" "Invoke-UiPrepareShadersStart" }
     if ($e.ContainsKey("PreloadBrowseGame")) { Add-UiHandler $e.PreloadBrowseGame "Click" "Invoke-UiPreloadBrowseGame" }
 
     # Logs
@@ -3487,7 +3611,11 @@ function Set-GameF1PageVisible($App, [string]$Page, [switch]$AnimatePill, [switc
     # The Shaders category shows the NVIDIA shader heap panel above its switches.
     if ($App.El.ContainsKey("ShaderHeapPanel")) { $App.El.ShaderHeapPanel.Visibility = $(if ($isHeap) { "Visible" } else { "Collapsed" }) }
     if ($isHeap) { Update-ShaderHeapPanel $App }
-    # Frame gen shows its add-ons (OptiScaler, MFG Unlocker, Streamline) above its switches.
+    # Upscaling shows DLSS 5 Neural Rendering, Ray Reconstruction, INT8, and Intel XeSS quick-download panel.
+    $isUp = $Page -eq (Get-UpscalingAddonsPageKey)
+    if ($App.El.ContainsKey("UpscalingAddonsPanel")) { $App.El.UpscalingAddonsPanel.Visibility = $(if ($isUp) { "Visible" } else { "Collapsed" }) }
+    if ($isUp) { try { Update-UpscalingAddonsPanel $App } catch { } }
+    # Frame gen shows its add-ons (MFG Unlocker, Streamline, Reflex 2 Frame Warp, XeSS FG, OptiScaler) above its switches.
     $isFg = $Page -eq (Get-FrameGenAddonsPageKey)
     if ($App.El.ContainsKey("FrameGenAddonsPanel")) { $App.El.FrameGenAddonsPanel.Visibility = $(if ($isFg) { "Visible" } else { "Collapsed" }) }
     if ($isFg) { try { Update-FrameGenAddonsPanel $App } catch { } }
@@ -3628,6 +3756,8 @@ function Load-GameSettingsIntoUi($App) {
         }
     } finally { $App.Loading = $false }
     Set-GameF1PageVisible $App $App.GameF1Page
+    try { Update-VramFitUi $App } catch { }
+    try { Update-ProfilesUi $App } catch { }
     if ($App.El.ContainsKey("GameSettingsStatus")) {
         $App.El.GameSettingsStatus.Text = "Takes effect on the next launch."
     }
@@ -3807,6 +3937,8 @@ function Invoke-UiGameSettingsSave($App, $Control, $Info) {
         Set-SwitchGrid $App
         Update-PlayDerived $App
         $iniDone = Save-UiIniSettings $App $ini
+        try { Update-VramFitUi $App } catch { }
+        try { Update-ProfilesUi $App } catch { }
         $iniNote = if ($iniDone -lt 0) { " settings.ini was left as it is." } elseif (@($ini.Changes.Keys).Count -gt 0) { " $(@($ini.Changes.Keys).Count) in settings.ini." } else { "" }
         if ($App.El.ContainsKey("GameSettingsSave")) { Set-SaveButtonState $App $App.El.GameSettingsSave $(if ($iniDone -lt 0) { "idle" } else { "ok" }) }
         if ($App.El.ContainsKey("GameSettingsStatus")) { $App.El.GameSettingsStatus.Text = "Saved ($(@($changes.Keys).Count + [Math]::Max(0, @($ini.Changes.Keys).Count * [int]($iniDone -ge 0))) changed).$iniNote" }
@@ -3827,6 +3959,251 @@ function Invoke-UiGameSettingsReload($App, $Control, $Info) {
 function Invoke-UiGameSettingsOpenFile($App, $Control, $Info) {
     # The in-game menu's settings.ini (what the F10 menu wrote), when it exists.
     Open-UiTextFile $App (Get-GameSettingsIniPath $App.Folders)
+}
+
+function Update-VramFitUi($App) {
+    $e = $App.El
+    if (-not $e.ContainsKey("VramFitPanel")) { return }
+    $facts = Get-AppOverride $App "HardwareFacts"
+    if ($null -eq $facts) { $facts = Get-CachedHardwareFacts }
+    $fit = Get-VramFit $App.Settings $App.IniValues $facts
+    $verdictLabel = switch ([string]$fit.Verdict) {
+        "fits"  { "Fits comfortably" }
+        "tight" { "Tight fit" }
+        "over"  { "Over budget" }
+        default { "GPU VRAM unknown" }
+    }
+    if ($fit.VramGb -gt 0) {
+        $e.VramFitSummary.Text = ("VRAM Fit: {0:N1} / {1:N1} GB usable ({2:N0} GB GPU) - {3}" -f $fit.TotalGb, $fit.UsableGb, $fit.VramGb, $verdictLabel)
+        $e.VramFitBar.Value = [Math]::Min(100, [Math]::Round($fit.Ratio * 100.0, 0))
+    } else {
+        $e.VramFitSummary.Text = ("VRAM Fit: ~{0:N1} GB estimated ({1})" -f $fit.TotalGb, $verdictLabel)
+        $e.VramFitBar.Value = 0
+    }
+    $barBrush = switch ([string]$fit.Verdict) {
+        "fits"  { Get-UiBrush $App "Ok" }
+        "tight" { Get-UiBrush $App "Gold" }
+        "over"  { Get-UiBrush $App "Bad" }
+        default { Get-UiBrush $App "Muted" }
+    }
+    if ($null -ne $barBrush) { $e.VramFitBar.Foreground = $barBrush }
+    $parts = @($fit.Segments | ForEach-Object { "{0}: {1:N2} GB" -f $_.Label, $_.Gb })
+    $e.VramFitBreakdown.Text = ($parts -join "  |  ")
+    if (@($fit.Advisories).Count -gt 0) {
+        $e.VramFitAdvisory.Text = ($fit.Advisories -join " ")
+        $e.VramFitAdvisory.Visibility = "Visible"
+    } else {
+        $e.VramFitAdvisory.Text = ""
+        $e.VramFitAdvisory.Visibility = "Collapsed"
+    }
+    $e.VramFitTrim.Visibility = if ($fit.CanTrim) { "Visible" } else { "Collapsed" }
+    $e.VramFitUndo.Visibility = if ($null -ne $App.VramTrimUndo) { "Visible" } else { "Collapsed" }
+}
+
+function Invoke-UiVramFitTrim($App, $Control, $Info) {
+    $facts = Get-AppOverride $App "HardwareFacts"
+    if ($null -eq $facts) { $facts = Get-CachedHardwareFacts }
+    $plan = Get-VramTrimPlan $App.Settings $App.IniValues $facts
+    if (-not $plan.Changed) {
+        Set-Status $App "Settings already fit comfortably in VRAM." "ok"
+        Update-VramFitUi $App
+        return
+    }
+    $undo = Invoke-VramTrim $App.Settings $App.IniValues $plan
+    $App.VramTrimUndo = $undo
+    Save-AppSettings $App
+    if (@($undo.AppliedIni.Keys).Count -gt 0) {
+        $sections = @{}
+        foreach ($k in @($undo.AppliedIni.Keys)) { $sections[$k] = "picture" }
+        try {
+            [void](Save-GameSettingsIni (Get-GameSettingsIniPath $App.Folders) $undo.AppliedIni $sections)
+            foreach ($k in @($undo.AppliedIni.Keys)) { $App.IniValues[$k] = [string]$undo.AppliedIni[$k] }
+        } catch { }
+    }
+    Set-SwitchGrid $App
+    Update-PlayDerived $App
+    Load-GameSettingsIntoUi $App
+    Set-Status $App ("Trimmed VRAM ({0:N1} -> {1:N1} GB): {2}" -f $plan.Before.TotalGb, $plan.After.TotalGb, ($plan.Steps -join "; ")) "ok"
+}
+
+function Invoke-UiVramFitUndo($App, $Control, $Info) {
+    if ($null -eq $App.VramTrimUndo) { return }
+    $iniBack = Undo-VramTrim $App.Settings $App.VramTrimUndo
+    $App.VramTrimUndo = $null
+    Save-AppSettings $App
+    if ($null -ne $iniBack -and @($iniBack.Keys).Count -gt 0) {
+        $sections = @{}
+        foreach ($k in @($iniBack.Keys)) { $sections[$k] = "picture" }
+        try {
+            [void](Save-GameSettingsIni (Get-GameSettingsIniPath $App.Folders) $iniBack $sections)
+            foreach ($k in @($iniBack.Keys)) { $App.IniValues[$k] = [string]$iniBack[$k] }
+        } catch { }
+    }
+    Set-SwitchGrid $App
+    Update-PlayDerived $App
+    Load-GameSettingsIntoUi $App
+    Set-Status $App "Restored settings from before Trim to fit." "ok"
+}
+
+function Show-RebarInputPrompt($App, [string]$Title, [string]$Prompt, [string]$DefaultText = "") {
+    $hook = Get-AppOverride $App "PromptText"
+    if ($null -ne $hook) { return [string](& $hook $Title $DefaultText) }
+    if ($App.Headless) { return "" }
+    try {
+        Add-Type -AssemblyName Microsoft.VisualBasic -ErrorAction SilentlyContinue
+        return [string][Microsoft.VisualBasic.Interaction]::InputBox($Prompt, $Title, $DefaultText)
+    } catch { return "" }
+}
+
+function Ensure-ProfilesStore($App) {
+    if ($null -eq $App.ProfilesStore) {
+        $App.ProfilesStore = Read-NamedProfiles (Get-ProfilesFilePath $App.Folders)
+    }
+    $App.ProfilesStore
+}
+
+function Update-ProfilesUi($App) {
+    $e = $App.El
+    if (-not $e.ContainsKey("ProfilePicker")) { return }
+    $store = Ensure-ProfilesStore $App
+    $wasLoading = $App.Loading
+    $App.Loading = $true
+    try {
+        $names = @($store.profiles.Keys)
+        $e.ProfilePicker.ItemsSource = $names
+        $e.ProfilePicker.SelectedItem = [string]$store.active
+        $isDefault = ([string]$store.active -ceq "Default")
+        if ($e.ContainsKey("ProfileRename")) { $e.ProfileRename.IsEnabled = -not $isDefault }
+        if ($e.ContainsKey("ProfileDelete")) { $e.ProfileDelete.IsEnabled = -not $isDefault }
+    } finally { $App.Loading = $wasLoading }
+}
+
+function Invoke-UiProfilePicked($App, $Control, $Info) {
+    if ($App.Loading) { return }
+    $store = Ensure-ProfilesStore $App
+    $want = [string]$App.El.ProfilePicker.SelectedItem
+    if ($want -eq "" -or $want -ceq [string]$store.active) { return }
+    # Save current active profile snapshot before switching
+    $store.profiles[[string]$store.active] = Get-ProfileSnapshotFromSettings $App.Settings $App.IniValues
+    $store.active = $want
+    $snap = $store.profiles[$want]
+    if ($null -ne $snap) {
+        $iniChanges = Apply-ProfileSnapshotToSettings $App.Settings $snap
+        Save-AppSettings $App
+        if (@($iniChanges.Keys).Count -gt 0) {
+            $sections = @{}
+            foreach ($k in @($iniChanges.Keys)) { $sections[$k] = "picture" }
+            try {
+                [void](Save-GameSettingsIni (Get-GameSettingsIniPath $App.Folders) $iniChanges $sections)
+                foreach ($k in @($iniChanges.Keys)) { $App.IniValues[$k] = [string]$iniChanges[$k] }
+            } catch { }
+        }
+    }
+    Save-NamedProfiles $store (Get-ProfilesFilePath $App.Folders)
+    Set-SwitchGrid $App
+    Update-PlayDerived $App
+    Load-GameSettingsIntoUi $App
+    Set-Status $App "Switched to profile '$want' (machine-local and DLC settings preserved)." "ok"
+}
+
+function Invoke-UiProfileNew($App, $Control, $Info) {
+    $store = Ensure-ProfilesStore $App
+    $name = (Show-RebarInputPrompt $App "New profile" "Name for the new saved settings profile:" "").Trim()
+    if ($name -eq "") { return }
+    try {
+        $store.profiles[[string]$store.active] = Get-ProfileSnapshotFromSettings $App.Settings $App.IniValues
+        $snap = Get-ProfileSnapshotFromSettings $App.Settings $App.IniValues
+        $created = New-NamedProfile $store $name $snap
+        Save-NamedProfiles $store (Get-ProfilesFilePath $App.Folders)
+        Update-ProfilesUi $App
+        Set-Status $App "Created profile '$created'." "ok"
+    } catch { Set-Status $App $_.Exception.Message "warn" }
+}
+
+function Invoke-UiProfileRename($App, $Control, $Info) {
+    $store = Ensure-ProfilesStore $App
+    $old = [string]$store.active
+    if ($old -ceq "Default") { Set-Status $App "The Default profile cannot be renamed." "warn"; return }
+    $name = (Show-RebarInputPrompt $App "Rename profile" "New name for profile '$old':" $old).Trim()
+    if ($name -eq "" -or $name -ceq $old) { return }
+    try {
+        $renamed = Rename-NamedProfile $store $old $name
+        Save-NamedProfiles $store (Get-ProfilesFilePath $App.Folders)
+        Update-ProfilesUi $App
+        Set-Status $App "Renamed profile '$old' to '$renamed'." "ok"
+    } catch { Set-Status $App $_.Exception.Message "warn" }
+}
+
+function Invoke-UiProfileDelete($App, $Control, $Info) {
+    $store = Ensure-ProfilesStore $App
+    $old = [string]$store.active
+    if ($old -ceq "Default") { Set-Status $App "The Default profile cannot be deleted." "warn"; return }
+    $ans = Show-RebarDialog -Title "Delete profile" -Kind "question" -Buttons @("Delete", "Cancel") -Message "Delete saved profile '$old'?"
+    if ($ans -ne "Delete") { return }
+    try {
+        Remove-NamedProfile $store $old
+        Save-NamedProfiles $store (Get-ProfilesFilePath $App.Folders)
+        Update-ProfilesUi $App
+        Set-Status $App "Deleted profile '$old'." "ok"
+    } catch { Set-Status $App $_.Exception.Message "warn" }
+}
+
+function Invoke-UiProfileExport($App, $Control, $Info) {
+    $store = Ensure-ProfilesStore $App
+    $active = [string]$store.active
+    $snap = Get-ProfileSnapshotFromSettings $App.Settings $App.IniValues
+    $pick = Get-AppOverride $App "SaveFile"
+    $path = ""
+    if ($null -ne $pick) { $path = [string](& $pick "ExportProfile") }
+    elseif (-not $App.Headless) {
+        $dlg = New-Object Microsoft.Win32.SaveFileDialog
+        $dlg.Title = "Export Rebar profile"
+        $dlg.FileName = ($active -replace '[^A-Za-z0-9_-]', '_') + ".rebar-profile.json"
+        $dlg.Filter = "Rebar profile (*.json)|*.json|All files (*.*)|*.*"
+        if ($dlg.ShowDialog() -eq $true) { $path = [string]$dlg.FileName }
+    }
+    if ($path -eq "") { return }
+    try {
+        [void](Export-NamedProfileJson $active $snap $path)
+        Set-Status $App "Exported profile '$active' to $path." "ok"
+    } catch { Set-Status $App "Export failed: $($_.Exception.Message)" "bad" }
+}
+
+function Invoke-UiProfileImport($App, $Control, $Info) {
+    $store = Ensure-ProfilesStore $App
+    $pick = Get-AppOverride $App "PickFile"
+    $path = ""
+    if ($null -ne $pick) { $path = [string](& $pick "ImportProfile") }
+    elseif (-not $App.Headless) {
+        $dlg = New-Object Microsoft.Win32.OpenFileDialog
+        $dlg.Title = "Import Rebar profile JSON"
+        $dlg.Filter = "Rebar profile (*.json)|*.json|All files (*.*)|*.*"
+        if ($dlg.ShowDialog() -eq $true) { $path = [string]$dlg.FileName }
+    }
+    if ($path -eq "") { return }
+    try {
+        $imp = Import-NamedProfileJson $path
+        $baseName = $imp.Name
+        $name = $baseName; $n = 2
+        while ($store.profiles.Contains($name)) { $name = "$baseName ($n)"; $n++ }
+        $store.profiles[[string]$store.active] = Get-ProfileSnapshotFromSettings $App.Settings $App.IniValues
+        [void](New-NamedProfile $store $name $imp.Snapshot)
+        $iniChanges = Apply-ProfileSnapshotToSettings $App.Settings $imp.Snapshot
+        Save-AppSettings $App
+        if (@($iniChanges.Keys).Count -gt 0) {
+            $sections = @{}
+            foreach ($k in @($iniChanges.Keys)) { $sections[$k] = "picture" }
+            try {
+                [void](Save-GameSettingsIni (Get-GameSettingsIniPath $App.Folders) $iniChanges $sections)
+                foreach ($k in @($iniChanges.Keys)) { $App.IniValues[$k] = [string]$iniChanges[$k] }
+            } catch { }
+        }
+        Save-NamedProfiles $store (Get-ProfilesFilePath $App.Folders)
+        Set-SwitchGrid $App
+        Update-PlayDerived $App
+        Load-GameSettingsIntoUi $App
+        Set-Status $App "Imported profile '$name' (machine-local and DLC settings untouched)." "ok"
+    } catch { Set-Status $App "Import failed: $($_.Exception.Message)" "bad" }
 }
 
 function Invoke-UiGameBrowseBindings($App, $Control, $Info) {
@@ -4916,7 +5293,64 @@ function Complete-ImportBuild($App, $Result, [string]$ErrorText) {
     Set-Status $App "$what builds\$($Result.Name). It is not blocked yet: press Block network (admin)." "warn"
 }
 
+function Update-PrepareModeUi($App) {
+    $e = $App.El
+    if (-not $e.ContainsKey("PrepareModePicker")) { return }
+    $wasLoading = $App.Loading
+    $App.Loading = $true
+    try {
+        if ($e.PrepareModePicker.Items.Count -eq 0) {
+            $labels = @{ full = "Full"; balanced = "Balanced"; fast = "Fast" }
+            $tips = @{
+                full     = "Full: translate and precompile all pipelines (longest upfront, minimal stutter)"
+                balanced = "Balanced: translate shaders and key pipelines (recommended)"
+                fast     = "Fast: quick shader translation pass only"
+            }
+            foreach ($m in @(Get-PrepareModes)) {
+                $id = [string]$m
+                $item = New-Object System.Windows.Controls.ComboBoxItem
+                $item.Content = if ($labels.ContainsKey($id)) { $labels[$id] } else { $id }
+                $item.Tag = $id
+                $item.ToolTip = if ($tips.ContainsKey($id)) { $tips[$id] } else { $id }
+                [void]$e.PrepareModePicker.Items.Add($item)
+            }
+        }
+        $cur = if ($App.Settings.Contains("PrepareMode") -and [string]$App.Settings.PrepareMode -ne "") { [string]$App.Settings.PrepareMode } else { "balanced" }
+        foreach ($item in @($e.PrepareModePicker.Items)) { if ([string]$item.Tag -ceq $cur) { $e.PrepareModePicker.SelectedItem = $item; break } }
+        if ($null -eq $e.PrepareModePicker.SelectedItem -and $e.PrepareModePicker.Items.Count -gt 0) { $e.PrepareModePicker.SelectedIndex = 1 }
+        if ($e.ContainsKey("PrepareShadersStart")) {
+            $exeOk = [string]$App.Settings.Exe -ne "" -and [IO.File]::Exists([string]$App.Settings.Exe)
+            $gameOk = [string]$App.Folders.GameDir -ne "" -and [IO.Directory]::Exists([string]$App.Folders.GameDir)
+            $e.PrepareShadersStart.IsEnabled = $exeOk -and $gameOk
+        }
+    } finally { $App.Loading = $wasLoading }
+}
+
+function Invoke-UiPrepareModePicked($App, $Control, $Info) {
+    if ($App.Loading) { return }
+    $item = $App.El.PrepareModePicker.SelectedItem
+    if ($null -eq $item) { return }
+    $App.Settings.PrepareMode = [string]$item.Tag
+    Save-AppSettings $App
+    Set-Status $App "Shader preparation mode set to $([string]$item.Content)." "ok"
+}
+
+function Invoke-UiPrepareShadersStart($App, $Control, $Info) {
+    $exe = [string]$App.Settings.Exe
+    $gameDir = [string]$App.Folders.GameDir
+    if ($exe -eq "" -or -not [IO.File]::Exists($exe)) { Set-Status $App "Select a rebar.exe build on Play first." "warn"; return }
+    if ($gameDir -eq "" -or -not [IO.Directory]::Exists($gameDir)) { Set-Status $App "Select the game folder first." "warn"; return }
+    $mode = if ($App.Settings.Contains("PrepareMode") -and [string]$App.Settings.PrepareMode -ne "") { [string]$App.Settings.PrepareMode } else { "balanced" }
+    $argLine = Get-PrepareShadersCommandLine $gameDir $mode
+    if ($App.Headless) { $App.Opened.Add("prepare-shaders: $argLine"); Set-Status $App "Prepared shaders ($mode)." "ok"; return }
+    try {
+        Start-Process -FilePath $exe -ArgumentList $argLine -WorkingDirectory ([IO.Path]::GetDirectoryName($exe)) | Out-Null
+        Set-Status $App "Started rebar.exe $argLine." "ok"
+    } catch { Set-Status $App "Could not start prepare-shaders: $($_.Exception.Message)" "bad" }
+}
+
 function Update-PreloadView($App) {
+    Update-PrepareModeUi $App
     $e = $App.El
     $exe = [string]$App.Settings.Exe
     $marker = Read-PreloadMarker (Get-PreloadMarkerPath $App.Folders)
@@ -5558,19 +5992,23 @@ function Invoke-UiDlcPackChanged($App, $Control, $Info) {
 }
 
 function Get-ModsFolders($App) {
-    Get-ModFolders ([string]$App.Settings.Exe)
+    $extra = if ($null -ne $App.Settings -and $App.Settings.Contains("ModsDir")) { [string]$App.Settings.ModsDir } else { "" }
+    Get-ModFolders ([string]$App.Settings.Exe) $extra
 }
 
 function Update-ModsView($App) {
-    # The mods page: the folders rebar.exe searches, every mod file in them with an on/off box, and
-    # the Skip mods switch (REBAR_NO_MODS, also on Game Settings > Startup).
+    # The mods page: the folders rebar.exe searches (including optional REBAR_MODS_DIR), every mod file
+    # in them with an on/off box, and the Skip mods switch (REBAR_NO_MODS, also on Game Settings > Startup).
     if (-not $App.El.ContainsKey("ModsRows")) { return }
     $folders = @(Get-ModsFolders $App)
     $entries = @(Get-ModEntries $folders)
     $noMods = Test-SwitchWordOn (Get-SwitchValue $App.Settings "REBAR_NO_MODS")
+    $extraDir = if ($null -ne $App.Settings -and $App.Settings.Contains("ModsDir")) { [string]$App.Settings.ModsDir } else { "" }
     $App.Loading = $true
     try {
         if ($App.El.ContainsKey("ModsDisableAll")) { $App.El.ModsDisableAll.IsChecked = [bool]$noMods }
+        if ($App.El.ContainsKey("ModsExtraDirBox")) { $App.El.ModsExtraDirBox.Text = $extraDir }
+        if ($App.El.ContainsKey("ModsExtraDirClear")) { $App.El.ModsExtraDirClear.IsEnabled = ($extraDir -ne "") }
         $App.El.ModsRows.Children.Clear()
         foreach ($m in $entries) {
             $row = New-Object System.Windows.Controls.Border
@@ -5651,6 +6089,31 @@ function Invoke-UiModsRefresh($App, $Control, $Info) { Update-ModsView $App; Set
 function Invoke-UiModsOpen($App, $Control, $Info) {
     $dir = [IO.Path]::Combine([Environment]::GetFolderPath("LocalApplicationData"), "rebar\mods")
     Open-UiFolder $App $dir -Create -What "mods folder"
+}
+
+function Invoke-UiModsExtraDirBrowse($App, $Control, $Info) {
+    $pick = Get-AppOverride $App "PickFolder"
+    $chosen = ""
+    if ($null -ne $pick) { $chosen = [string](& $pick "ModsDir") }
+    elseif (-not $App.Headless) {
+        $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
+        try {
+            $dlg.Description = "Choose an extra mods folder (REBAR_MODS_DIR)"
+            if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { $chosen = [string]$dlg.SelectedPath }
+        } finally { $dlg.Dispose() }
+    }
+    if ($chosen -eq "") { return }
+    $App.Settings.ModsDir = $chosen
+    Save-RebarSettings $App.Settings (Get-RebarPaths $App.Folders).SettingsPath
+    Update-ModsView $App
+    Set-Status $App "Extra mods folder set to $chosen (REBAR_MODS_DIR)." "ok"
+}
+
+function Invoke-UiModsExtraDirClear($App, $Control, $Info) {
+    $App.Settings.ModsDir = ""
+    Save-RebarSettings $App.Settings (Get-RebarPaths $App.Folders).SettingsPath
+    Update-ModsView $App
+    Set-Status $App "Cleared extra mods folder." "ok"
 }
 
 function Update-SavesView($App) {
