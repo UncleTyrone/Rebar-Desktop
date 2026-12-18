@@ -2046,9 +2046,25 @@ function Connect-RebarHandlers($App) {
     if ($e.ContainsKey("D3d12Status")) { Add-UiHandler $e.D3d12Status "Click" "Invoke-UiD3d12Click" }
     if ($e.ContainsKey("ShaderStatus")) { Add-UiHandler $e.ShaderStatus "Click" "Invoke-UiShaderStatusClick" }
     if ($e.ContainsKey("WarmupCancel")) { Add-UiHandler $e.WarmupCancel "Click" "Invoke-UiWarmupCancel" }
-    foreach ($nav in "NavPlay", "NavSetup", "NavSaves", "NavDlc", "NavMods", "NavGame", "NavGameFiles", "NavTools", "NavLogs", "NavReleaseNotes", "NavSettings") {
+    foreach ($nav in "NavPlay", "NavSetup", "NavSaves", "NavDlc", "NavMods", "NavPortWatch", "NavGame", "NavGameFiles", "NavTools", "NavLogs", "NavReleaseNotes", "NavSettings") {
         if ($e.ContainsKey($nav)) { Add-UiHandler $e[$nav] "Checked" "Invoke-UiNavChecked" }
     }
+    foreach ($mt in "ModsTabBtnInstalled", "ModsTabBtnPortwatch", "ModsTabBtnCurated", "ModsTabBtnBrowser") {
+        if ($e.ContainsKey($mt)) { Add-UiHandler $e[$mt] "Click" "Invoke-UiModsSubTab" }
+    }
+    if ($e.ContainsKey("ModsInstallLocal")) { Add-UiHandler $e.ModsInstallLocal "Click" "Invoke-UiModsInstallLocal" }
+    if ($e.ContainsKey("ModsIniPicker")) { Add-UiHandler $e.ModsIniPicker "SelectionChanged" "Invoke-UiModsIniPicked" }
+    if ($e.ContainsKey("ModsIniSave")) { Add-UiHandler $e.ModsIniSave "Click" "Invoke-UiModsIniSave" }
+    if ($e.ContainsKey("ModsPwRefresh")) { Add-UiHandler $e.ModsPwRefresh "Click" "Invoke-UiPortwatchModsRefresh" }
+    if ($e.ContainsKey("ModsPwSearch")) { Add-UiHandler $e.ModsPwSearch "TextChanged" "Invoke-UiPortwatchModFilter" }
+    if ($e.ContainsKey("ModsPwVodkaOnly")) {
+        foreach ($ev in "Checked", "Unchecked") { Add-UiHandler $e.ModsPwVodkaOnly $ev "Invoke-UiPortwatchModFilter" }
+    }
+    if ($e.ContainsKey("ModsBrowserLoad")) { Add-UiHandler $e.ModsBrowserLoad "Click" "Invoke-UiModsBrowserLoad" }
+    if ($e.ContainsKey("ModsBrowserExternal")) { Add-UiHandler $e.ModsBrowserExternal "Click" "Invoke-UiModsBrowserOpenExternal" }
+    if ($e.ContainsKey("PortwatchRefresh")) { Add-UiHandler $e.PortwatchRefresh "Click" "Invoke-UiPortwatchRefresh" }
+    if ($e.ContainsKey("PortwatchOpenSite")) { Add-UiHandler $e.PortwatchOpenSite "Click" "Invoke-UiPortwatchOpenUrl" }
+    if ($e.ContainsKey("PortwatchReportTest")) { Add-UiHandler $e.PortwatchReportTest "Click" "Invoke-UiPortwatchOpenUrl" }
     if ($e.ContainsKey("SidebarToggle")) { Add-UiHandler $e.SidebarToggle "Click" "Invoke-UiSidebarToggle" }
     if ($e.ContainsKey("ThemePicker")) { Add-UiHandler $e.ThemePicker "SelectionChanged" "Invoke-UiThemeChanged" }
     if ($e.ContainsKey("LanguagePicker")) { Add-UiHandler $e.LanguagePicker "SelectionChanged" "Invoke-UiLanguageChanged" }
@@ -2705,6 +2721,7 @@ function Get-PageNames {
         Saves = "NavSaves"
         Dlc = "NavDlc"
         Mods = "NavMods"
+        PortWatch = "NavPortWatch"
         Game = "NavGame"
         GameFiles = "NavGameFiles"
         Tools = "NavTools"
@@ -2805,7 +2822,8 @@ function Complete-PageLoad($App, [string]$Name) {
         "Setup" { Update-PcSetupView $App }
         "Saves" { Update-SavesView $App }
         "Dlc" { Update-DlcView $App }
-        "Mods" { Update-ModsView $App }
+        "Mods" { Update-ModsView $App; $sub = if ($App.ContainsKey("ModsSubTab") -and [string]$App["ModsSubTab"] -ne "") { [string]$App["ModsSubTab"] } else { "Installed" }; Show-ModsSubTab $App $sub }
+        "PortWatch" { Update-PortwatchPage $App }
         "Game" { Update-GameSettingsView $App }
         "GameFiles" { Set-CheckView $App }
         "Tools" { Update-ToolsView $App; Update-RuntimeSdkStatus $App; Update-SegmentPill $App "Profile" }

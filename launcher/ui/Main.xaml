@@ -146,6 +146,7 @@
               <RadioButton x:Name="NavSaves" Style="{StaticResource NavItem}" GroupName="Nav" Tag="&#xE8B7;" Content="Saves"/>
               <RadioButton x:Name="NavDlc" Style="{StaticResource NavItem}" GroupName="Nav" Tag="&#xE785;" Content="DLC Unlocker"/>
               <RadioButton x:Name="NavMods" Style="{StaticResource NavItem}" GroupName="Nav" Tag="&#xE74C;" Content="Mods"/>
+              <RadioButton x:Name="NavPortWatch" Style="{StaticResource NavItem}" GroupName="Nav" Tag="&#xE9D2;" Content="Port Status"/>
               <RadioButton x:Name="NavGame" Style="{StaticResource NavItem}" GroupName="Nav" Tag="&#xE771;" Content="Game Settings"/>
               <RadioButton x:Name="NavGameFiles" Style="{StaticResource NavItem}" GroupName="Nav" Tag="&#xE9D5;" Content="Hash Check"/>
               <RadioButton x:Name="NavTools" Style="{StaticResource NavItem}" GroupName="Nav" Tag="&#xE90F;" Content="Build &amp; Tools"/>
@@ -658,59 +659,144 @@
           <Grid.RenderTransform><TranslateTransform/></Grid.RenderTransform>
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
           </Grid.RowDefinitions>
-          <StackPanel Margin="2,0,0,16">
+          <StackPanel Margin="2,0,0,10">
             <TextBlock Style="{StaticResource PageTitle}" Text="Mods"/>
-            <TextBlock Style="{StaticResource PageLede}" Text="The .dll and .asi mods rebar.exe loads at start. Turn one off to park it (the file is renamed to .off, never deleted)."/>
+            <TextBlock Style="{StaticResource PageLede}" Text="Installed .dll/.asi mods, inline .ini editor, live PortWatch catalog, 11 curated pure-vodka mods, and gta6-mods.fr browser."/>
           </StackPanel>
-          <ScrollViewer x:Name="PageModsScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,0,-18,0" Padding="0,0,10,0"
+          <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,12">
+            <Button x:Name="ModsTabBtnInstalled" Content="Installed" Tag="Installed" MinHeight="28" Height="28" Padding="12,0" FontSize="12" Margin="0,0,6,0"/>
+            <Button x:Name="ModsTabBtnPortwatch" Content="PortWatch Catalog" Tag="Portwatch" MinHeight="28" Height="28" Padding="12,0" FontSize="12" Margin="0,0,6,0"/>
+            <Button x:Name="ModsTabBtnCurated" Content="Curated 1-Click" Tag="Curated" MinHeight="28" Height="28" Padding="12,0" FontSize="12" Margin="0,0,6,0"/>
+            <Button x:Name="ModsTabBtnBrowser" Content="gta6-mods.fr" Tag="Browser" MinHeight="28" Height="28" Padding="12,0" FontSize="12"/>
+          </StackPanel>
+          <ScrollViewer x:Name="PageModsScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" Margin="0,0,-18,0" Padding="0,0,10,0"
                         CanContentScroll="False" PanningMode="VerticalOnly">
             <StackPanel>
-              <HeaderedContentControl Style="{StaticResource Card}" Header="Loading"
-                                      Tag="Mods are native code: they run inside the game with its full access. Only use files you trust.">
-                <StackPanel>
-                  <CheckBox x:Name="ModsDisableAll" VerticalAlignment="Center" Margin="0,0,0,10"
-                            ToolTip="Sets REBAR_NO_MODS=1: rebar.exe loads no mod, whatever the list below says. The same switch is under Game Settings > Startup.">
-                    <TextBlock Text="Disable all native mods" FontSize="12" FontWeight="SemiBold"/>
-                  </CheckBox>
-                  <Grid Margin="0,0,0,10">
-                    <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="Auto"/>
-                      <ColumnDefinition Width="*"/>
-                      <ColumnDefinition Width="Auto"/>
-                      <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="Extra mods folder" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0"
-                               ToolTip="Optional extra folder passed via REBAR_MODS_DIR (scanned first before built-in mod folders)."/>
-                    <TextBox x:Name="ModsExtraDirBox" Grid.Column="1" IsReadOnly="True" MinHeight="28" Height="28" VerticalContentAlignment="Center" FontSize="11.5"
-                             ToolTip="Extra mods folder (REBAR_MODS_DIR)"/>
-                    <Button x:Name="ModsExtraDirBrowse" Grid.Column="2" Content="Browse..." Padding="10,0" Margin="8,0,0,0" MinHeight="28" Height="28" FontSize="11"
-                            ToolTip="Choose an extra folder of .dll / .asi mods for REBAR_MODS_DIR"/>
-                    <Button x:Name="ModsExtraDirClear" Grid.Column="3" Content="Clear" Padding="10,0" Margin="6,0,0,0" MinHeight="28" Height="28" FontSize="11"
-                            ToolTip="Clear the extra mods folder"/>
-                  </Grid>
-                  <TextBlock x:Name="ModsSummary" Style="{StaticResource Caption}" TextWrapping="Wrap" Text=""/>
-                </StackPanel>
-              </HeaderedContentControl>
-              <HeaderedContentControl Style="{StaticResource Card}" Header="Mods found" Margin="0,16,0,0">
-                <StackPanel>
-                  <StackPanel x:Name="ModsRows"/>
-                  <WrapPanel Margin="0,6,0,0">
-                    <Button x:Name="ModsOpen" Content="Open mods folder" Padding="12,0" Margin="0,0,8,0" MinHeight="28" Height="28" FontSize="11"
-                            ToolTip="Opens (and creates, if needed) %LOCALAPPDATA%\rebar\mods, the folder every build reads. Drop .dll or .asi files there."/>
-                    <Button x:Name="ModsRefresh" Content="Refresh" Padding="12,0" MinHeight="28" Height="28" FontSize="11"
-                            ToolTip="Scan the folders again"/>
-                  </WrapPanel>
-                </StackPanel>
-              </HeaderedContentControl>
-              <HeaderedContentControl Style="{StaticResource Card}" Header="Where rebar.exe looks" Margin="0,16,0,0">
-                <StackPanel>
-                  <StackPanel x:Name="ModsFolderRows"/>
-                  <TextBlock Style="{StaticResource Caption}" FontSize="11.5" TextWrapping="Wrap" Margin="0,8,0,0"
-                             Text="A file name found in an earlier folder hides the same name in a later one. .asi files beside ViceHook.dll are loaded by ViceHook itself."/>
-                </StackPanel>
-              </HeaderedContentControl>
+              <TextBlock x:Name="ModsPrereqStatus" Style="{StaticResource Caption}" FontSize="11" Margin="0,0,0,10" Text=""/>
+              <!-- Sub-tab 1: Installed -->
+              <StackPanel x:Name="ModsTabInstalled">
+                <HeaderedContentControl Style="{StaticResource Card}" Header="Loading"
+                                        Tag="Mods are native code: they run inside the game with its full access. Only use files you trust.">
+                  <StackPanel>
+                    <CheckBox x:Name="ModsDisableAll" VerticalAlignment="Center" Margin="0,0,0,10"
+                              ToolTip="Sets REBAR_NO_MODS=1: rebar.exe loads no mod, whatever the list below says. The same switch is under Game Settings &gt; Startup.">
+                      <TextBlock Text="Disable all native mods" FontSize="12" FontWeight="SemiBold"/>
+                    </CheckBox>
+                    <Grid Margin="0,0,0,10">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                      </Grid.ColumnDefinitions>
+                      <TextBlock Text="Extra mods folder" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0"
+                                 ToolTip="Optional extra folder passed via REBAR_MODS_DIR (scanned first before built-in mod folders)."/>
+                      <TextBox x:Name="ModsExtraDirBox" Grid.Column="1" IsReadOnly="True" MinHeight="28" Height="28" VerticalContentAlignment="Center" FontSize="11.5"
+                               ToolTip="Extra mods folder (REBAR_MODS_DIR)"/>
+                      <Button x:Name="ModsExtraDirBrowse" Grid.Column="2" Content="Browse..." Padding="10,0" Margin="8,0,0,0" MinHeight="28" Height="28" FontSize="11"
+                              ToolTip="Choose an extra folder of .dll / .asi mods for REBAR_MODS_DIR"/>
+                      <Button x:Name="ModsExtraDirClear" Grid.Column="3" Content="Clear" Padding="10,0" Margin="6,0,0,0" MinHeight="28" Height="28" FontSize="11"
+                              ToolTip="Clear the extra mods folder"/>
+                    </Grid>
+                    <TextBlock x:Name="ModsSummary" Style="{StaticResource Caption}" TextWrapping="Wrap" Text=""/>
+                  </StackPanel>
+                </HeaderedContentControl>
+                <HeaderedContentControl Style="{StaticResource Card}" Header="Mods found" Margin="0,16,0,0">
+                  <StackPanel>
+                    <StackPanel x:Name="ModsRows"/>
+                    <WrapPanel Margin="0,6,0,0">
+                      <Button x:Name="ModsInstallLocal" Style="{StaticResource Primary}" Content="Install Archive..." Padding="12,0" Margin="0,0,8,0" MinHeight="28" Height="28" FontSize="11"
+                              ToolTip="Install a local .zip, .dll, .asi, or .luau mod package with PE64 and zip-slip verification"/>
+                      <Button x:Name="ModsOpen" Content="Open mods folder" Padding="12,0" Margin="0,0,8,0" MinHeight="28" Height="28" FontSize="11"
+                              ToolTip="Opens (and creates, if needed) %LOCALAPPDATA%\rebar\mods, the folder every build reads. Drop .dll or .asi files there."/>
+                      <Button x:Name="ModsRefresh" Content="Refresh" Padding="12,0" MinHeight="28" Height="28" FontSize="11"
+                              ToolTip="Scan the folders again"/>
+                    </WrapPanel>
+                  </StackPanel>
+                </HeaderedContentControl>
+                <HeaderedContentControl Style="{StaticResource Card}" Header="Inline Mod .ini Settings Editor" Margin="0,16,0,0">
+                  <StackPanel>
+                    <DockPanel Margin="0,0,0,8">
+                      <Button x:Name="ModsIniSave" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Save .ini" Padding="12,0" Margin="8,0,0,0" MinHeight="28" Height="28" FontSize="11"/>
+                      <ComboBox x:Name="ModsIniPicker" Height="28"/>
+                    </DockPanel>
+                    <TextBox x:Name="ModsIniEditor" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                             FontFamily="Consolas" FontSize="11.5" MinHeight="120" MaxHeight="240" TextWrapping="NoWrap"/>
+                  </StackPanel>
+                </HeaderedContentControl>
+                <HeaderedContentControl Style="{StaticResource Card}" Header="Where rebar.exe looks" Margin="0,16,0,0">
+                  <StackPanel>
+                    <StackPanel x:Name="ModsFolderRows"/>
+                    <TextBlock Style="{StaticResource Caption}" FontSize="11.5" TextWrapping="Wrap" Margin="0,8,0,0"
+                               Text="A file name found in an earlier folder hides the same name in a later one. .asi files beside ViceHook.dll are loaded by ViceHook itself."/>
+                  </StackPanel>
+                </HeaderedContentControl>
+              </StackPanel>
+
+              <!-- Sub-tab 2: PortWatch Live Catalog -->
+              <StackPanel x:Name="ModsTabPortwatch" Visibility="Collapsed">
+                <HeaderedContentControl Style="{StaticResource Card}" Header="PortWatch VI Live Mod Catalog">
+                  <StackPanel>
+                    <DockPanel Margin="0,0,0,10">
+                      <Button x:Name="ModsPwRefresh" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Refresh Catalog" Padding="12,0" Margin="8,0,0,0" MinHeight="28" Height="28" FontSize="11"/>
+                      <CheckBox x:Name="ModsPwVodkaOnly" DockPanel.Dock="Right" Content="Vodka verified (&gt;=75%)" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                      <TextBox x:Name="ModsPwSearch" Height="28" VerticalContentAlignment="Center" ToolTip="Filter PortWatch mods by name, author, or description"/>
+                    </DockPanel>
+                    <TextBlock x:Name="ModsPwCount" Style="{StaticResource Caption}" FontSize="11" Margin="0,0,0,8" Text=""/>
+                    <StackPanel x:Name="ModsPwRows"/>
+                  </StackPanel>
+                </HeaderedContentControl>
+              </StackPanel>
+
+              <!-- Sub-tab 3: Curated 1-Click Mods -->
+              <StackPanel x:Name="ModsTabCurated" Visibility="Collapsed">
+                <HeaderedContentControl Style="{StaticResource Card}" Header="Curated 1-Click Pure-Vodka Mods">
+                  <StackPanel x:Name="ModsCuratedRows"/>
+                </HeaderedContentControl>
+              </StackPanel>
+
+              <!-- Sub-tab 4: gta6-mods.fr Embedded WebView2 Browser -->
+              <StackPanel x:Name="ModsTabBrowser" Visibility="Collapsed">
+                <HeaderedContentControl Style="{StaticResource Card}" Header="gta6-mods.fr Community Browser">
+                  <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                      <Button x:Name="ModsBrowserLoad" Style="{StaticResource Primary}" Content="Load Embedded Browser (WebView2)" Padding="12,0" MinHeight="28" Height="28" FontSize="11" Margin="0,0,8,0"/>
+                      <Button x:Name="ModsBrowserExternal" Content="Open in Default Browser" Padding="12,0" MinHeight="28" Height="28" FontSize="11"/>
+                    </StackPanel>
+                    <TextBlock x:Name="ModsBrowserStatus" Style="{StaticResource Caption}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,10" Text=""/>
+                    <Border x:Name="ModsBrowserHost" BorderBrush="{StaticResource Line}" BorderThickness="1" MinHeight="380" Background="{DynamicResource Field}"/>
+                  </StackPanel>
+                </HeaderedContentControl>
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+
+        <!-- ======================================================== PortWatch VI Race -->
+        <Grid x:Name="PagePortWatch" Visibility="Collapsed">
+          <Grid.RenderTransform><TranslateTransform/></Grid.RenderTransform>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+          </Grid.RowDefinitions>
+          <StackPanel Margin="2,0,0,12">
+            <TextBlock Style="{StaticResource PageTitle}" Text="Port Status (PortWatch VI)"/>
+            <TextBlock Style="{StaticResource PageLede}" Text="Live community Top-10 race from portwatch-vi.xyz highlighting Rebar's pure-vodka upstream."/>
+          </StackPanel>
+          <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,12">
+            <Button x:Name="PortwatchRefresh" Style="{StaticResource Primary}" Content="Refresh Race" MinHeight="28" Height="28" Padding="12,0" FontSize="12" Margin="0,0,8,0"/>
+            <Button x:Name="PortwatchOpenSite" Content="Open portwatch-vi.xyz" Tag="https://portwatch-vi.xyz/" MinHeight="28" Height="28" Padding="12,0" FontSize="12" Margin="0,0,8,0"/>
+            <Button x:Name="PortwatchReportTest" Content="Report a test" Tag="https://portwatch-vi.xyz/lab/" MinHeight="28" Height="28" Padding="12,0" FontSize="12"/>
+          </StackPanel>
+          <ScrollViewer x:Name="PagePortWatchScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" Margin="0,0,-18,0" Padding="0,0,10,0">
+            <StackPanel>
+              <TextBlock x:Name="PortwatchSummary" Style="{StaticResource Caption}" FontSize="12" Margin="0,0,0,10" TextWrapping="Wrap"
+                         Text="Click Refresh Race to fetch live PortWatch VI community scores."/>
+              <StackPanel x:Name="PortwatchRaceRows"/>
             </StackPanel>
           </ScrollViewer>
         </Grid>

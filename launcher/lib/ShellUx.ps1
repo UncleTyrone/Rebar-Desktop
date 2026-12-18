@@ -10,7 +10,7 @@ function Set-UiSidebarCollapsed($App, [bool]$Collapsed) {
         $e.SidebarToggle.Content = if ($Collapsed) { "Expand" } else { "Collapse menu" }
         $e.SidebarToggle.ToolTip = if ($Collapsed) { "Expand navigation rail" } else { "Collapse navigation rail to icons" }
     }
-    if ($null -eq $App.NavLabels) { $App.NavLabels = @{} }
+    if (-not $App.ContainsKey("NavLabels") -or $null -eq $App["NavLabels"]) { $App["NavLabels"] = @{} }
     foreach ($navName in @((Get-PageNames).Values)) {
         if (-not $e.ContainsKey($navName)) { continue }
         $rb = $e[$navName]
@@ -148,10 +148,10 @@ function Update-UiOutdatedBanner($App) {
 function Update-ReleaseNotesPage($App, [string]$FilterKind = "") {
     $e = $App.El
     if (-not $e.ContainsKey("RelTimeline")) { return }
-    if ($FilterKind -ne "") { $App.RelFilterKind = $FilterKind }
-    $kind = if ([string]$App.RelFilterKind -ne "") { [string]$App.RelFilterKind } else { "All" }
+    if ($FilterKind -ne "") { $App["RelFilterKind"] = $FilterKind }
+    $kind = if ($App.ContainsKey("RelFilterKind") -and [string]$App["RelFilterKind"] -ne "") { [string]$App["RelFilterKind"] } else { "All" }
     $bundled = @(Get-BundledReleaseNotes ([string]$App.AppRoot))
-    $remote = if ($null -ne $App.RemoteReleases) { @($App.RemoteReleases) } else { @() }
+    $remote = if ($App.ContainsKey("RemoteReleases") -and $null -ne $App["RemoteReleases"]) { @($App["RemoteReleases"]) } else { @() }
     $notes = @(Merge-ReleaseNotes $bundled $remote (Get-RebarVersion))
     $panel = $e.RelTimeline
     $panel.Children.Clear()

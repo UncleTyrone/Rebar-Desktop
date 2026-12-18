@@ -1003,6 +1003,13 @@ function Get-GameEnvironment($Settings, $Folders, [switch]$NoRuntimes) {
         }
     }
 
+    # VarIable Weather Everywhere compatibility: lock REBAR_WEATHER_FIX=0 while the mod is enabled.
+    if ((Get-Command -Name Test-VariableWeatherEnabled -CommandType Function -ErrorAction SilentlyContinue)) {
+        $extraMods = if ($null -ne $Settings.PSObject.Properties["ModsDir"]) { [string]$Settings.ModsDir } elseif ($Settings -is [Collections.IDictionary] -and $Settings.Contains("ModsDir")) { [string]$Settings["ModsDir"] } else { "" }
+        $mFolders = Get-ModFolders ([string]$Settings.Exe) "" $extraMods
+        if (Test-VariableWeatherEnabled $mFolders) { $envs["REBAR_WEATHER_FIX"] = "0" }
+    }
+
     # A vendor runtime folder that exists where rebar.exe does not look (%LOCALAPPDATA%\rebar\dlss,
     # <Rebar folder>\bin\fsr, ...) gets its documented switch for this launch; a switch the profile,
     # the grid or the process already sets is left alone. Nothing is copied or downloaded.
