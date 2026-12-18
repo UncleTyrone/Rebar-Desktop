@@ -2071,6 +2071,18 @@ function Connect-RebarHandlers($App) {
     if ($e.ContainsKey("BenchImportA")) { Add-UiHandler $e.BenchImportA "Click" "Invoke-UiBenchImport" }
     if ($e.ContainsKey("BenchImportB")) { Add-UiHandler $e.BenchImportB "Click" "Invoke-UiBenchImport" }
     if ($e.ContainsKey("BenchExportJson")) { Add-UiHandler $e.BenchExportJson "Click" "Invoke-UiBenchExportJson" }
+    foreach ($st in "SavesTabBtnBackups", "SavesTabBtnLibrary", "SavesTabBtnFolders") {
+        if ($e.ContainsKey($st)) { Add-UiHandler $e[$st] "Click" "Invoke-UiSavesSubTab" }
+    }
+    if ($e.ContainsKey("ManagedBackupNow")) { Add-UiHandler $e.ManagedBackupNow "Click" "Invoke-UiManagedBackupNow" }
+    if ($e.ContainsKey("ManagedBackupLock")) { Add-UiHandler $e.ManagedBackupLock "Click" "Invoke-UiManagedBackupToggleLock" }
+    if ($e.ContainsKey("ManagedBackupRestore")) { Add-UiHandler $e.ManagedBackupRestore "Click" "Invoke-UiManagedBackupRestore" }
+    if ($e.ContainsKey("SaveExportBtn")) { Add-UiHandler $e.SaveExportBtn "Click" "Invoke-UiSaveExportLibrary" }
+    if ($e.ContainsKey("SaveImportLibBtn")) { Add-UiHandler $e.SaveImportLibBtn "Click" "Invoke-UiSaveImportLibrary" }
+    if ($e.ContainsKey("SaveReSaveBtn")) { Add-UiHandler $e.SaveReSaveBtn "Click" "Invoke-UiReSaveOriginal" }
+    if ($e.ContainsKey("CuratedSavesRefreshBtn")) { Add-UiHandler $e.CuratedSavesRefreshBtn "Click" "Invoke-UiCuratedSavesRefresh" }
+    if ($e.ContainsKey("CuratedSaveInstallBtn")) { Add-UiHandler $e.CuratedSaveInstallBtn "Click" "Invoke-UiCuratedSaveInstall" }
+    if ($e.ContainsKey("RelocateSavesJunctionBtn")) { Add-UiHandler $e.RelocateSavesJunctionBtn "Click" "Invoke-UiRelocateSavesJunction" }
     if ($e.ContainsKey("SidebarToggle")) { Add-UiHandler $e.SidebarToggle "Click" "Invoke-UiSidebarToggle" }
     if ($e.ContainsKey("ThemePicker")) { Add-UiHandler $e.ThemePicker "SelectionChanged" "Invoke-UiThemeChanged" }
     if ($e.ContainsKey("LanguagePicker")) { Add-UiHandler $e.LanguagePicker "SelectionChanged" "Invoke-UiLanguageChanged" }
@@ -2826,7 +2838,7 @@ function Complete-PageLoad($App, [string]$Name) {
     switch ($Name) {
         "Play" { Update-SegmentPill $App "Console" }
         "Setup" { Update-PcSetupView $App }
-        "Saves" { Update-SavesView $App }
+        "Saves" { Update-SavesView $App; $st = if ($App.ContainsKey("SavesSubTab") -and [string]$App["SavesSubTab"] -ne "") { [string]$App["SavesSubTab"] } else { "Backups" }; Show-SavesSubTab $App $st }
         "Dlc" { Update-DlcView $App }
         "Mods" { Update-ModsView $App; $sub = if ($App.ContainsKey("ModsSubTab") -and [string]$App["ModsSubTab"] -ne "") { [string]$App["ModsSubTab"] } else { "Installed" }; Show-ModsSubTab $App $sub }
         "PortWatch" { Update-PortwatchPage $App }
