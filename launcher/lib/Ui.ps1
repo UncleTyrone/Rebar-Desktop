@@ -2065,6 +2065,12 @@ function Connect-RebarHandlers($App) {
     if ($e.ContainsKey("PortwatchRefresh")) { Add-UiHandler $e.PortwatchRefresh "Click" "Invoke-UiPortwatchRefresh" }
     if ($e.ContainsKey("PortwatchOpenSite")) { Add-UiHandler $e.PortwatchOpenSite "Click" "Invoke-UiPortwatchOpenUrl" }
     if ($e.ContainsKey("PortwatchReportTest")) { Add-UiHandler $e.PortwatchReportTest "Click" "Invoke-UiPortwatchOpenUrl" }
+    if ($e.ContainsKey("DisplayMonitorPicker")) { Add-UiHandler $e.DisplayMonitorPicker "SelectionChanged" "Invoke-UiMonitorPicked" }
+    if ($e.ContainsKey("DisplayHdrRefresh")) { Add-UiHandler $e.DisplayHdrRefresh "Click" "Update-DisplayHdrUi" }
+    if ($e.ContainsKey("OpenBindingsEditorBtn")) { Add-UiHandler $e.OpenBindingsEditorBtn "Click" "Invoke-UiOpenBindingsEditor" }
+    if ($e.ContainsKey("BenchImportA")) { Add-UiHandler $e.BenchImportA "Click" "Invoke-UiBenchImport" }
+    if ($e.ContainsKey("BenchImportB")) { Add-UiHandler $e.BenchImportB "Click" "Invoke-UiBenchImport" }
+    if ($e.ContainsKey("BenchExportJson")) { Add-UiHandler $e.BenchExportJson "Click" "Invoke-UiBenchExportJson" }
     if ($e.ContainsKey("SidebarToggle")) { Add-UiHandler $e.SidebarToggle "Click" "Invoke-UiSidebarToggle" }
     if ($e.ContainsKey("ThemePicker")) { Add-UiHandler $e.ThemePicker "SelectionChanged" "Invoke-UiThemeChanged" }
     if ($e.ContainsKey("LanguagePicker")) { Add-UiHandler $e.LanguagePicker "SelectionChanged" "Invoke-UiLanguageChanged" }
@@ -2824,9 +2830,9 @@ function Complete-PageLoad($App, [string]$Name) {
         "Dlc" { Update-DlcView $App }
         "Mods" { Update-ModsView $App; $sub = if ($App.ContainsKey("ModsSubTab") -and [string]$App["ModsSubTab"] -ne "") { [string]$App["ModsSubTab"] } else { "Installed" }; Show-ModsSubTab $App $sub }
         "PortWatch" { Update-PortwatchPage $App }
-        "Game" { Update-GameSettingsView $App }
+        "Game" { Update-GameSettingsView $App; Update-DisplayHdrUi $App }
         "GameFiles" { Set-CheckView $App }
-        "Tools" { Update-ToolsView $App; Update-RuntimeSdkStatus $App; Update-SegmentPill $App "Profile" }
+        "Tools" { Update-ToolsView $App; Update-RuntimeSdkStatus $App; Update-SegmentPill $App "Profile"; Update-BenchmarkUi $App }
         "Logs" { Update-LogsView $App; Update-LiveTelemetry $App }
         "ReleaseNotes" { Update-ReleaseNotesPage $App }
         "Settings" { Set-SettingsView $App }

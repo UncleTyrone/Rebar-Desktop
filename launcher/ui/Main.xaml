@@ -814,6 +814,24 @@
           <ScrollViewer x:Name="PageGameScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0" Padding="0,0,12,0"
                         CanContentScroll="False" PanningMode="VerticalOnly">
             <StackPanel>
+              <HeaderedContentControl Style="{StaticResource Card}" Header="Display, HDR, Upscaler Preview &amp; Keybindings" Margin="0,0,0,14">
+                <StackPanel>
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="12"/>
+                      <ColumnDefinition Width="Auto"/>
+                      <ColumnDefinition Width="8"/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <ComboBox x:Name="DisplayMonitorPicker" Height="30" ToolTip="Select target monitor (live DisplayConfig HDR &amp; SDR white-level probe)"/>
+                    <Button x:Name="DisplayHdrRefresh" Grid.Column="2" Content="Probe HDR" MinHeight="30" Height="30" Padding="10,0" FontSize="11"/>
+                    <Button x:Name="OpenBindingsEditorBtn" Grid.Column="4" Style="{StaticResource Primary}" Content="Visual Keybindings (bindings.ini)" MinHeight="30" Height="30" Padding="12,0" FontSize="11"/>
+                  </Grid>
+                  <TextBlock x:Name="DisplayHdrStatus" Style="{StaticResource Caption}" FontSize="11" Margin="0,6,0,0" Text=""/>
+                  <TextBlock x:Name="UpscalerResPreview" Foreground="{DynamicResource Teal}" FontSize="11.5" FontWeight="SemiBold" Margin="0,4,0,0" Text=""/>
+                </StackPanel>
+              </HeaderedContentControl>
               <HeaderedContentControl Style="{StaticResource Card}" Header="Categories">
                 <StackPanel>
                   <TextBlock x:Name="GameSettingsPath" Style="{StaticResource Caption}" FontSize="11" Margin="0,0,0,10"
@@ -1387,6 +1405,22 @@
                   </StackPanel>
                 </DockPanel>
               </DockPanel>
+            </HeaderedContentControl>
+
+            <HeaderedContentControl Style="{StaticResource Card}" Header="Performance Benchmark (PresentMon A/B)" Margin="0,16,0,0">
+              <StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                  <Button x:Name="BenchImportA" Content="Import Run A (CSV)" Tag="A" MinHeight="28" Height="28" Padding="12,0" FontSize="11" Margin="0,0,8,0"/>
+                  <Button x:Name="BenchImportB" Content="Import Run B (CSV)" Tag="B" MinHeight="28" Height="28" Padding="12,0" FontSize="11" Margin="0,0,8,0"/>
+                  <Button x:Name="BenchExportJson" Style="{StaticResource Primary}" Content="Export JSON" MinHeight="28" Height="28" Padding="12,0" FontSize="11"/>
+                </StackPanel>
+                <TextBlock x:Name="BenchSummaryA" Style="{StaticResource Caption}" FontSize="11.5" Text="Run A: not loaded (import a PresentMon CSV)"/>
+                <TextBlock x:Name="BenchSummaryB" Style="{StaticResource Caption}" FontSize="11.5" Margin="0,3,0,0" Text="Run B: not loaded (import a second PresentMon CSV to compare)"/>
+                <TextBlock x:Name="BenchDeltaText" Foreground="{DynamicResource Gold}" FontWeight="SemiBold" FontSize="12" Margin="0,6,0,8" Text="Load both Run A and Run B to compute A vs B delta."/>
+                <Border BorderBrush="{StaticResource Line}" BorderThickness="1" Background="{DynamicResource Field}" Height="78" Padding="4">
+                  <Canvas x:Name="BenchSparkCanvas" Height="74" ClipToBounds="True"/>
+                </Border>
+              </StackPanel>
             </HeaderedContentControl>
           </StackPanel>
           </ScrollViewer>
