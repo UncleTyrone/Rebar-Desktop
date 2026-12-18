@@ -16,10 +16,11 @@ $env:REBAR_LAUNCHER_EXE = [IO.Path]::Combine($pkgBin, "rebar.exe")
 
 Assert-True ((Get-RebarVersion) -match '^\d+\.\d+\.\d+') "the launcher version is a version string"
 $repoRoot = Split-Path -Parent $RebarAppRoot
-$cargo = [IO.Path]::Combine($repoRoot, "Cargo.toml")
+$appCargo = [IO.Path]::Combine($repoRoot, "apps\rebar\Cargo.toml")
+$cargo = if ([IO.File]::Exists($appCargo)) { $appCargo } else { [IO.Path]::Combine($repoRoot, "Cargo.toml") }
 if ([IO.File]::Exists($cargo)) {
     $cargoVersion = [regex]::Match([IO.File]::ReadAllText($cargo), '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
-    Assert-Equal $cargoVersion (Get-RebarVersion) "the launcher version is the workspace Cargo.toml version"
+    Assert-Equal $cargoVersion (Get-RebarVersion) "the launcher version matches apps/rebar/Cargo.toml"
 }
 
 # EMBED_STAMP is version+packhash; keep -rc.N / -testN, drop only the pack hash (update detect needs the full tag).

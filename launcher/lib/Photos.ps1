@@ -112,6 +112,10 @@ function Update-PhotosPage($App) {
     $e.PhotosList.DisplayMemberPath = "Display"
     $e.PhotosList.SelectedValuePath = "Path"
     $e.PhotosList.ItemsSource = $photos
+    if ($photos.Count -gt 0 -and $null -eq $e.PhotosList.SelectedItem) {
+        $e.PhotosList.SelectedIndex = 0
+        Invoke-UiPhotoSelected $App $e.PhotosList $null
+    }
     if ($e.ContainsKey("PhotosSummary")) {
         $e.PhotosSummary.Text = if ($photos.Count -eq 0) {
             "No in-game photos found yet."

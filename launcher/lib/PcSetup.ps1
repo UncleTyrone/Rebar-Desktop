@@ -318,7 +318,7 @@ function Get-PcSetupHagsCheck([bool]$IsNvidia) {
         }
     } catch { }
     if ($mode -eq 2) {
-        $note = if ($liveState -ne "") { "On (HwSchMode=2, active after Windows boot; needed for DLSS Frame Generation)." } else { "On (needed for DLSS Frame Generation)." }
+        $note = if ($liveState -ne "") { "Enabled (required for DLSS Frame Generation)." } else { "Enabled (needed for DLSS Frame Generation)." }
         return New-PcSetupCheck -Id "hags" -Title $title -Status "ok" -Detail $note
     }
     New-PcSetupCheck -Id "hags" -Title $title -Status "warn" `
@@ -440,7 +440,7 @@ function Get-PcSetupCpuCheck([bool]$Avx2, [string]$CpuName = "") {
     $name = if ($CpuName -ne "") { " ($CpuName)" } else { "" }
     if ($Avx2) {
         return New-PcSetupCheck -Id "cpu" -Title $title -Status "ok" `
-            -Detail "Supports AVX2$name, the x86-64-v3 level rebar.exe is built for."
+            -Detail "Supports AVX2$name (compatible)."
     }
     New-PcSetupCheck -Id "cpu" -Title $title -Status "bad" `
         -Detail "No AVX2${name}: rebar.exe is built for the x86-64-v3 level (Intel Haswell / AMD Excavator or newer) and will stop with an illegal instruction on this CPU."

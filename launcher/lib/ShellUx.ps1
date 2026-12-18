@@ -43,23 +43,37 @@ function Sync-UiShellPreferences($App) {
     try {
         if ($e.ContainsKey("ThemePicker")) {
             $modes = @(Get-RebarThemeModes)
+            $curTheme = [string]$s.Theme
             if ($e.ThemePicker.Items.Count -eq 0) {
-                $e.ThemePicker.DisplayMemberPath = "Label"
-                $e.ThemePicker.SelectedValuePath = "Id"
-                $e.ThemePicker.ItemsSource = $modes
+                $e.ThemePicker.DisplayMemberPath = ""
+                $e.ThemePicker.SelectedValuePath = ""
+                foreach ($m in $modes) {
+                    $cbi = New-Object System.Windows.Controls.ComboBoxItem
+                    $cbi.Content = [string]$m.Label
+                    $cbi.Tag = [string]$m.Id
+                    [void]$e.ThemePicker.Items.Add($cbi)
+                }
             }
-            $e.ThemePicker.SelectedValue = [string]$s.Theme
-            if ($null -eq $e.ThemePicker.SelectedItem -and $modes.Count -gt 0) { $e.ThemePicker.SelectedIndex = 0 }
+            $pick = $null
+            foreach ($it in @($e.ThemePicker.Items)) { if ([string]$it.Tag -ieq $curTheme) { $pick = $it; break } }
+            if ($null -ne $pick) { $e.ThemePicker.SelectedItem = $pick } elseif ($e.ThemePicker.Items.Count -gt 0) { $e.ThemePicker.SelectedIndex = 0 }
         }
         if ($e.ContainsKey("LanguagePicker")) {
             $langs = @(Get-SupportedLanguages)
+            $curLang = Resolve-LanguageCode ([string]$s.Language)
             if ($e.LanguagePicker.Items.Count -eq 0) {
-                $e.LanguagePicker.DisplayMemberPath = "Name"
-                $e.LanguagePicker.SelectedValuePath = "Code"
-                $e.LanguagePicker.ItemsSource = $langs
+                $e.LanguagePicker.DisplayMemberPath = ""
+                $e.LanguagePicker.SelectedValuePath = ""
+                foreach ($l in $langs) {
+                    $cbi = New-Object System.Windows.Controls.ComboBoxItem
+                    $cbi.Content = [string]$l.Name
+                    $cbi.Tag = [string]$l.Code
+                    [void]$e.LanguagePicker.Items.Add($cbi)
+                }
             }
-            $e.LanguagePicker.SelectedValue = Resolve-LanguageCode ([string]$s.Language)
-            if ($null -eq $e.LanguagePicker.SelectedItem -and $langs.Count -gt 0) { $e.LanguagePicker.SelectedIndex = 0 }
+            $pickL = $null
+            foreach ($it in @($e.LanguagePicker.Items)) { if ([string]$it.Tag -ieq $curLang) { $pickL = $it; break } }
+            if ($null -ne $pickL) { $e.LanguagePicker.SelectedItem = $pickL } elseif ($e.LanguagePicker.Items.Count -gt 0) { $e.LanguagePicker.SelectedIndex = 0 }
         }
         if ($e.ContainsKey("UiScaleSlider")) {
             $sc = [Math]::Max(50, [Math]::Min(100, [int]$s.UiScale))
@@ -110,23 +124,25 @@ function Apply-UiShellPreferences($App) {
 
 function Invoke-UiThemeChanged($App, $Control, $Info) {
     if ($App.Loading) { return }
-    $val = [string]$App.El.ThemePicker.SelectedValue
+    $sel = $App.El.ThemePicker.SelectedItem
+    $val = if ($null -ne $sel -and $null -ne $sel.Tag) { [string]$sel.Tag } else { "" }
     if ($val -eq "") { return }
     $App.Settings.Theme = $val
     $resolved = Apply-RebarTheme $App.Root $App.Window $val
     Save-AppSettings $App
-    Set-Status $App "Theme switched to $val ($resolved)." "ok"
+    Set-Status $App "Theme switched to $([string]$sel.Content)." "ok"
 }
 
 function Invoke-UiLanguageChanged($App, $Control, $Info) {
     if ($App.Loading) { return }
-    $val = [string]$App.El.LanguagePicker.SelectedValue
+    $sel = $App.El.LanguagePicker.SelectedItem
+    $val = if ($null -ne $sel -and $null -ne $sel.Tag) { [string]$sel.Tag } else { "" }
     if ($val -eq "") { return }
     $resolved = Resolve-LanguageCode $val
     $App.Settings.Language = $resolved
     [void](Apply-RebarLocalization $App.Window $App.Root ([string]$App.AppRoot) $resolved)
     Save-AppSettings $App
-    Set-Status $App "Language set to $resolved." "ok"
+    Set-Status $App "Language set to $([string]$sel.Content)." "ok"
 }
 
 function Invoke-UiScaleChanged($App, $Control, $Info) {
@@ -234,9 +250,11 @@ function Update-ReleaseNotesPage($App, [string]$FilterKind = "") {
         }
 
         foreach ($it in $items) {
-            $row = New-Object System.Windows.Controls.StackPanel
-            $row.Orientation = [System.Windows.Controls.Orientation]::Horizontal
-            $row.Margin = New-Object System.Windows.Thickness(0, 3, 0, 3)
+            $row = New-Object System.Windows.Controls.Grid
+            $c0 = New-Object System.Windows.Controls.ColumnDefinition; $c0.Width = [System.Windows.GridLength]::Auto
+            $c1 = New-Object System.Windows.Controls.ColumnDefinition; $c1.Width = New-Object System.Windows.GridLength 1, ([System.Windows.GridUnitType]::Star)
+            [void]$row.ColumnDefinitions.Add($c0); [void]$row.ColumnDefinitions.Add($c1)
+            $row.Margin = New-Object System.Windows.Thickness(0, 4, 0, 4)
             $kBrush = switch ([string]$it.Kind) {
                 "New"      { "Ok" }
                 "Security" { "Bad" }
@@ -245,14 +263,18 @@ function Update-ReleaseNotesPage($App, [string]$FilterKind = "") {
                 default    { "Muted" }
             }
             $kt = New-Object System.Windows.Controls.TextBlock
-            $kt.Text = "[$($it.Kind)] "
+            $kt.Text = "[$($it.Kind)]"
             $kt.FontWeight = [System.Windows.FontWeights]::SemiBold
             $kt.Foreground = Get-UiBrush $App $kBrush
-            [void]$row.Children.Add($kt)
+            $kt.MinWidth = 78
+            $kt.Margin = New-Object System.Windows.Thickness(0, 0, 8, 0)
+            [System.Windows.Controls.Grid]::SetColumn($kt, 0)
             $tt = New-Object System.Windows.Controls.TextBlock
             $tt.Text = [string]$it.Text
             $tt.TextWrapping = [System.Windows.TextWrapping]::Wrap
             $tt.Foreground = Get-UiBrush $App "Text"
+            [System.Windows.Controls.Grid]::SetColumn($tt, 1)
+            [void]$row.Children.Add($kt)
             [void]$row.Children.Add($tt)
             [void]$sp.Children.Add($row)
         }

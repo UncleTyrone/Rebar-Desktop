@@ -869,13 +869,13 @@ Assert-equal "Dlc" $app.Page "Nav DLC Unlocker opens the page"
 Assert-equal "Visible" ([string]$e.PageDlc.Visibility) "DLC page is visible"
 $packCount = @((Get-OwnedPackCatalog).Keys).Count
 Assert-equal $packCount $e.DlcPackRows.Children.Count "DLC page lists every owned-pack toggle"
-Assert-True ($e.DlcOwnedStatus.Text -match 'REBAR_OWNED') "DLC status mentions REBAR_OWNED"
+Assert-True ($e.DlcOwnedStatus.Text -match 'add-on') "DLC status shows add-on state"
 $cb = $e.DlcPackRows.Children[0].Child.Children | Where-Object { $_ -is [System.Windows.Controls.CheckBox] } | Select-Object -First 1
 Assert-True ($null -ne $cb) "each DLC row has a checkbox"
 $cb.IsChecked = $true
 Invoke-UiDlcPackChanged $app $cb $null
 Assert-equal "1" (Get-SwitchValue $app.Settings ([string]$cb.Tag)) "toggling a pack marks it owned"
-Assert-True ($e.DlcOwnedStatus.Text -match (Get-OwnedPackCatalog)[[string]$cb.Tag].StoreId) "status shows that pack's store id"
+Assert-True ($e.DlcOwnedStatus.Text -match '1 add-on\(s\) enabled') "status reflects enabled add-on count"
 $cb.IsChecked = $false
 Invoke-UiDlcPackChanged $app $cb $null
 Assert-equal "0" (Get-SwitchValue $app.Settings ([string]$cb.Tag)) "clearing the toggle turns the pack off"

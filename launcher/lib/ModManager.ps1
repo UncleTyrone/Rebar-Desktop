@@ -566,18 +566,38 @@ function ConvertFrom-Gta6ModsJson([string]$ModsJson, [string]$CategoriesJson = "
     $out.ToArray()
 }
 
+function Invoke-HttpGetText([string]$Uri, [int]$TimeoutSec = 15) {
+    # Prefer Windows built-in curl.exe (uses Schannel TLS + modern ALPN, avoiding Cloudflare 403 on .NET HttpWebRequest).
+    $curl = Get-Command "curl.exe" -ErrorAction SilentlyContinue
+    if ($null -ne $curl) {
+        try {
+            $psi = New-Object System.Diagnostics.ProcessStartInfo
+            $psi.FileName = $curl.Source
+            $psi.Arguments = "-sS -L --fail --max-time $TimeoutSec -A `"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36`" -H `"Accept: application/json`" `"$Uri`""
+            $psi.UseShellExecute = $false
+            $psi.RedirectStandardOutput = $true
+            $psi.RedirectStandardError = $true
+            $psi.CreateNoWindow = $true
+            $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+            $proc = [System.Diagnostics.Process]::Start($psi)
+            $out = $proc.StandardOutput.ReadToEnd()
+            [void]$proc.WaitForExit(($TimeoutSec + 5) * 1000)
+            if ($proc.ExitCode -eq 0 -and -not [string]::IsNullOrWhiteSpace($out)) { return $out }
+        } catch { }
+    }
+    $ua = @{ "User-Agent" = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"; "Accept" = "application/json" }
+    [string](Invoke-WebRequest -Uri $Uri -Headers $ua -UseBasicParsing -TimeoutSec $TimeoutSec -ErrorAction Stop).Content
+}
+
 function Get-Gta6ModsCatalogLive {
-    $ua = @{ "User-Agent" = (Get-RebarUpdateUserAgent) }
     $catsJson = ""
-    try {
-        $catsJson = [string](Invoke-WebRequest -Uri "https://gta6-mods.fr/wp-json/wp/v2/mod_category?per_page=50" -Headers $ua -UseBasicParsing -TimeoutSec 12 -ErrorAction Stop).Content
-    } catch { }
+    try { $catsJson = Invoke-HttpGetText "https://gta6-mods.fr/wp-json/wp/v2/mod_category?per_page=50" 12 } catch { }
     $all = New-Object System.Collections.Generic.List[object]
     for ($page = 1; $page -le 3; $page++) {
         try {
             $uri = "https://gta6-mods.fr/wp-json/wp/v2/mods?per_page=100&page=$page&_fields=id,slug,link,title,excerpt,content,mod_category"
-            $resp = Invoke-WebRequest -Uri $uri -Headers $ua -UseBasicParsing -TimeoutSec 15 -ErrorAction Stop
-            $batch = @(ConvertFrom-Gta6ModsJson ([string]$resp.Content) $catsJson)
+            $body = Invoke-HttpGetText $uri 15
+            $batch = @(ConvertFrom-Gta6ModsJson $body $catsJson)
             foreach ($b in $batch) { $all.Add($b) }
             if ($batch.Count -lt 100) { break }
         } catch { break }
@@ -1264,11 +1284,15 @@ function Update-ModsIniPicker($App) {
     $wasLoading = $App.Loading
     $App.Loading = $true
     try {
+        $e.ModsIniPicker.ItemsSource = $null
+        $e.ModsIniPicker.Items.Clear()
+        $e.ModsIniPicker.DisplayMemberPath = ""
+        $e.ModsIniPicker.SelectedValuePath = ""
         if ($inis.Count -eq 0) {
-            $placeholder = @([pscustomobject]@{ Name = ""; Path = ""; Folder = ""; Display = "No config files found" })
-            $e.ModsIniPicker.DisplayMemberPath = "Display"
-            $e.ModsIniPicker.SelectedValuePath = "Path"
-            $e.ModsIniPicker.ItemsSource = $placeholder
+            $cbi = New-Object System.Windows.Controls.ComboBoxItem
+            $cbi.Content = "No config files found"
+            $cbi.Tag = ""
+            [void]$e.ModsIniPicker.Items.Add($cbi)
             $e.ModsIniPicker.SelectedIndex = 0
             $e.ModsIniPicker.IsEnabled = $false
             $App.ModsIniCurrentPath = ""
@@ -1281,14 +1305,16 @@ function Update-ModsIniPicker($App) {
             return
         }
         $e.ModsIniPicker.IsEnabled = $true
-        $e.ModsIniPicker.DisplayMemberPath = "Display"
-        $e.ModsIniPicker.SelectedValuePath = "Path"
-        $e.ModsIniPicker.ItemsSource = $inis
-        if ($prev -ne "" -and (@($inis | Where-Object { $_.Path -ieq $prev }).Count -gt 0)) {
-            $e.ModsIniPicker.SelectedValue = $prev
-        } else {
-            $e.ModsIniPicker.SelectedIndex = 0
+        $pick = $null
+        foreach ($ini in $inis) {
+            $cbi = New-Object System.Windows.Controls.ComboBoxItem
+            $cbi.Content = [string]$ini.Display
+            $cbi.Tag = [string]$ini.Path
+            [void]$e.ModsIniPicker.Items.Add($cbi)
+            if ($prev -ne "" -and [string]$ini.Path -ieq $prev) { $pick = $cbi }
         }
+        if ($null -ne $pick) { $e.ModsIniPicker.SelectedItem = $pick }
+        else { $e.ModsIniPicker.SelectedIndex = 0 }
         if ($e.ContainsKey("ModsIniSave")) { $e.ModsIniSave.IsEnabled = $true }
         if ($e.ContainsKey("ModsIniRevert")) { $e.ModsIniRevert.IsEnabled = $true }
         if ($e.ContainsKey("ModsIniOpenFolder")) { $e.ModsIniOpenFolder.IsEnabled = $true }
@@ -1327,7 +1353,8 @@ function Invoke-UiModsIniMode($App, $Control, $Info) {
 function Load-SelectedModIniIntoUi($App) {
     $e = $App.El
     if (-not $e.ContainsKey("ModsIniPicker")) { return }
-    $p = [string]$e.ModsIniPicker.SelectedValue
+    $sel = $e.ModsIniPicker.SelectedItem
+    $p = if ($null -ne $sel -and $null -ne $sel.Tag) { [string]$sel.Tag } else { "" }
     if ($p -eq "" -or -not [IO.File]::Exists($p)) {
         $App.ModsIniCurrentPath = ""
         Render-ModsIniVisual $App ""
@@ -1507,7 +1534,9 @@ function Invoke-UiModsIniOpenFolder($App, $Control, $Info) {
 function Invoke-UiModsJumpToIni($App, $Control, $Info) {
     $path = [string]$Control.Tag
     if ($path -eq "" -or -not $App.El.ContainsKey("ModsIniPicker")) { return }
-    $App.El.ModsIniPicker.SelectedValue = $path
+    foreach ($it in @($App.El.ModsIniPicker.Items)) {
+        if ([string]$it.Tag -ieq $path) { $App.El.ModsIniPicker.SelectedItem = $it; break }
+    }
     Load-SelectedModIniIntoUi $App
     if ($App.El.ContainsKey("PageModsScroll")) { $App.El.PageModsScroll.ScrollToEnd() }
 }

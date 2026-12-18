@@ -234,19 +234,33 @@ function Update-DisplayHdrUi($App) {
         $wasLoading = $App.Loading
         $App.Loading = $true
         try {
-            $e.DisplayMonitorPicker.DisplayMemberPath = "DisplayLabel"
-            $e.DisplayMonitorPicker.SelectedValuePath = "Id"
-            $e.DisplayMonitorPicker.ItemsSource = $monitors
+            $e.DisplayMonitorPicker.ItemsSource = $null
+            $e.DisplayMonitorPicker.Items.Clear()
+            $e.DisplayMonitorPicker.DisplayMemberPath = ""
+            $e.DisplayMonitorPicker.SelectedValuePath = ""
             $pref = [string]$App.Settings.PreferredMonitorId
-            if ($pref -ne "" -and (@($monitors | Where-Object { $_.Id -eq $pref }).Count -gt 0)) {
-                $e.DisplayMonitorPicker.SelectedValue = $pref
-            } elseif ($monitors.Count -gt 0) {
+            $pick = $null
+            foreach ($mon in $monitors) {
+                $cbi = New-Object System.Windows.Controls.ComboBoxItem
+                $cbi.Content = [string]$mon.DisplayLabel
+                $cbi.Tag = $mon
+                [void]$e.DisplayMonitorPicker.Items.Add($cbi)
+                if ($pref -ne "" -and [string]$mon.Id -eq $pref) { $pick = $cbi }
+            }
+            if ($null -ne $pick) { $e.DisplayMonitorPicker.SelectedItem = $pick }
+            elseif ($e.DisplayMonitorPicker.Items.Count -gt 0) { $e.DisplayMonitorPicker.SelectedIndex = 0 }
+            else {
+                $cbi = New-Object System.Windows.Controls.ComboBoxItem
+                $cbi.Content = "Default display"
+                $cbi.Tag = $null
+                [void]$e.DisplayMonitorPicker.Items.Add($cbi)
                 $e.DisplayMonitorPicker.SelectedIndex = 0
             }
         } finally { $App.Loading = $wasLoading }
     }
     if ($e.ContainsKey("DisplayHdrStatus")) {
-        $sel = if ($e.ContainsKey("DisplayMonitorPicker") -and $null -ne $e.DisplayMonitorPicker.SelectedItem) { $e.DisplayMonitorPicker.SelectedItem } elseif ($monitors.Count -gt 0) { $monitors[0] } else { $null }
+        $selItem = if ($e.ContainsKey("DisplayMonitorPicker")) { $e.DisplayMonitorPicker.SelectedItem } else { $null }
+        $sel = if ($null -ne $selItem -and $null -ne $selItem.Tag) { $selItem.Tag } elseif ($monitors.Count -gt 0) { $monitors[0] } else { $null }
         if ($null -ne $sel) {
             $e.DisplayHdrStatus.Text = "Active display: $($sel.DisplayLabel)"
         }
@@ -277,7 +291,9 @@ function Update-UpscalerResolutionPreviewUi($App) {
 
 function Invoke-UiMonitorPicked($App, $Control, $Info) {
     if ($App.Loading) { return }
-    $id = [string]$App.El.DisplayMonitorPicker.SelectedValue
+    $sel = $App.El.DisplayMonitorPicker.SelectedItem
+    $mon = if ($null -ne $sel) { $sel.Tag } else { $null }
+    $id = if ($null -ne $mon) { [string]$mon.Id } else { "" }
     $App.Settings.PreferredMonitorId = $id
     Save-AppSettings $App
     Update-DisplayHdrUi $App

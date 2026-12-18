@@ -227,7 +227,7 @@ function Get-RebarCommunityLinks {
             Url = "https://github.com/UncleTyrone/rebar-main/discussions"
         },
         [pscustomobject]@{
-            Id = "issues"; Title = "GitHub Issues"; Detail = "Bug reports with zip-logs"
+            Id = "issues"; Title = "GitHub Issues"; Detail = "Report bugs and crashes"
             Url = "https://github.com/UncleTyrone/rebar-main/issues"
         },
         [pscustomobject]@{

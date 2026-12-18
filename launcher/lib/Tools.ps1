@@ -106,11 +106,11 @@ function Get-CompileMissing {
         [scriptblock]$MsvcQuery = { param([string]$Vswhere) Get-MsvcInstallPath $Vswhere }
     )
     $missing = New-Object System.Collections.Generic.List[string]
-    if ([string]$SourceDir -eq "") { $missing.Add("Source folder: not set. Pick a clone of Rebar or Rebar in Settings.") }
+    if ([string]$SourceDir -eq "") { $missing.Add("Source folder: not set. Choose a Rebar source folder in Settings.") }
     elseif (-not [IO.Directory]::Exists($SourceDir)) { $missing.Add("Source folder: $SourceDir does not exist.") }
     else {
         foreach ($name in "Cargo.toml", "rust-toolchain.toml") {
-            if (-not [IO.File]::Exists([IO.Path]::Combine($SourceDir, $name))) { $missing.Add("$name in $SourceDir (is it a clone of Rebar or Rebar?)") }
+            if (-not [IO.File]::Exists([IO.Path]::Combine($SourceDir, $name))) { $missing.Add("$name not found in $SourceDir") }
         }
     }
     if ((Find-Cargo $UserProfile $PathVar) -eq "") { $missing.Add("cargo: not in %USERPROFILE%\.cargo\bin or on PATH. Install Rust with rustup.") }

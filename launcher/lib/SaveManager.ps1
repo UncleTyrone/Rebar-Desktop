@@ -429,15 +429,25 @@ function Set-CuratedSavesPickerItems($App, $Items, [string]$EmptyLabel = "No cur
     $e = $App.El
     if (-not $e.ContainsKey("CuratedSavesPicker")) { return }
     $list = @($Items)
-    $e.CuratedSavesPicker.DisplayMemberPath = "Label"
-    $e.CuratedSavesPicker.SelectedValuePath = "Url"
+    $e.CuratedSavesPicker.ItemsSource = $null
+    $e.CuratedSavesPicker.Items.Clear()
+    $e.CuratedSavesPicker.DisplayMemberPath = ""
+    $e.CuratedSavesPicker.SelectedValuePath = ""
     if ($list.Count -eq 0) {
-        $e.CuratedSavesPicker.ItemsSource = @([pscustomobject]@{ Label = $EmptyLabel; Url = "" })
+        $cbi = New-Object System.Windows.Controls.ComboBoxItem
+        $cbi.Content = $EmptyLabel
+        $cbi.Tag = $null
+        [void]$e.CuratedSavesPicker.Items.Add($cbi)
         $e.CuratedSavesPicker.SelectedIndex = 0
         $e.CuratedSavesPicker.IsEnabled = $false
         if ($e.ContainsKey("CuratedSaveInstallBtn")) { $e.CuratedSaveInstallBtn.IsEnabled = $false }
     } else {
-        $e.CuratedSavesPicker.ItemsSource = $list
+        foreach ($it in $list) {
+            $cbi = New-Object System.Windows.Controls.ComboBoxItem
+            $cbi.Content = [string]$it.Label
+            $cbi.Tag = $it
+            [void]$e.CuratedSavesPicker.Items.Add($cbi)
+        }
         $e.CuratedSavesPicker.SelectedIndex = 0
         $e.CuratedSavesPicker.IsEnabled = $true
         if ($e.ContainsKey("CuratedSaveInstallBtn")) { $e.CuratedSaveInstallBtn.IsEnabled = $true }
@@ -578,7 +588,8 @@ function Invoke-UiCuratedSavesRefresh($App, $Control, $Info) {
 }
 
 function Invoke-UiCuratedSaveInstall($App, $Control, $Info) {
-    $sel = if ($App.El.ContainsKey("CuratedSavesPicker")) { $App.El.CuratedSavesPicker.SelectedItem } else { $null }
+    $selItem = if ($App.El.ContainsKey("CuratedSavesPicker")) { $App.El.CuratedSavesPicker.SelectedItem } else { $null }
+    $sel = if ($null -ne $selItem -and $selItem -is [System.Windows.Controls.ComboBoxItem]) { $selItem.Tag } else { $selItem }
     if ($null -eq $sel -or [string]$sel.Url -eq "") { Set-Status $App "Select a curated save first." "warn"; return }
     $savesDir = Resolve-ActiveSavesDirForApp $App
     if ([string]::IsNullOrWhiteSpace($savesDir)) { Set-Status $App "Set your Game folder in Settings first." "warn"; return }

@@ -72,7 +72,7 @@ $noToolchain = [IO.Path]::Combine($fake, "half")
 [void][IO.Directory]::CreateDirectory($noToolchain)
 [IO.File]::WriteAllText([IO.Path]::Combine($noToolchain, "Cargo.toml"), "")
 $half = @(Get-CompileMissing -SourceDir $noToolchain -UserProfile $userProfile -PathVar $emptyPath -ProgramFilesX86 $pf86 -MsvcQuery $msvcFound)
-Assert-True ($half.Count -eq 1 -and $half[0] -like "rust-toolchain.toml in *") "a source folder without rust-toolchain.toml is named"
+Assert-True ($half.Count -eq 1 -and $half[0] -like "rust-toolchain.toml not found in *") "a source folder without rust-toolchain.toml is named"
 $unset = @(Get-CompileMissing -SourceDir "" -UserProfile ([IO.Path]::Combine($fake, "nobody")) -PathVar $emptyPath -ProgramFilesX86 ([IO.Path]::Combine($fake, "nopf")) -MsvcQuery $msvcFound)
 Assert-Equal 3 $unset.Count "an unset source folder, no cargo and no vswhere are all named"
 Assert-True ($unset[0] -like "Source folder: not set*") "an unset source folder is named first"

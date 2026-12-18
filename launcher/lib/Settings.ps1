@@ -50,10 +50,16 @@ function Get-RebarVersion {
                 if ($null -ne $parsed) { return $parsed }
             }
         }
-        foreach ($cargo in @([IO.Path]::GetFullPath([IO.Path]::Combine($root, "..\Cargo.toml")), [IO.Path]::Combine($root, "Cargo.toml"))) {
+        foreach ($cargo in @(
+                [IO.Path]::GetFullPath([IO.Path]::Combine($root, "..\apps\rebar\Cargo.toml")),
+                [IO.Path]::Combine($root, "apps\rebar\Cargo.toml"),
+                [IO.Path]::GetFullPath([IO.Path]::Combine($root, "..\Cargo.toml")),
+                [IO.Path]::Combine($root, "Cargo.toml")
+            )) {
             if (-not [IO.File]::Exists($cargo)) { continue }
             $text = [IO.File]::ReadAllText($cargo)
-            $m = [regex]::Match($text, '(?ms)\[workspace\.package\][^\[]*?^version\s*=\s*"([^"]+)"')
+            $m = [regex]::Match($text, '(?ms)\[package\][^\[]*?^version\s*=\s*"([^"]+)"')
+            if (-not $m.Success) { $m = [regex]::Match($text, '(?ms)\[workspace\.package\][^\[]*?^version\s*=\s*"([^"]+)"') }
             if (-not $m.Success) { $m = [regex]::Match($text, '(?m)^version\s*=\s*"([^"]+)"') }
             if ($m.Success) { return $m.Groups[1].Value }
         }

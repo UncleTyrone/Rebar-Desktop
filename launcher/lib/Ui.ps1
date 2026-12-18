@@ -601,7 +601,7 @@ function Update-RuntimeSdkStatus($App, [switch]$WithScript) {
         } elseif ($missing.Count -eq 0) {
             $e.RuntimeSdkLede.Text = "All runtimes are installed and ready for the selected build."
         } elseif ($canFetch -and $fetchable.Count -gt 0) {
-            $e.RuntimeSdkLede.Text = "$($missing.Count) of $(@($status.Items).Count) runtimes are missing. Click Fetch missing to download them automatically."
+            $e.RuntimeSdkLede.Text = "$($missing.Count) of $(@($status.Items).Count) runtimes are missing. Click Download Missing to install them automatically."
         } else {
             $e.RuntimeSdkLede.Text = "$($missing.Count) of $(@($status.Items).Count) runtimes are missing for the selected build."
         }
@@ -3987,7 +3987,7 @@ function Set-GameSettingValue($Entry, [string]$Want) {
 function Load-GameSettingsIntoUi($App) {
     Ensure-GameSettingsUi $App
     if ($App.El.ContainsKey("GameSettingsPath")) {
-        $App.El.GameSettingsPath.Text = "The in-game F10 menu keeps its own choices in $(Get-GameSettingsIniPath $App.Folders). A value set here (or by the profile) overrides the menu's."
+        $App.El.GameSettingsPath.Text = "Settings changed here override the in-game F10 menu on your next launch."
     }
     $App.Loading = $true
     try {
@@ -5161,7 +5161,7 @@ function Set-CheckView($App) {
         $e.CheckEmptyText.Text = "Click Check game files to try again."
     } elseif (-not (Test-GameCheckNeeded $App.CheckCache $ref ([string]$App.Folders.GameDir))) {
         $e.CheckSummary.Text = "Last check passed against $($ref.Version)"
-        $e.CheckEmptyText.Text = "Key files unchanged since last pass. Click Check game files to verify again."
+        $e.CheckEmptyText.Text = "Key files unchanged since last check. Click Check Files to verify again."
     } else {
         $e.CheckSummary.Text = "Not checked yet"
         $e.CheckEmptyText.Text = "Click Check game files to hash key files (also runs automatically before first launch)."
@@ -5201,7 +5201,7 @@ function Get-CompileProfile($App) { if ($App.El.ProfileRelease.IsChecked) { "rel
 function Update-ToolsView($App, [switch]$Recheck) {
     $e = $App.El
     $src = [string]$App.Folders.SourceDir
-    if ($src -eq "") { $e.CompileSource.Text = "not set: pick a clone of Rebar or Rebar" } else { $e.CompileSource.Text = $src }
+    if ($src -eq "") { $e.CompileSource.Text = "Not set (choose a source folder in Settings)" } else { $e.CompileSource.Text = $src }
     if ($Recheck -or $null -eq $App.Prereqs -or $App.Prereqs.Source -ne $src) {
         # Reads files and asks vswhere (a quick, read-only lookup).
         $App.Prereqs = @{ Source = $src; Missing = @(Get-CompileMissing $src) }
@@ -5209,8 +5209,8 @@ function Update-ToolsView($App, [switch]$Recheck) {
     $e.CompilePrereqs.ItemsSource = @(Get-PrereqRows $App.Prereqs.Missing $src)
     $e.CompileStart.IsEnabled = $App.Prereqs.Missing.Count -eq 0
     $profile = Get-CompileProfile $App
-    if ($profile -eq "diag") { $e.ProfileNote.Text = "target\diag\rebar.exe, with the diagnostics Advanced logging needs." }
-    else { $e.ProfileNote.Text = "target\release\rebar.exe; its logs stop at info." }
+    if ($profile -eq "diag") { $e.ProfileNote.Text = "Diagnostics build (enables advanced logging)." }
+    else { $e.ProfileNote.Text = "Optimized release build (standard logging)." }
     Update-CompileUse $App
     Update-PreloadView $App
     Update-ToolsConsole $App
@@ -6155,19 +6155,27 @@ function Update-PcSetupSavePicker($App, [string]$Extra = "") {
     $sources = @(Find-PcSetupSaveSources $current $Extra)
     $App.PcSetupSaveSources = $sources
     $picker = $App.El.SetupSavePicker
+    $picker.ItemsSource = $null
     $picker.Items.Clear()
-    $picker.DisplayMemberPath = "Label"
+    $picker.DisplayMemberPath = ""
+    $picker.SelectedValuePath = ""
     $count = 0
     foreach ($s in $sources) {
         $when = if ($null -ne $s.Newest) { ([datetime]$s.Newest).ToLocalTime().ToString("yyyy-MM-dd") } else { "?" }
         $label = "{0} - {1} slots - {2} - {3}" -f [string]$s.Label, [int]$s.Slots, $when, [string]$s.DataDir
-        [void]$picker.Items.Add([pscustomobject]@{ Label = $label; DataDir = [string]$s.DataDir })
+        $cbi = New-Object System.Windows.Controls.ComboBoxItem
+        $cbi.Content = $label
+        $cbi.Tag = [string]$s.DataDir
+        [void]$picker.Items.Add($cbi)
         $count++
     }
     if ($count -gt 0) {
         $picker.SelectedIndex = 0
     } else {
-        [void]$picker.Items.Add([pscustomobject]@{ Label = "No other installs found"; DataDir = "" })
+        $cbi = New-Object System.Windows.Controls.ComboBoxItem
+        $cbi.Content = "No other installs found"
+        $cbi.Tag = ""
+        [void]$picker.Items.Add($cbi)
         $picker.SelectedIndex = 0
     }
     $status = if ($count -eq 0) { "No other installs with story saves were found. Use Browse to pick a folder." } else { "$count save source(s) found." }
@@ -6242,9 +6250,9 @@ function Update-DlcOwnedStatus($App) {
         $ids = @(Get-OwnedIdsFromOwnedValue ([string]$grid["REBAR_OWNED"]))
     }
     $App.El.DlcOwnedStatus.Text = if ($ids.Count -eq 0) {
-        "REBAR_OWNED will not be set at launch (no add-ons selected)."
+        "No add-ons enabled for next launch."
     } else {
-        "At launch: REBAR_OWNED=$($ids -join ',')"
+        "$($ids.Count) add-on(s) enabled for next launch."
     }
 }
 
@@ -6617,8 +6625,8 @@ function Invoke-UiSavesPageOpen($App, $Control, $Info) {
 
 function Invoke-UiSetupSaveImport($App, $Control, $Info) {
     $item = $App.El.SetupSavePicker.SelectedItem
-    if ($null -eq $item -or [string]$item.DataDir -eq "") { Set-Status $App "Choose a save source first." "warn"; return }
-    $src = [string]$item.DataDir
+    $src = if ($null -ne $item -and $item -is [System.Windows.Controls.ComboBoxItem]) { [string]$item.Tag } elseif ($null -ne $item) { [string]$item.DataDir } else { "" }
+    if ($src -eq "") { Set-Status $App "Choose a save source first." "warn"; return }
     $dest = [string]$App.Folders.DataDir
     $answer = Show-RebarDialog -Title "Import saves?" -Kind "question" -Buttons @("Import", "Cancel") `
         -Message "Import story saves from:`r`n$src`r`n`r`ninto:`r`n$dest`r`n`r`nCurrent saves are moved aside first."
@@ -6735,7 +6743,7 @@ function Set-SettingsView($App) {
     if ($saves -eq "") { $e.SavesPath.Text = "unknown: no title id in the game folder's MicrosoftGame.config"; $e.SavesOpen.IsEnabled = $false }
     else { $e.SavesPath.Text = $saves; $e.SavesOpen.IsEnabled = $true }
     $e.SavesPath.ToolTip = $e.SavesPath.Text
-    $e.LockProblems.Text = "Also holds rebar.lock in the work folder during runs and preloads."
+    $e.LockProblems.Text = "Launch and preload also hold an automatic lock while running."
     $e.LockProblems.Foreground = Get-UiBrush $App "Dim"
     $e.FoldersProblems.Text = "Saved in $($App.FoldersPath)"
     $e.FoldersProblems.Foreground = Get-UiBrush $App "Dim"
@@ -7130,7 +7138,14 @@ function Update-StemBlurb($App) {
             $tier = [string](Get-CatalogProp $info "tier" "")
             $blurb = [string](Get-CatalogProp $info "blurb" "")
             $shape = [string](Get-CatalogProp $info "shape" "")
-            $text = "$stemName / $tier$lock - $blurb ($shape)"
+            $parts = @($stemName)
+            if ($tier -ne "") { $parts += $tier }
+            $head = ($parts -join " / ") + $lock
+            $tail = ""
+            if ($blurb -ne "" -and $shape -ne "") { $tail = " - $blurb ($shape)" }
+            elseif ($blurb -ne "") { $tail = " - $blurb" }
+            elseif ($shape -ne "") { $tail = " ($shape)" }
+            $text = $head + $tail
         }
     }
     $state = Get-StemFilterState $App
