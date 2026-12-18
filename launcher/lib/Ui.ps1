@@ -868,8 +868,8 @@ function Set-UiNvShaderHeap($App, [int]$Mb) {
     # rights. Then reads it back. True when it now is what was asked.
     $exe = [string]$App.Settings.Exe
     if ($exe -eq "" -or -not [IO.File]::Exists($exe)) { return $false }
-    $argv = if ($Mb -gt 0) { @("nv-profile", "--mb", [string]$Mb) } else { @("nv-profile", "--remove") }
-    $line = Get-ToolCommandLine $exe "nv-profile" (($argv | Select-Object -Skip 1) -join " ")
+    $argv = @("nv-profile")
+    $line = Get-ToolCommandLine $exe "nv-profile" ""
     $setter = Get-AppOverride $App "NvHeapSetter"
     if ($null -ne $setter) { $App.Opened.Add("elevated: $line"); [void](& $setter $Mb) }
     elseif ($App.Headless) { $App.Opened.Add("elevated: $line"); return $true }
@@ -1233,7 +1233,7 @@ function Get-UiRecommendations($App, [switch]$All) {
         $used = @{}
         $launchEnv = Get-GameEnvironment $s $App.Folders -NoRuntimes
         foreach ($w in @(Get-RuntimeLaunchWarnings $App.RuntimeSdks $launchEnv)) { $used[[string]$w.Item.Id] = [string]$w.Why }
-        $slRecommended = @($sysRecs | Where-Object { [string]$_.Key -eq "REBAR_FG_BACKEND" -and [string]$_.Value -eq "streamline" }).Count -gt 0
+        $slRecommended = @($sysRecs | Where-Object { [string]$_.Key -eq "REBAR_FRAME_GENERATOR" -and [string]$_.Value -eq "dlss" }).Count -gt 0
         $nvidia = Test-NvidiaGpu ([string]$facts.Gpu)
         $slItem = @($App.RuntimeSdks.Items | Where-Object { $null -ne $_ -and [string]$_.Id -eq "streamline" }) | Select-Object -First 1
         $slMissing = $null -ne $slItem -and -not $slItem.Present
@@ -1347,7 +1347,7 @@ function Get-FrameGenerationQuestion($App, $SysRecs, $Facts) {
     }
     $msg = "Your $card can run DLSS frame generation, but these settings keep it from working as it should:`r`n`r`n$($lines -join "`r`n`r`n")"
     $msg += "`r`n`r`nWithout them, expect uneven frame pacing (stutter and judder, worst when the camera turns fast), generated frames that never reach the screen, and visual artifacts such as ghosting and smearing around moving objects."
-    $usesSl = @($rows | Where-Object { [string]$_.Key -eq "REBAR_FG_BACKEND" -and [string]$_.Value -eq "streamline" }).Count -gt 0
+    $usesSl = @($rows | Where-Object { [string]$_.Key -eq "REBAR_FRAME_GENERATOR" -and [string]$_.Value -eq "dlss" }).Count -gt 0
     $slItem = @($App.RuntimeSdks.Items | Where-Object { $null -ne $_ -and [string]$_.Id -eq "streamline" }) | Select-Object -First 1
     if ($usesSl -and $null -ne $slItem -and -not $slItem.Present) {
         $msg += "`r`n`r`nThese settings use Streamline, which is not downloaded yet (or its download is still running). Frame generation will not work until it is there: Build & Tools > Runtimes > Fetch missing gets it."

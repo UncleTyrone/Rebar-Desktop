@@ -22,7 +22,7 @@ foreach ($pr in @($ref.Profiles)) {
     Assert-True ($pr.Env.Contains("REBAR_CONTROLS")) "$($pr.Id): its set lines become its recommended environment"
 }
 Assert-Equal 0 @($ref.Warnings).Count "the real files give no warnings ($(@($ref.Warnings) -join ' | '))"
-Assert-Equal "3-Play-SeriesX-KBM" $ref.DefaultProfile "Series X with keyboard and mouse is the default profile"
+Assert-Equal "3-Play-SeriesS-KBM" $ref.DefaultProfile "Series S with keyboard and mouse is the default profile"
 $labels = @($ref.Profiles | ForEach-Object { [string]$_.Label })
 Assert-True (@($labels | Where-Object { $_ -match 'Series X' -and $_ -match 'Keyboard' }).Count -eq 1 -and @($labels | Where-Object { $_ -match 'PS' -or $_ -match 'PlayStation' }).Count -ge 2) "the labels come from the .bat titles ($($labels -join '; '))"
 $kbmS = Get-ReferenceProfile $ref "3-Play-SeriesS-KBM"
@@ -38,7 +38,7 @@ Assert-True (@($ref.Catalog.Rows).Count -ge 60) "the environment document gives 
 Assert-True (@($ref.Catalog.Sections).Count -ge 3) "grouped by the document's own sections ($((@($ref.Catalog.Sections | ForEach-Object { $_.id })) -join ', '))"
 $mouse = @($ref.Catalog.Rows | Where-Object { $_.key -ceq "REBAR_MOUSE_CAMERA" })
 Assert-True ($mouse.Count -eq 1 -and @($mouse[0].choices).Count -ge 2 -and [string]$mouse[0].about -ne "") "a row has its values, default and description (REBAR_MOUSE_CAMERA)"
-Assert-True (@($ref.Catalog.Commands | Where-Object { $_.command -match '^nv-profile' }).Count -ge 1 -and @($ref.Catalog.Commands | Where-Object { $_.command -match '^zip-logs' }).Count -eq 1) "the CLI table gives the commands"
+Assert-True (@($ref.Catalog.Commands | Where-Object { $_.command -match '^nv-profile' }).Count -ge 1 -and @($ref.Catalog.Commands | Where-Object { $_.command -match '^prepare-shaders' }).Count -ge 1) "the CLI table gives the commands"
 Assert-True (@($ref.Catalog.CliFlags | Where-Object { $_.name -eq "--stream-budget" -and $_.takesValue }).Count -eq 1) "and the run flags that take a value"
 Assert-True (@($ref.Catalog.CliFlags | Where-Object { $_.name -eq "--card-budget" -and $_.takesValue }).Count -eq 1) "and card-budget is documented like stream-budget"
 Assert-Equal "off,2x,3x,4x,5x,6x" (@(Get-ChoiceTokens '`off`, `2x`..`6x` (or `0`..`6`)') -join ",") "a range with a unit is its steps; a range of plain numbers stays out (REBAR_FRAME_GENERATION)"
@@ -126,11 +126,11 @@ try {
     Assert-Equal @($expected) @($same.Profiles | ForEach-Object { [string]$_.Id }) "an unchanged copy parses to the same profiles"
 
     # 1. change a recommended value, add a switch, add a run flag with a value
-    $xbat = [IO.Path]::Combine($fxDocs, "3-Play-SeriesX-KBM.bat")
+    $xbat = [IO.Path]::Combine($fxDocs, "3-Play-SeriesS-KBM.bat")
     $text = [IO.File]::ReadAllText($xbat)
     Assert-True ($text -match 'set "REBAR_PRELOAD_THREADS=high"') "(the fixture starts from the real line)"
     $text = $text.Replace('set "REBAR_PRELOAD_THREADS=high"', 'set "REBAR_PRELOAD_THREADS=low"' + "`r`n" + 'set "REBAR_FIXTURE_NEW=7"')
-    $text = [regex]::Replace($text, '(\bbin\\rebar\.exe\x27?\)?\s+run\s+\$env:REBAR_GAME_EXE\s+--console series-x --execute)', '$1 --stream-budget 2500')
+    $text = [regex]::Replace($text, '(\bbin\\rebar\.exe\x27?\)?\s+run\s+\$env:REBAR_GAME_EXE\s+--console series-s --execute)', '$1 --stream-budget 2500')
     [IO.File]::WriteAllText($xbat, $text)
     # 2. a new doc row for the new switch
     $md = [IO.Path]::Combine($fxDocs, "environment-variables.md")
@@ -149,17 +149,17 @@ try {
     $live = Get-Reference
     Assert-Equal 7 @($live.Profiles).Count "a new .bat file is a new profile with no launcher edit"
     Assert-True (@($live.Profiles | Where-Object { $_.Id -ceq "6-Play-SeriesX-Fixture" -and $_.Label -eq "Series X (Fixture)" }).Count -eq 1) "named from its title"
-    Assert-Equal "low" (Get-ReferenceProfile $live "3-Play-SeriesX-KBM").Env["REBAR_PRELOAD_THREADS"] "a changed value in a .bat is the new recommendation"
+    Assert-Equal "low" (Get-ReferenceProfile $live "3-Play-SeriesS-KBM").Env["REBAR_PRELOAD_THREADS"] "a changed value in a .bat is the new recommendation"
     Assert-True (@($live.Catalog.Rows | Where-Object { $_.key -ceq "REBAR_FIXTURE_NEW" }).Count -eq 1) "a new row of the document is in the catalog"
     Assert-True (@($live.Catalog.Rows | Where-Object { $_.key -ceq "REBAR_FIXTURE_NEW" })[0].choices -contains "7") "with its values"
     Assert-Equal 0 @($live.Warnings).Count "and nothing to warn about"
 
     $fs = New-RebarSettings
-    Assert-Equal "3-Play-SeriesX-KBM" ([string]$fs.Preset) "settings start on the default profile"
+    Assert-Equal "3-Play-SeriesS-KBM" ([string]$fs.Preset) "settings start on the default profile"
     $fenv = Get-GameEnvironment $fs $tfolders
     Assert-Equal "low" $fenv["REBAR_PRELOAD_THREADS"] "the launch environment carries the changed value"
     Assert-Equal "7" $fenv["REBAR_FIXTURE_NEW"] "and the new switch"
-    Assert-True ((Get-GameArguments $fs $tfolders).EndsWith("--console series-x --execute --stream-budget 2500 -- -skipToIIS")) "and the run flag with its value, in the profile's own order ($(Get-GameArguments $fs $tfolders))"
+    Assert-True ((Get-GameArguments $fs $tfolders).EndsWith("--console series-s --execute --stream-budget 2500 -- -skipToIIS")) "and the run flag with its value, in the profile's own order ($(Get-GameArguments $fs $tfolders))"
     Assert-True (@(Get-RebarPresets).Count -ge 1 -and (Get-RebarPresets).Contains("6-Play-SeriesX-Fixture")) "the new profile is offered"
     $fixtureRow = @(Get-GameSettingRows | Where-Object { $_.key -ceq "REBAR_FIXTURE_NEW" })
     Assert-Equal 1 $fixtureRow.Count "and the new switch is a row of the Game page"
@@ -172,7 +172,7 @@ try {
     Assert-Equal "max" $json.Overrides.REBAR_PRELOAD_THREADS "the file holds the override"
     Assert-True ($null -eq $json.Overrides.PSObject.Properties["REBAR_FIXTURE_NEW"] -and $null -eq $json.Overrides.PSObject.Properties["REBAR_CONTROLS"]) "and only the override: not the recommendation"
     $text = [IO.File]::ReadAllText($xbat).Replace('set "REBAR_FIXTURE_NEW=7"', 'set "REBAR_FIXTURE_NEW=0"').Replace('set "REBAR_PRELOAD_THREADS=low"', 'set "REBAR_PRELOAD_THREADS=medium"')
-    [IO.File]::WriteAllText($xbat, $text)   # larp changes its recommendation after a sync
+    [IO.File]::WriteAllText($xbat, $text)   # vodka changes its recommendation after a sync
     $back = (Read-RebarSettings $savedPath).Settings
     $benv = Get-GameEnvironment $back $tfolders
     Assert-Equal "max" $benv["REBAR_PRELOAD_THREADS"] "the user's override survives a changed recommendation"
@@ -181,26 +181,26 @@ try {
     # 5. a line the parser does not understand is reported, not dropped silently
     [IO.File]::WriteAllText($xbat, ([IO.File]::ReadAllText($xbat).Replace('set "REBAR_FIXTURE_NEW=0"', 'set "REBAR_FIXTURE_NEW=0"' + "`r`n" + 'call mystery-step.cmd --now')))
     $odd = Get-Reference
-    $oddProfile = Get-ReferenceProfile $odd "3-Play-SeriesX-KBM"
+    $oddProfile = Get-ReferenceProfile $odd "3-Play-SeriesS-KBM"
     Assert-True (@($oddProfile.Unrecognised).Count -eq 1 -and $oddProfile.Unrecognised[0] -match 'mystery-step') "an unrecognised line is kept in the profile ($(@($oddProfile.Unrecognised) -join ' | '))"
     Assert-True (@(Get-ProfileWarnings | Where-Object { $_ -match 'mystery-step' }).Count -eq 1) "and is a warning the UI shows"
     Assert-Equal "max" ((Get-GameEnvironment $back $tfolders)["REBAR_PRELOAD_THREADS"]) "the rest of the profile still works"
     Assert-True ((Get-Content ([IO.Path]::Combine($RebarAppRoot, "lib\Ui.ps1")) -Raw).Contains("Get-ProfileWarnings")) "the window reads those warnings"
     # a conditional setting is not silently treated as unconditional either
     [IO.File]::WriteAllText($xbat, ([IO.File]::ReadAllText($xbat).Replace("call mystery-step.cmd --now`r`n", 'if exist "%REBAR_ROOT%\x" (' + "`r`n" + '    set "REBAR_FIXTURE_COND=1"' + "`r`n" + ')' + "`r`n")))
-    $cond = Get-ReferenceProfile (Get-Reference) "3-Play-SeriesX-KBM"
+    $cond = Get-ReferenceProfile (Get-Reference) "3-Play-SeriesS-KBM"
     Assert-False $cond.Env.Contains("REBAR_FIXTURE_COND") "a setting inside an if block is not taken as unconditional"
     Assert-True (@($cond.Unrecognised | Where-Object { $_ -match 'conditional' }).Count -eq 1) "it is reported as a conditional setting"
 
     # 6. a profile that vanished falls back, with a note
     [IO.File]::Delete($newBat)
     $fs2 = New-RebarSettings
-    Set-SettingsPreset $fs2 "3-Play-SeriesS-KBM"
+    Set-SettingsPreset $fs2 "3-Play-SeriesX-KBM"
     Save-RebarSettings $fs2 $savedPath
-    [IO.File]::Delete([IO.Path]::Combine($fxDocs, "3-Play-SeriesS-KBM.bat"))
+    [IO.File]::Delete([IO.Path]::Combine($fxDocs, "3-Play-SeriesX-KBM.bat"))
     $gone = Read-RebarSettings $savedPath
-    Assert-Equal "3-Play-SeriesX-KBM" ([string]$gone.Settings.Preset) "a profile whose file is gone falls back to the default one"
-    Assert-True (@($gone.FellBack | Where-Object { $_ -match '3-Play-SeriesS-KBM' }).Count -eq 1) "and says so"
+    Assert-Equal "3-Play-SeriesS-KBM" ([string]$gone.Settings.Preset) "a profile whose file is gone falls back to the default one"
+    Assert-True (@($gone.FellBack | Where-Object { $_ -match '3-Play-SeriesX-KBM' }).Count -eq 1) "and says so"
 } finally {
     $env:REBAR_LAUNCHER_REFERENCE = $oldRef
 }

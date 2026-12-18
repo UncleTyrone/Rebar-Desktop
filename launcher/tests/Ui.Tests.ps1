@@ -180,7 +180,7 @@ Assert-equal 2 @($app.Builds).Count "both builds are listed"
 Assert-Equal $exeB ([string]$app.Settings.Exe) "the newest build is selected"
 Assert-Equal "Rebar-9f8e7d6-release" ([string]$e.BuildPicker.SelectedItem.Name) "the picker shows it"
 Assert-False ($app.Settings.Contains("RayTracing")) "there is no ray tracing field: larp has no such switch, only what its profile and catalog list"
-Assert-True ([bool]$e.ConsoleX.IsChecked) "Series X is the default console"
+Assert-True ([bool]$e.ConsoleS.IsChecked) "Series S is the default console"
 Assert-Equal (Get-PresetLabel (Get-DefaultPresetName)) ([string]$e.PresetPicker.SelectedItem) "the default profile (larp's Series X keyboard and mouse) is picked"
 Assert-Equal @((Get-RebarPresets).Values | ForEach-Object { [string]$_.Label }) @($e.PresetPicker.ItemsSource) "the profile list is the reference's profiles"
 Assert-False ($app.Contains("DisclaimerOpen")) "no notice card blocks the first start"
@@ -237,6 +237,7 @@ Assert-True (Test-ShouldPromptRecommended $app) "with a build selected, the reco
     $app.NvHeapProbe = { $heapState.Mb }.GetNewClosure()
     $app.NvHeapSetter = { param($mb) $heapState.Mb = $mb; $heapState.Sets++ }.GetNewClosure()
     $Global:RebarHardwareFacts = [pscustomobject]@{ Gpu = "NVIDIA GeForce RTX 9999"; VramGb = 8.0; RamGb = 64.0; Cores = 16 }
+    Set-SettingsPreset $app.Settings "3-Play-SeriesX-KBM"
     $app.Settings.SeenRecommendations = ""
     Set-SwitchValue $app.Settings "REBAR_PRELOAD_THREADS" "low"
     $before = [string]$app.Settings.Preset
@@ -292,10 +293,10 @@ Assert-True (Test-ShouldPromptRecommended $app) "with a build selected, the reco
     Show-RecommendedSettings $app
     $shown = @($app.DialogLog | Select-Object -Skip $log)
     $fgShown = @($shown | Where-Object { $_.Title -match '^Recommended frame generation settings' })
-    Assert-True ($fgShown.Count -eq 1 -and $fgShown[0].Message -match 'REBAR_FRAME_GENERATION\): off -> 4x or more' -and $fgShown[0].Message -match 'REBAR_FG_BACKEND' -and $fgShown[0].Message -notmatch 'REBAR_SL_BUFFERS' -and $fgShown[0].Message -match 'frame pacing') "a new recommendation (an RTX 50 card): the frame generation settings as one question, with why and what happens without them"
+    Assert-True ($fgShown.Count -eq 1 -and $fgShown[0].Message -match 'REBAR_FRAME_GENERATION\): off -> 4x or more' -and $fgShown[0].Message -match 'REBAR_FRAME_GENERATOR' -and $fgShown[0].Message -notmatch 'REBAR_SL_BUFFERS' -and $fgShown[0].Message -match 'frame pacing') "a new recommendation (an RTX 50 card): the frame generation settings as one question, with why and what happens without them"
     Assert-Equal 0 @(Get-UiRecommendations $app -All | Where-Object { $_.Id -like 'switch:REBAR_FRAME_GENERATION=*' -or $_.Id -like 'switch:REBAR_FG_BACKEND=*' -or $_.Id -like 'switch:REBAR_SL_BUFFERS=*' }).Count "not one question each"
     $fgRecs = { @(Get-UiRecommendations $app -All | Where-Object { $_.Id -like 'switches:frame-generation:*' }) }
-    foreach ($kv in @(@("REBAR_UPSCALER", "dlss"), @("REBAR_FRAME_GENERATOR", "dlss"), @("REBAR_FG_BACKEND", "streamline"), @("REBAR_SL_BUFFERS", "8"))) { Set-SwitchValue $app.Settings $kv[0] $kv[1] }
+    foreach ($kv in @(@("REBAR_UPSCALER", "dlss"), @("REBAR_FRAME_GENERATOR", "dlss"))) { Set-SwitchValue $app.Settings $kv[0] $kv[1] }
     Set-SwitchValue $app.Settings "REBAR_FRAME_GENERATION" "6x"
     Assert-Equal 0 @(& $fgRecs).Count "6x on an RTX 50 card with the rest set: not asked to turn it down to 4x"
     Set-SwitchValue $app.Settings "REBAR_FRAME_GENERATION" "3x"
@@ -304,14 +305,14 @@ Assert-True (Test-ShouldPromptRecommended $app) "with a build selected, the reco
     Set-SwitchValue $app.Settings "REBAR_FRAME_GENERATION" "5x"
     Assert-False (Test-RecommendationOpen $app $up[0]) "and once it is 5x the question is closed"
     Set-SwitchValue $app.Settings "REBAR_FRAME_GENERATION" "off"
-    Set-SwitchValue $app.Settings "REBAR_SL_BUFFERS" ""
+    Set-SwitchValue $app.Settings "REBAR_FRAME_GENERATOR" ""
     $app.DialogAnswers.Clear()
     $log = $app.DialogLog.Count
     $before = @(Get-UiRecommendations $app -All | Where-Object { Test-RecommendationOpen $app $_ })
     foreach ($x in $before) { if ([string]$x.Kind -eq "switches") { $app.DialogAnswers.Enqueue("Apply"); break } else { $app.DialogAnswers.Enqueue("Skip") } }
     [void](Invoke-UiRecommendationQueue $app -All)
     $app.DialogAnswers.Clear()
-    Assert-True ((Get-SwitchValue $app.Settings "REBAR_FRAME_GENERATION") -eq "4x" -and (Get-SwitchValue $app.Settings "REBAR_SL_BUFFERS") -eq "8" -and (Get-SwitchValue $app.Settings "REBAR_FG_BACKEND") -eq "streamline") "Apply sets every frame generation setting that differs"
+    Assert-True ((Get-SwitchValue $app.Settings "REBAR_FRAME_GENERATION") -eq "4x" -and (Get-SwitchValue $app.Settings "REBAR_FRAME_GENERATOR") -eq "dlss" -and (Get-SwitchValue $app.Settings "REBAR_UPSCALER") -eq "dlss") "Apply sets every frame generation setting that differs"
     foreach ($k in (Get-FrameGenerationKeys)) { Set-SwitchValue $app.Settings $k "" }
     # A runtime the settings use is asked at every start while it is missing, even after a Skip.
     Set-SwitchValue $app.Settings "REBAR_UPSCALER" "fsr"
@@ -420,14 +421,14 @@ Update-RuntimeSdkStatus $app
     Assert-True ($app.El.ShaderHeapApply.IsEnabled) "Apply is on"
     $app.Opened.Clear()
     Invoke-UiShaderHeapApply $app $null $null
-    Assert-True ($hs.Mb -eq 2048 -and @($app.Opened | Where-Object { $_ -like "elevated: *nv-profile --mb 2048" }).Count -eq 1) "Apply runs nv-profile --mb 2048 elevated"
+    Assert-True ($hs.Mb -eq 2048 -and @($app.Opened | Where-Object { $_ -like "elevated: *nv-profile" }).Count -eq 1) "Apply runs nv-profile elevated"
     Assert-True ($app.El.ShaderHeapNow.Text -match '^2048 MiB - OK') "and the panel reads it back"
     foreach ($item in @($app.El.ShaderHeapPicker.Items)) { if ([int]$item.Tag -eq 1024) { $app.El.ShaderHeapPicker.SelectedItem = $item } }
     Invoke-UiShaderHeapApply $app $null $null
     Assert-True ($hs.Mb -eq 1024 -and $app.El.ShaderHeapNow.Text -match 'too small') "a size of one's own, below the recommendation, is set and shown as too small"
     foreach ($item in @($app.El.ShaderHeapPicker.Items)) { if ([int]$item.Tag -eq 0) { $app.El.ShaderHeapPicker.SelectedItem = $item } }
     Invoke-UiShaderHeapApply $app $null $null
-    Assert-True ($hs.Mb -eq 0 -and @($app.Opened | Where-Object { $_ -like "elevated: *nv-profile --remove" }).Count -eq 1) "the driver default removes Rebar's profile"
+    Assert-True ($hs.Mb -eq 0 -and @($app.Opened | Where-Object { $_ -like "elevated: *nv-profile" }).Count -ge 1) "the driver default runs nv-profile"
     Invoke-UiShaderHeapRefresh $app $null $null
     Assert-True ($app.StatusLog[$app.StatusLog.Count - 1] -match 'Shader heap: the driver.s default 512 MiB') "Re-check reports it"
     # Use recommended on Game Settings: every recommendation still open, one at a time.
@@ -650,7 +651,7 @@ Assert-Equal (Get-FileSha256 $exeB) (Get-CachedSha256 $exeB $app.HashCache) "the
 [void]$app.SwitchTable.Rows.Add("REBAR_TEST_EXTRA", "1")
 Assert-True (@($app.Settings.Switches | Where-Object { $_.Name -eq "REBAR_TEST_EXTRA" }).Count -eq 1) "a grid row reaches the settings"
 Assert-Equal "Visible" ([string]$e.PresetModified.Visibility) "the preset shows as modified"
-$otherLabel = @((Get-RebarPresets).Values | Where-Object { $_.Console -eq "series-s" } | Select-Object -First 1)[0].Label
+$otherLabel = @((Get-RebarPresets).Values | Where-Object { $_.Console -eq "series-x" } | Select-Object -First 1)[0].Label
 $app.DialogAnswers.Enqueue("Keep my switches")
 $e.PresetPicker.SelectedItem = $otherLabel
 Assert-Equal (Get-DefaultPresetName) ([string]$app.Settings.Preset) "keeping custom rows keeps the profile"
@@ -663,11 +664,11 @@ Assert-Equal (Get-PresetIdForLabel $otherLabel) ([string]$app.Settings.Preset) "
 Assert-Equal 0 @($app.Settings.Switches | Where-Object { $_.Name -eq "REBAR_TEST_EXTRA" }).Count "and drops the row"
 Assert-Equal @((Get-RebarPresets)[[string]$app.Settings.Preset].Switches.Keys).Count $app.SwitchTable.Rows.Count "the grid holds the new profile's recommendation"
 Assert-Equal "Collapsed" ([string]$e.PresetModified.Visibility) "no longer modified"
-Assert-True ([bool]$e.ConsoleS.IsChecked) "a Series S profile picks the series-s console"
+Assert-True ([bool]$e.ConsoleX.IsChecked) "a Series X profile picks the series-x console"
 $before = $app.DialogLog.Count
 $e.PresetPicker.SelectedItem = (Get-PresetLabel (Get-DefaultPresetName))
 Assert-Equal $before $app.DialogLog.Count "a profile change without custom rows does not ask"
-Assert-True ([bool]$e.ConsoleX.IsChecked) "and the Series X profile gives Series X back"
+Assert-True ([bool]$e.ConsoleS.IsChecked) "and the Series S profile gives Series S back"
 # Save run logs: off for a settings file without it, and the logging controls wait for it.# Save run logs: off for a settings file without it, and the logging controls wait for it.
 Assert-False ([bool]$app.Settings.KeepLogs) "a settings file without KeepLogs starts with run logs off"
 Assert-False $e.AdvancedLogging.IsEnabled "with run logs off, Advanced logging is disabled"

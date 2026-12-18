@@ -1,16 +1,16 @@
-# lib/Updater.ps1: check GitHub releases for UncleTyrone/Rebar and offer the release
+# lib/Updater.ps1: check GitHub releases for UncleTyrone/rebar-main and offer the release
 # page / asset download. Rebar's own published tags are `Rebar-vX.Y.Z` (larp's scheme with a
 # Rebar- prefix); plain `vX.Y.Z` tags are larp sync mirrors, not Rebar product releases.
 # No third-party mirror. Functions only; ASCII.
 
-function Get-RebarUpdateRepo { "UncleTyrone/Rebar" }
+function Get-RebarUpdateRepo { "UncleTyrone/rebar-main" }
 
 function Get-RebarReleaseTagPrefix { "Rebar-" }
 
 function Get-RebarUpdateUserAgent {
     $v = "0.0.0"
     try { $v = Get-RebarVersion } catch { }
-    "Rebar-Launcher/$v (+https://github.com/UncleTyrone/Rebar)"
+    "Rebar-Launcher/$v (+https://github.com/UncleTyrone/rebar-main)"
 }
 
 function ConvertFrom-RebarReleaseTag([string]$Tag) {
@@ -223,15 +223,15 @@ function Get-RebarCommunityLinks {
         },
         [pscustomobject]@{
             Id = "discussions"; Title = "GitHub Discussions"; Detail = "Questions and setup help"
-            Url = "https://github.com/UncleTyrone/Rebar/discussions"
+            Url = "https://github.com/UncleTyrone/rebar-main/discussions"
         },
         [pscustomobject]@{
             Id = "issues"; Title = "GitHub Issues"; Detail = "Bug reports with zip-logs"
-            Url = "https://github.com/UncleTyrone/Rebar/issues"
+            Url = "https://github.com/UncleTyrone/rebar-main/issues"
         },
         [pscustomobject]@{
             Id = "releases"; Title = "Releases"; Detail = "Download rebar.exe (Rebar-v* tags)"
-            Url = "https://github.com/UncleTyrone/Rebar/releases"
+            Url = "https://github.com/UncleTyrone/rebar-main/releases"
         }
     )
 }

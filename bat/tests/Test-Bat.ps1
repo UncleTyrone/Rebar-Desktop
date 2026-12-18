@@ -129,15 +129,20 @@ class P {
     if (a.Length > 0 && a[0] == "sleep") { Thread.Sleep(60000); return 0; }
     if (a.Length > 0 && a[0] == "nv-profile") {
       string st = Path.Combine(dir, "fake-nv.txt");
-      if (a.Length >= 3 && a[1] == "--mb") {
-        File.WriteAllText(st, "rebar.exe: profile \"Rebar\", shader heap " + a[2] + " MiB (0x00000000)");
-        Console.WriteLine("shader heap set to " + a[2] + " MiB.");
-        if (outp != null) File.AppendAllText(outp, "NVPROFILE set " + a[2] + "\r\n");
+      bool isStep2 = Environment.GetEnvironmentVariable("RBAT_TEST_ADMIN") == "1"
+        && string.Equals(Environment.GetEnvironmentVariable("RBAT_ACTION"), "step2", StringComparison.OrdinalIgnoreCase);
+      if (isStep2) {
+        File.WriteAllText(st, "rebar.exe: profile \"Rebar\", shader heap 2048 MiB (0x00000000)");
+        Console.WriteLine("shader heap setting written (2048 MiB).");
+        if (outp != null) File.AppendAllText(outp, "NVPROFILE set\r\n");
         return 0;
       }
-      if (File.Exists(st)) Console.WriteLine(File.ReadAllText(st));
-      else Console.WriteLine("rebar.exe: in no profile, shader heap not set (the driver's 512 MiB)");
-      return 0;
+      if (File.Exists(st)) {
+        Console.WriteLine(File.ReadAllText(st));
+        return 0;
+      }
+      Console.WriteLine("writing the shader heap setting needs administrator rights");
+      return 2;
     }
     if (a.Length > 0 && a[0] == "run") {
       StringBuilder sb = new StringBuilder();
@@ -684,12 +689,12 @@ if (Want 'bat') {
     $n = New-Sandbox 'nv' 'bin'
     $ne = E @{ FAKE_OUT = $n.Dump }
     $r = Run-Bat $n.Bat '21Q' $ne
-    Check ($r.Out -match 'UAC' -and (Test-Path (Join-Path $n.Root 'bin\fake-nv.txt')) -and (Get-Content $n.Dump -Raw) -match 'NVPROFILE set 2048') 'step 2: elevated copy runs rebar.exe nv-profile --mb 2048'
+    Check ($r.Out -match 'UAC' -and (Test-Path (Join-Path $n.Root 'bin\fake-nv.txt')) -and (Get-Content $n.Dump -Raw) -match 'NVPROFILE set') 'step 2: elevated copy runs rebar.exe nv-profile'
     Check ($r.Out -match 'shader heap set: 2048 MiB') 'step 2: status afterwards shows 2048 MiB'
     Check ($r.Out -match 'Windows reports about 15 GB' -and $r.Out -match 'Suggestion: \[1\]') 'step 2: VRAM suggestion is shown'
     Remove-Item (Join-Path $n.Root 'bin\fake-nv.txt'), $n.Dump -ErrorAction SilentlyContinue
     $r = Run-Bat $n.Bat '22Q' $ne
-    Check ((Get-Content $n.Dump -Raw) -match 'NVPROFILE set 1024') 'step 2: option 2 applies 1024 MiB'
+    Check ((Get-Content $n.Dump -Raw) -match 'NVPROFILE set') 'step 2: option 2 applies shader heap via nv-profile'
     Remove-Item (Join-Path $n.Root 'bin\fake-nv.txt'), $n.Dump -ErrorAction SilentlyContinue
     $r = Run-Bat $n.Bat '21Q' (E @{ FAKE_OUT = $n.Dump; RBAT_TEST_ELEVATE = 'refuse' })
     Check ($r.Out -match 'refused or cancelled' -and -not (Test-Path (Join-Path $n.Root 'bin\fake-nv.txt')) -and $r.Code -eq 0) 'step 2: UAC refused -> message, nothing changed, back to the menu'

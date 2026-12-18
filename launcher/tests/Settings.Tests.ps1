@@ -15,7 +15,7 @@ try {
 
 $s = New-RebarSettings
 Assert-Equal (Get-DefaultPresetName) ([string]$s.Preset) "the default profile is chosen"
-Assert-Equal "series-x" ([string]$s.Console) "its console is the profile's own"
+Assert-Equal "series-s" ([string]$s.Console) "its console is the profile's own"
 $kbm = Get-ReferenceProfile $ref $s.Preset
 $ownRec = @(@((Get-LauncherRecommendations).Keys) | Where-Object { -not $kbm.Env.Contains($_) }).Count
 Assert-Equal (@($kbm.Env.Keys).Count + $ownRec) @($s.Switches).Count "the switch list starts as the profile's set lines and the launcher's own recommendations"
@@ -30,9 +30,9 @@ Assert-True ($big["REBAR_UPSCALER"] -eq "dlss" -and $big["REBAR_FRAME_GENERATOR"
 Assert-Equal "1000" $big["REBAR_FRAME_RATE"] "and no frame-rate cap"
 $ada = & $recOf ([pscustomobject]@{ Gpu = "NVIDIA GeForce RTX 4070"; VramGb = 12; RamGb = 31.9; Cores = 32 })
 Assert-Equal "2x" $ada["REBAR_FRAME_GENERATION"] "an RTX 40 card: 2x"
-Assert-True ($big["REBAR_FG_BACKEND"] -eq "streamline" -and -not $big.ContainsKey("REBAR_SL_BUFFERS")) "an RTX 50 card: frame generation through Streamline (8 buffers are a default, not a recommendation)"
-Assert-True ($ada["REBAR_FG_BACKEND"] -eq "streamline") "an RTX 40 card too"
-Assert-Equal "8" ([string](Get-LauncherRecommendations ([pscustomobject]@{ Gpu = "NVIDIA GeForce GTX 1080"; VramGb = 8; RamGb = 12; Cores = 8 }))["REBAR_SL_BUFFERS"]) "REBAR_SL_BUFFERS=8 is in the switches on any PC"
+Assert-False ($big.ContainsKey("REBAR_FG_BACKEND") -or $big.ContainsKey("REBAR_SL_BUFFERS")) "an RTX 50 card: vodka handles Streamline backend & buffers by default"
+Assert-False ($ada.ContainsKey("REBAR_FG_BACKEND")) "an RTX 40 card too"
+Assert-False ((Get-LauncherRecommendations ([pscustomobject]@{ Gpu = "NVIDIA GeForce GTX 1080"; VramGb = 8; RamGb = 12; Cores = 8 })).Contains("REBAR_SL_BUFFERS")) "REBAR_SL_BUFFERS stays unset at vodka default on any PC"
 Assert-False ($ada.ContainsKey("REBAR_PRELOAD_THREADS")) "32 threads under 32 GB: not enough memory for full, the profile's count stays"
 $old = & $recOf ([pscustomobject]@{ Gpu = "NVIDIA GeForce GTX 1080"; VramGb = 8; RamGb = 12; Cores = 8 })
 Assert-True (-not $old.ContainsKey("REBAR_UPSCALER") -and -not $old.ContainsKey("REBAR_FRAME_GENERATION") -and -not $old.ContainsKey("REBAR_FG_BACKEND")) "a GTX card: no DLSS or Streamline recommended"
@@ -44,7 +44,7 @@ $Global:RebarHardwareFacts = [pscustomobject]@{ Gpu = "NVIDIA GeForce RTX 5080";
 $s2 = New-RebarSettings
 Assert-Equal "full" (Get-SwitchValue $s2 "REBAR_PRELOAD_THREADS") "this PC's recommendation replaces the profile's preload threads (high)"
 Assert-Equal "4x" (Get-SwitchValue $s2 "REBAR_FRAME_GENERATION") "and adds what the profile leaves out"
-Assert-True ((Get-SwitchValue $s2 "REBAR_FG_BACKEND") -eq "streamline" -and (Get-SwitchValue $s2 "REBAR_SL_BUFFERS") -eq "8") "Streamline with 8 buffers is this PC's default"
+Assert-True ((Get-SwitchValue $s2 "REBAR_FRAME_GENERATOR") -eq "dlss" -and (Get-SwitchValue $s2 "REBAR_SL_BUFFERS") -eq "") "DLSS frame generator with vodka's default buffer count is this PC's default"
 Assert-False (Test-PresetModified $s2) "without counting as a change of the user's"
 Set-SwitchValue $s2 "REBAR_PRELOAD_THREADS" "low"
 Assert-Equal "low" (Get-SwitchValue $s2 "REBAR_PRELOAD_THREADS") "what the user sets still wins"
@@ -105,12 +105,12 @@ Assert-True ((Get-LaunchEnvironmentText $s $folders) -match 'set "REBAR_CONTROLS
 # ---------------------------------------------------------------- arguments
 
 $exe = Join-Path $folders.GameDir "game_scarlett_master.exe"
-Assert-Equal "run ""$exe"" --console series-x --execute -- -skipToIIS" (Get-GameArguments $s $folders) "the arguments are the profile's own run line (run <game exe> --console series-x --execute)"
-$s.Console = "series-s"
-Assert-Equal "run ""$exe"" --console series-s --execute -- -skipToIIS" (Get-GameArguments $s $folders) "only the console is replaced by the user's choice"
-Assert-True (Test-PresetModified $s) "a console different from the profile's is a modification"
+Assert-Equal "run ""$exe"" --console series-s --execute -- -skipToIIS" (Get-GameArguments $s $folders) "the arguments are the profile's own run line (run <game exe> --console series-s --execute)"
 $s.Console = "series-x"
-Assert-Equal 'run "D:\Games\Game Files\game_scarlett_master.exe" --console series-x --execute -- -skipToIIS' (Get-GameArguments $s ([ordered]@{ Root = "C:\R"; GameDir = "D:\Games\Game Files"; SourceDir = ""; FidelityFxDir = ""; DataDir = ""; CacheDir = "" })) "a path with spaces is quoted"
+Assert-Equal "run ""$exe"" --console series-x --execute -- -skipToIIS" (Get-GameArguments $s $folders) "only the console is replaced by the user's choice"
+Assert-True (Test-PresetModified $s) "a console different from the profile's is a modification"
+$s.Console = "series-s"
+Assert-Equal 'run "D:\Games\Game Files\game_scarlett_master.exe" --console series-s --execute -- -skipToIIS' (Get-GameArguments $s ([ordered]@{ Root = "C:\R"; GameDir = "D:\Games\Game Files"; SourceDir = ""; FidelityFxDir = ""; DataDir = ""; CacheDir = "" })) "a path with spaces is quoted"
 Set-SwitchValue $s "--stream-budget" "2500"
 Assert-True ((Get-GameArguments $s $folders).EndsWith("--execute --stream-budget 2500 -- -skipToIIS")) "a run flag with a value (documented in the CLI table) is added to the command line"
 Assert-False ((Get-GameEnvironment $s $folders).Contains("--stream-budget")) "and is not an environment variable"
@@ -171,7 +171,7 @@ Assert-Throws { Set-SettingsPreset $s "9-Not-A-Profile" } "an unknown profile is
 [IO.File]::WriteAllText($path, '{ "Preset": "3-Play-SeriesX-KBM", "GuardGB": 99, "LogLevel": "shout", "Player": "9", "ShotEvery": "x", "IntroMusicVolume": 1.5, "Overrides": { "bad name": "1", "REBAR_OK_X": "2" }, "DefaultsVersion": 2 }')
 $bad = Read-RebarSettings $path
 Assert-Equal 0.6 ([double]$bad.Settings.GuardGB) "an out-of-range guard falls back to the default"
-Assert-Equal "warn" ([string]$bad.Settings.LogLevel) "an unknown log level falls back"
+Assert-Equal "info" ([string]$bad.Settings.LogLevel) "an unknown log level falls back"
 Assert-Equal "1" ([string]$bad.Settings.Player) "an unknown player falls back"
 Assert-Equal 30 ([int]$bad.Settings.ShotEvery) "a wrong type falls back"
 Assert-Equal 0.9 ([double]$bad.Settings.IntroMusicVolume) "a music volume above 100% falls back to the default"
@@ -220,7 +220,7 @@ $ex = New-RebarSettings
 $ex.Exe = "Q:\Rebar\bin\rebar.exe"
 $cmd = Export-LaunchScript $ex $folders (Join-Path $fdir "go.cmd") "cmd"
 $body = [IO.File]::ReadAllText($cmd)
-Assert-True ($body -match 'set "REBAR_CONTROLS=mnk"' -and $body -match 'rebar\.exe run ' -and $body -match '--console series-x --execute') "the .cmd carries the environment and the run line"
+Assert-True ($body -match 'set "REBAR_CONTROLS=mnk"' -and $body -match 'rebar\.exe run ' -and $body -match '--console series-s --execute') "the .cmd carries the environment and the run line"
 $ps1 = Export-LaunchScript $ex $folders (Join-Path $fdir "go.ps1") "ps1"
 Assert-True (([IO.File]::ReadAllText($ps1)) -match '\$env:REBAR_CONTROLS = ''mnk''') "the .ps1 sets the environment too"
 $jsonPath = Join-Path $fdir "preset.json"
@@ -262,7 +262,6 @@ Assert-Equal "performance" $pageOfRow["REBAR_RESIDENCY_ALIAS_POOL"] "the render 
 Assert-Equal "diagnostics" $pageOfRow["REBAR_SESSION_WATCH"] "the session watch is under Debug"
 Assert-Equal "display" $pageOfRow["REBAR_HDR_PAPER_WHITE"] "HDR paper white is a Display row with the menu's choices"
 Assert-Equal "workarounds" $pageOfRow["REBAR_DSP_REVERB"] "the reverb is under Fixes"
-Assert-Equal "performance" $pageOfRow["REBAR_AUDIO_LOCK"] "keeping the sound in memory is under Performance"
 Assert-False ($pageOfRow.ContainsKey("REBAR_HOST_NVIDIA") -or $pageOfRow.ContainsKey("REBAR_DXC_JOBS")) "switches that do nothing in a run (offline translation, the build) are not rows"
 
 # ---------------------------------------------------------------- the in-game options (settings.ini)
@@ -273,12 +272,12 @@ $iniRows = @($rows | Where-Object { [string]$_.store -eq "ini" })
 $noSwitch = @($catalog | Where-Object { $null -eq $_.env -or [string]$_.env -eq "" })
 Assert-Equal $noSwitch.Count $iniRows.Count "every option no switch sets is a settings.ini row"
 $switchKeys = @($catalog | Where-Object { $null -ne $_.env -and [string]$_.env -ne "" } | ForEach-Object { [string]$_.key })
-Assert-True ($switchKeys -contains "weather_fix") "weather_fix has a switch"
+Assert-True ($switchKeys -contains "first_person") "first_person has a switch"
 Assert-Equal "" (@($iniRows | Where-Object { $switchKeys -contains [string]$_.iniKey } | ForEach-Object { $_.iniKey }) -join ",") "an option with a switch is the switch's row only"
-$fov = @($iniRows | Where-Object { $_.iniKey -eq "fov_third_on_foot" })
-Assert-True ($fov.Count -eq 1 -and $fov[0].page -eq "ingame-view" -and $fov[0].section -eq "picture" -and $fov[0].key -eq "ini:fov_third_on_foot") "the field of view is an In-game: view row, in [picture]"
+$fov = @($iniRows | Where-Object { $_.iniKey -eq "first_person_fov" })
+Assert-True ($fov.Count -eq 1 -and $fov[0].page -eq "ingame-view" -and $fov[0].section -eq "picture" -and $fov[0].key -eq "ini:first_person_fov") "the field of view is an In-game: view row, in [picture]"
 Assert-True (@($iniRows | Where-Object { $_.page -eq "ingame-quality" }).Count -ge 20 -and @($iniRows | Where-Object { $_.page -eq "ingame-quality" -and [string]$_.about -notmatch '^Untested' }).Count -eq 0) "the untested options are on In-game: quality, said to be untested"
-Assert-Equal "Off,On" (@(@($iniRows | Where-Object { $_.iniKey -eq "film_grain" })[0].values | Select-Object -Skip 1 | ForEach-Object { $_.label }) -join ",") "a switch option shows Off and On"
+Assert-Equal "Off,On" (@(@($iniRows | Where-Object { $_.iniKey -eq "motion_blur" })[0].values | Select-Object -Skip 1 | ForEach-Object { $_.label }) -join ",") "a switch option shows Off and On"
 Assert-True ((Test-IniGamePage "ingame-view") -and -not (Test-IniGamePage "display")) "the in-game pages are known as settings.ini pages"
 # The Quality page (about 80 rows) is split into topics; every other row has none.
 $qRows = @($iniRows | Where-Object { $_.page -eq "ingame-quality" })

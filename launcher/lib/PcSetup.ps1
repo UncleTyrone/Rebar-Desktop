@@ -544,7 +544,7 @@ function Invoke-PcSetupFix {
                 if (-not (& $ApplyNvHeap $HeapMb)) { throw "The NVIDIA profile was not applied." }
             } else {
                 if ([string]$Exe -eq "" -or -not [IO.File]::Exists($Exe)) { throw "No rebar.exe to apply the NVIDIA profile to." }
-                $p = Start-Process -FilePath $Exe -ArgumentList @("nv-profile", "--mb", [string]$HeapMb) -Verb RunAs -WindowStyle Hidden -Wait -PassThru
+                $p = Start-Process -FilePath $Exe -ArgumentList @("nv-profile") -Verb RunAs -WindowStyle Hidden -Wait -PassThru
                 if ($null -eq $p -or $p.ExitCode -ne 0) { throw "The NVIDIA profile was not applied (administrator approval canceled or failed)." }
             }
             return "NVIDIA shader cache profile applied."

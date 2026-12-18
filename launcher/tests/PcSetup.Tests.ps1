@@ -129,7 +129,7 @@ $pick = Select-RebarProductRelease @(
 Assert-equal "Rebar-v1.3.1-rc.3" ([string]$pick.tag_name) "product pick ignores plain v* and prefers rc.3 over test1"
 $exeAsset = Get-RebarReleaseAsset @([pscustomobject]@{ name = "notes.txt" }, [pscustomobject]@{ name = "rebar.exe" }, [pscustomobject]@{ name = "FULL.zip" }) ""
 Assert-equal "rebar.exe" ([string]$exeAsset.name) "one-file releases prefer rebar.exe over a zip"
-Assert-True ((Get-RebarUpdateRepo) -ceq "UncleTyrone/Rebar") "updates only query UncleTyrone/Rebar"
+Assert-True ((Get-RebarUpdateRepo) -ceq "UncleTyrone/rebar-main") "updates only query UncleTyrone/rebar-main"
 Assert-True ((Get-RebarUpdateUserAgent) -match '^Rebar-Launcher/') "user-agent starts with Rebar-Launcher"
 Assert-equal "Rebar-" (Get-RebarReleaseTagPrefix) "product tags use the Rebar- prefix"
 $links = @(Get-RebarCommunityLinks)

@@ -264,7 +264,7 @@ function Get-ProfileDefaultId($Profiles) {
     # Series X with keyboard and mouse when there is one, else the first.
     $list = @($Profiles)
     if ($list.Count -eq 0) { return "" }
-    foreach ($p in $list) { if ($p.Console -eq "series-x" -and $p.Label -match '(?i)keyboard') { return [string]$p.Id } }
+    foreach ($p in $list) { if ($p.Console -eq "series-s" -and $p.Label -match '(?i)keyboard') { return [string]$p.Id } }
     [string]$list[0].Id
 }
 
@@ -299,6 +299,13 @@ function Get-Reference([string]$AppRoot = "", [string]$Dir = "") {
         }
     }
     if ($profiles.Count -eq 0) { $warnings.Add("No profile batch file (a .bat with a rebar.exe run line) was found in '$Dir'.") }
+    if ($heap.Count -eq 0) {
+        # Pure vodka uses flagless `rebar.exe nv-profile` (sets NVIDIA shader heap bit directly).
+        $heap = @(
+            [pscustomobject]@{ Mb = 2048; MinVramGb = 12; Text = "NVIDIA shader heap via rebar.exe nv-profile (recommended for cards with 12 GB VRAM or more)." },
+            [pscustomobject]@{ Mb = 1024; MinVramGb = 8; Text = "NVIDIA shader heap via rebar.exe nv-profile (recommended for cards with 8 GB VRAM or more)." }
+        )
+    }
     $value = [pscustomobject]@{
         Dir = $Dir; Catalog = $catalog; Profiles = $profiles.ToArray(); HeapChoices = $heap
         DefaultProfile = (Get-ProfileDefaultId $profiles.ToArray()); Warnings = $warnings.ToArray()

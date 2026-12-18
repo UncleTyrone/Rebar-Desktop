@@ -162,8 +162,8 @@ Assert-False ((@((Get-LaunchCheck $cs $cf).Problems) -join " ") -match "PC is bu
     $gameExe = [IO.Path]::Combine($cf.GameDir, (Get-GameExeName))
     $profileRun = Get-ReferenceProfile (Get-Reference) ([string]$vbSettings.Preset)
 Assert-True ($script:vbArgs.StartsWith('run "' + $gameExe + '"')) "rebar.exe receives run <GameExe> first"
-Assert-True ($script:vbArgs -match '--console series-x' -and $script:vbArgs -match '--execute') "and the arguments the profile's own .bat line has (--console, --execute)"
-Assert-Equal ((Get-ProfileConsole $profileRun)) "series-x" "the default profile is a Series X one"
+Assert-True ($script:vbArgs -match '--console series-s' -and $script:vbArgs -match '--execute') "and the arguments the profile's own .bat line has (--console, --execute)"
+Assert-Equal ((Get-ProfileConsole $profileRun)) "series-s" "the default profile is a Series S one"
     Assert-True ($null -ne $script:vbEnv -and $script:vbEnv["REBAR_GAME_DIR"] -eq $cf.GameDir -and $script:vbEnv["REBAR_CACHE_DIR"] -eq $cf.CacheDir -and $script:vbEnv["REBAR_DATA_DIR"] -eq $cf.DataDir) "rebar.exe receives the folders"
 Assert-True ($script:vbEnv.Contains("REBAR_CONTROLS") -and $script:vbEnv["REBAR_CONTROLS"] -eq (Get-ProfileEnvironment $profileRun $cf)["REBAR_CONTROLS"]) "and the profile's recommended environment"
 }

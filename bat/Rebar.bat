@@ -293,11 +293,8 @@ exit /b 0
 rem  The part that must run elevated: apply, then verify.
 :do_step2
 echo.
-call :say "  Applying NVIDIA profile (shader heap in MiB): " RBAT_PARAM
+echo  Applying NVIDIA shader heap driver profile...
 echo.
-"%RBAT_EXE%" nv-profile --mb %RBAT_PARAM%
-echo.
-echo  Verifying current status:
 "%RBAT_EXE%" nv-profile
 exit /b 0
 

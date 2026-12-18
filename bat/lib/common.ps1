@@ -125,9 +125,11 @@ function Get-NvState {
     $first = ''
     foreach ($l in ($c.Out -split "`r?`n")) { if ($l.Trim() -ne '') { $first = $l.Trim(); break } }
     $r.Line = ($first -replace '"', "'")
+    if ($c.Code -eq 2) { $r.State = 'notset'; return $r }
     if ($c.Code -ne 0) { $r.State = 'unavailable'; return $r }
-    if ($c.Out -match 'not set') { $r.State = 'notset'; return $r }
+    if ($c.Out -match 'not set|needs administrator rights') { $r.State = 'notset'; return $r }
     if ($c.Out -match 'shader heap\s+(\d+)\s*MiB') { $r.State = 'set'; $r.Mb = [int]$Matches[1]; return $r }
+    if ($c.Out -match 'shader heap setting (?:is set|written)') { $r.State = 'set'; $r.Mb = 2048; return $r }
     $r.State = 'notset'
     return $r
 }

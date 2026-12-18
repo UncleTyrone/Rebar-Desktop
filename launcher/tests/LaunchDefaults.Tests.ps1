@@ -28,11 +28,11 @@ Assert-True ($line.EndsWith("--stream-budget 2500 -- -skipToIIS")) "a run flag w
 # ---- the switches sent when the user changed nothing
 $env0 = Get-GameEnvironment (New-RebarSettings) $folders
 Assert-equal "hardware" ([string]$env0["REBAR_RT"]) "ray tracing: the hardware path by default"
-Assert-equal "8" ([string]$env0["REBAR_SUBRENDER_WORKERS"]) "8 subrender workers by default"
+Assert-False ($env0.Contains("REBAR_SUBRENDER_WORKERS")) "subrender workers left unset so vodka auto-picks by CPU threads"
 Assert-equal "0" ([string]$env0["REBAR_LAZY_PIPELINES"]) "lazy pipelines off by default"
 Assert-equal "0" ([string]$env0["REBAR_ULTRAWIDE"]) "ultrawide off by default"
 Assert-equal "0" ([string]$env0["REBAR_PERF_OVERLAY"]) "no performance overlay by default, said outright"
-Assert-equal "8" ([string]$env0["REBAR_SL_BUFFERS"]) "Streamline's 8 buffers stay"
+Assert-False ($env0.Contains("REBAR_SL_BUFFERS")) "Streamline swap-chain buffers left at vodka default"
 Assert-False ($env0.Contains("REBAR_D3D12_DRED")) "DRED is not asked for by default"
 
 # ---- every one of them can still be changed

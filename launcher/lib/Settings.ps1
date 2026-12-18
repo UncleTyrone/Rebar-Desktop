@@ -350,11 +350,6 @@ function Get-SystemRecommendations($Facts) {
         }
         if ($gpu -match 'RTX\s*50\d\d') { & $add "REBAR_FRAME_GENERATION" "4x" "An RTX 50 card can generate three frames for every frame the game renders. 4x is the minimum worth running; higher is fine." $true }
         elseif ($gpu -match 'RTX\s*40\d\d') { & $add "REBAR_FRAME_GENERATION" "2x" "An RTX 40 card can generate one frame for every frame the game renders." $true }
-        if ($gpu -match 'RTX\s*[45]0\d\d') {
-            # The layer's own pacing judders at 3x and more (larp #1905, #2472); Streamline paces DLSS-G
-            # itself, and needs 8 swap chain buffers for multi frame generation (with 4 it shows 1x).
-            & $add "REBAR_FG_BACKEND" "streamline" "NVIDIA Streamline spaces the generated frames out evenly. The layer's own path does not, so at 3x and above motion judders and fast camera turns look choppy."
-        }
     } elseif ($gpu -match 'AMD|Radeon') {
         & $add "REBAR_UPSCALER" "fsr" "An AMD card: FSR upscales."
     }
@@ -397,19 +392,16 @@ function Get-LauncherRecommendations($Facts = $null) {
 }
 
 function Get-LauncherDefaultSwitches {
-    # Switches every profile gets from the launcher on any PC, without a question: they are in the
-    # switch list from the start, and the user can still change or remove them.
-    #   REBAR_SL_BUFFERS=8: Streamline's swap chain with room for multi frame generation's frames
-    #   (with the default 4 it shows only the rendered ones); used only by the Streamline backend.
-    # The rest are the start options the downstream's launcher passes on every start (its defaults,
-    # written out so a start never depends on what the engine does when a switch is unset):
-    #   REBAR_RT=hardware, REBAR_SUBRENDER_WORKERS=8, REBAR_LAZY_PIPELINES=0, REBAR_ULTRAWIDE=0.
+    # Exact vodka launch defaults (sources/vodka/launcher/src-tauri/src/config.rs + environment.rs):
+    # REBAR_SUBRENDER_WORKERS is left unset so vodka auto-picks by CPU threads; REBAR_SL_BUFFERS is
+    # left unset so vodka keeps its RTX 50 flip-metering default (2); REBAR_PERF_OVERLAY=0 is sent
+    # by FpsOverlay/ShowPanel ($false by default).
     [ordered]@{
-        REBAR_SL_BUFFERS        = "8"
-        REBAR_RT                = "hardware"
-        REBAR_SUBRENDER_WORKERS = "8"
-        REBAR_LAZY_PIPELINES    = "0"
-        REBAR_ULTRAWIDE         = "0"
+        REBAR_RT                  = "hardware"
+        REBAR_LAZY_PIPELINES      = "0"
+        REBAR_ULTRAWIDE           = "0"
+        REBAR_OVERLAY_THEME       = "ember"
+        REBAR_DS_TRIGGER_STRENGTH = "strong"
     }
 }
 
@@ -567,7 +559,7 @@ function New-RebarSettings {
     # shots every 30 s once both are on), guard 0.6 GB, no machine locks configured, saves backed
     # up before each launch (newest 10 kept).
     $settings = [ordered]@{
-        Exe = ""; Preset = ""; Console = ""; KeepLogs = $false; AdvancedLogging = $false; LogLevel = "warn"
+        Exe = ""; Preset = ""; Console = ""; KeepLogs = $false; AdvancedLogging = $false; LogLevel = "info"
         # Player 1 keeps Folders.DataDir; 2-4 get <DataDir>-profileN.
         Player = "1"
         SaveChoice = "keep"; Evidence = $false; ShotEvery = 30; GuardOn = $true; GuardGB = 0.6
@@ -1491,7 +1483,7 @@ function Get-GameGroups {
     # order they are shown. A documented switch named in no category goes to "other", last.
     @(
         [pscustomobject]@{ id = "display"; title = "Display"; blurb = "Output size, window, frame-rate cap, HDR, ultrawide and brightness."; keys = @(
-                "REBAR_RESOLUTION", "REBAR_DISPLAY_MODE", "REBAR_ULTRAWIDE", "REBAR_FRAME_RATE", "REBAR_HDR", "REBAR_HDR_PAPER_WHITE", "REBAR_HDR_MAX_NITS", "REBAR_EXPOSURE",
+                "REBAR_RESOLUTION", "REBAR_DISPLAY_MODE", "REBAR_ULTRAWIDE", "REBAR_FRAME_RATE", "REBAR_HDR", "REBAR_HDR_PAPER_WHITE", "REBAR_HDR_MAX_NITS", "REBAR_EXPOSURE", "REBAR_EXPOSURE_WAIT",
                 "REBAR_NO_TEARING", "REBAR_STRETCH", "REBAR_BORDERLESS_STRETCH", "REBAR_BORDERLESS_COMPOSED", "REBAR_BORDERLESS_EXACT", "REBAR_DARK_TITLE",
                 "REBAR_EVEN_PACING",
                 "REBAR_VSYNC") },
@@ -1507,10 +1499,11 @@ function Get-GameGroups {
                 "REBAR_FSR_PROXY", "REBAR_FSR_PROXY_UI") },
         [pscustomobject]@{ id = "picture"; title = "Picture"; blurb = "Texture detail, HUD, first-person, postFX (DoF, vignette, dark edges, heat haze) and overlay theme."; keys = @(
                 "REBAR_TEXTURE_DETAIL", "REBAR_HUD_PLACEMENT", "REBAR_HUD_SCALE", "REBAR_FIRST_PERSON",
-                "REBAR_DEPTH_OF_FIELD", "REBAR_VIGNETTE", "REBAR_AIM_VIGNETTE", "REBAR_DARK_EDGES", "REBAR_HEAT_HAZE", "REBAR_OVERLAY_THEME", "REBAR_PANEL_SCALE") },
+                "REBAR_DEPTH_OF_FIELD", "REBAR_VIGNETTE", "REBAR_AIM_VIGNETTE", "REBAR_DARK_EDGES", "REBAR_HEAT_HAZE", "REBAR_OVERLAY_THEME",
+                "REBAR_PANEL_SCALE", "REBAR_PANEL_OPACITY", "REBAR_PANEL_CORNER", "REBAR_PANEL_COLOR", "REBAR_PANEL_SMALL_DETAIL") },
         [pscustomobject]@{ id = "controls"; title = "Controls"; blurb = "Keyboard and mouse or a pad, button prompts, mouse feel and driving, and the DualSense: adaptive triggers, haptics, light bar and touchpad."; keys = @(
                 "REBAR_CONTROLS", "REBAR_DUALSENSE", "REBAR_MNK", "REBAR_MNK_BINDINGS", "REBAR_PROMPTS", "REBAR_MOUSE_SENS", "REBAR_ADS_SENS", "REBAR_MOUSE_INVERT_Y", "REBAR_MOUSE_CAMERA", "REBAR_MOUSE_RAW_THREAD", "REBAR_TURN_LIMIT", "REBAR_WALK_SCALE",
-                "REBAR_LMB_MELEE", "REBAR_WHEEL_SCROLL_INVERT", "REBAR_WHEEL_RADIAL_PANELS", "REBAR_MAP_MOUSE", "REBAR_KEYBOARD_DRIVING", "REBAR_VEHICLE_AUTO_CENTER", "REBAR_STICK_DRAG_RANGE",
+                "REBAR_LMB_MELEE", "REBAR_WHEEL_SCROLL_INVERT", "REBAR_WHEEL_RADIAL_PANELS", "REBAR_MAP_MOUSE", "REBAR_MAP_DRAG_SENS", "REBAR_KEYBOARD_DRIVING", "REBAR_VEHICLE_AUTO_CENTER", "REBAR_STICK_DRAG_RANGE",
                 "REBAR_WALK_KEY", "REBAR_FLIGHT_MOUSE",
                 "REBAR_DS_TRIGGERS", "REBAR_DS_TRIGGER_STRENGTH", "REBAR_DS_TRIGGER_RUMBLE", "REBAR_DS_HAPTICS", "REBAR_HAPTICS_GAIN_DB", "REBAR_DS_LIGHTBAR", "REBAR_DS_TOUCHPAD",
                 "REBAR_DS_SDL", "REBAR_SMOOTH_STEERING", "REBAR_HIDE_PAD_CURSOR") },
@@ -1534,11 +1527,13 @@ function Get-GameGroups {
                 "REBAR_ALIAS_DIRECT", "REBAR_ARENA_KEEP", "REBAR_OPT_FEED_UNLOCKED", "REBAR_INFLATE", "REBAR_OPUS", "REBAR_THROTTLE_NV_COMPILER",
                 "REBAR_OPT_RECORD_PRIORITY", "REBAR_OPT_SKIP_UNTOUCHED_LISTS", "REBAR_THIN_EARLY_PRIORITY", "REBAR_THIN_LARGEST_FIRST",
                 "REBAR_UPLOAD_ARENA_SHARED", "REBAR_UPLOAD_ARENA_AHEAD", "REBAR_UPLOAD_HEAP_RETAIN", "REBAR_HEAP_GROW_ONE", "REBAR_ASYNC_RESIDENT", "REBAR_MIPS_READ_POOL",
-                "REBAR_SHADOW_SLABS", "REBAR_TEXTURE_ALLOC_INFO_CACHE", "REBAR_TEXHEAP_FAST_SEARCH", "REBAR_ALIAS_LET_GO") },
+                "REBAR_SHADOW_SLABS", "REBAR_TEXTURE_ALLOC_INFO_CACHE", "REBAR_TEXHEAP_FAST_SEARCH", "REBAR_ALIAS_LET_GO",
+                "REBAR_D3D12_BACKGROUND", "REBAR_ALLOCATOR_PER_LIST", "REBAR_DSTORAGE_PRIORITY", "REBAR_COMMITTED_GUARD") },
         [pscustomobject]@{ id = "workarounds"; title = "Fixes"; blurb = "Fixes for the game (its stuck weather, its reverb and audio, its watchdog, ray tracing) and for particular cards and systems: NVIDIA, AMD, Wine."; keys = @(
                 "REBAR_WEATHER_FIX", "REBAR_DSP_REVERB", "REBAR_AUDIO_ASYNC", "REBAR_AUDIO_PRIORITY", "REBAR_AUDIO_BUFFER_MS", "REBAR_XMA_HOLD_MS", "REBAR_XMA_REFILL", "REBAR_XMA_PRIORITY",
                 "REBAR_TITLE_WATCHDOG", "REBAR_CVV", "REBAR_HOST_FLOAT", "REBAR_AMD_GLASS_PREPASS", "REBAR_PS_KEEP_WATERFALL", "REBAR_ALLOW_NO_RT", "REBAR_RT", "REBAR_RT_FAST_TRACE",
-                "REBAR_F16_NATIVE", "REBAR_INTERP_HIGH_HALF", "REBAR_MESH_EXACT",
+                "REBAR_F16_NATIVE", "REBAR_INTERP_HIGH_HALF", "REBAR_MESH_EXACT", "REBAR_MESH_REST",
+                "REBAR_INTEL_DEPTH16_AS_32", "REBAR_HOST_INTEL", "REBAR_GROUP_SYNC", "REBAR_LDS_WAVE_FENCE", "REBAR_TABLE_ATOMICS",
                 "REBAR_WINE_NO_SPARSE", "REBAR_WORKER_STACK_MB",
                 "REBAR_LOOP_EXIT", "REBAR_JOIN_EDGES", "REBAR_NO_LIVE_QUADS", "REBAR_COHERENT_VIEWS", "REBAR_BVH_FENCES", "REBAR_HOST_MAX_WAVE", "REBAR_HEAP_FIRST_LANE",
                 "REBAR_SAFE_MODE", "REBAR_SAFE_STRICT", "REBAR_DROP_UNBUILT_RT", "REBAR_KILLS_GO_ON", "REBAR_PLAIN_INTS", "REBAR_TILES_AFTER_COPIES", "REBAR_VIEW_AGE", "REBAR_LOOP_SHAPE_OFF") },
@@ -1546,7 +1541,7 @@ function Get-GameGroups {
                 "REBAR_DLSS_LOG", "REBAR_HAPTICS_LOG", "REBAR_PAD_EFFECTS_LOG", "REBAR_NO_ADVISOR", "REBAR_SESSION_WATCH", "REBAR_STALL_S", "REBAR_CARD_TIMES",
                 "REBAR_LOOP_REPORT", "REBAR_GPU_TIMING", "REBAR_STACKS_AT_KILL", "REBAR_MEMORY_ORPHANS", "REBAR_D3D12_DEBUG", "REBAR_AGILITY", "REBAR_BYTE_VIEWS",
                 "REBAR_NAME_OBJECTS", "REBAR_RT_WHOLE", "REBAR_CAPTURE_WORLD", "REBAR_CAPTURE_SCENE", "REBAR_CAPTURE_FULLRES", "REBAR_DUMP_TARGETS", "REBAR_PIX", "REBAR_PIX_MARKERS", "REBAR_MESH_EDGE_FLAGS",
-                "REBAR_CRASH_DUMP", "REBAR_OWNED_COPY_STATS", "REBAR_COMMITTED_RT_PLACED_TEST") },
+                "REBAR_CRASH_DUMP", "REBAR_OWNED_COPY_STATS", "REBAR_COMMITTED_RT_PLACED_TEST", "REBAR_MVFG_OFF") },
         [pscustomobject]@{ id = "other"; title = "Other"; blurb = "Documented switches not yet in a category."; keys = @() },
         [pscustomobject]@{ id = "ingame-view"; title = "In-game"; ini = $true; blurb = "The in-game menu's own options that no switch sets: field of view on foot and in vehicles, vignette, film grain, lens flares, motion blur, anti-aliasing, gamma. Saved to settings.ini, as F10 saves them."; keys = @() },
         [pscustomobject]@{ id = "ingame-quality"; title = "Quality"; ini = $true; blurb = "The game's own quality settings (shadows, lighting, water, textures, ray tracing, detail distances), which the console build has no menu for. The game reads each, but what it changes on a PC is not tested yet. Saved to settings.ini."; keys = @() }
@@ -1687,7 +1682,7 @@ function Get-IniRowTopic([string]$Key) {
     $k = $Key.ToLowerInvariant()
     if ($k.StartsWith("water_")) { return "water" }
     if ($k.StartsWith("rt_") -or $k -match '^(bvh_quality|reflection_quality|mirror_quality|ssro_sample_count)$') { return "raytracing" }
-    if ($k.StartsWith("texture_distance_")) { return "texture-distance" }
+    if ($k.StartsWith("texture_distance_") -or $k.StartsWith("tex_lod_scale_")) { return "texture-distance" }
     if ($k -match 'texture|decal|pom_quality') { return "textures" }
     if ($k -match 'shadow|light|illumination|volumetric|subsurface|alpha_transmission|timecycle') { return "light" }
     if ($k -match 'lod|distance|detail|tree|grass|imposter|vehicle_|cull|fur_|hair_|particle|deepsurface|damage|tessellation') { return "detail" }
@@ -1843,26 +1838,31 @@ function Get-RecommendedHeapChoice($Reference, [double]$VramGb) {
 function Test-NvidiaGpu([string]$Gpu) { $Gpu -match 'NVIDIA|GeForce|RTX|GTX|Quadro' }
 
 function ConvertFrom-NvProfileStatus([string]$Text) {
-    # The shader heap `rebar.exe nv-profile` reports, in MiB: 0 for the driver's default ("not set"),
-    # -1 when the text says neither (no NVIDIA driver, an error). With several exes listed, the smallest.
+    # The shader heap `rebar.exe nv-profile` reports, in MiB: 0 for not set / needs admin,
+    # -1 when unknown or non-NVIDIA. Recognizes vodka's flagless nv-profile output as well as
+    # legacy `shader heap N MiB` text.
     $best = -1
     foreach ($line in ($Text -split "`r?`n")) {
         $mb = -1
         $m = [regex]::Match($line, 'shader heap (\d+) MiB')
         if ($m.Success) { $mb = [int]$m.Groups[1].Value }
-        elseif ($line -match 'shader heap not set|heap not set \(the driver') { $mb = 0 }
+        elseif ($line -match 'shader heap setting (?:is set|written)') { $mb = 2048 }
+        elseif ($line -match 'shader heap not set|heap not set \(the driver|writing the shader heap setting needs administrator rights') { $mb = 0 }
         if ($mb -ge 0 -and ($best -lt 0 -or $mb -lt $best)) { $best = $mb }
     }
     $best
 }
 
 function Get-NvHeapMb([string]$Exe) {
-    # The NVIDIA driver shader heap rebar.exe gets now, read with `rebar.exe nv-profile` (no
-    # administrator rights needed to read). 0 = the driver's default 512 MiB; -1 = unknown.
+    # The NVIDIA driver shader heap status for rebar.exe, read with `rebar.exe nv-profile` (no
+    # administrator rights needed to check). Exit 0 = set, exit 2 = needs admin (not set -> 0),
+    # exit 3/1 = non-NVIDIA/error (-1).
     if ($Exe -eq "" -or -not [IO.File]::Exists($Exe)) { return -1 }
     try {
         $r = Invoke-RebarToolCapture $Exe "nv-profile" "" 20000
-        if ($r.TimedOut -or $r.ExitCode -ne 0) { return -1 }
+        if ($r.TimedOut) { return -1 }
+        if ($r.ExitCode -eq 2) { return 0 }
+        if ($r.ExitCode -ne 0) { return -1 }
         return (ConvertFrom-NvProfileStatus ([string]$r.StdOut))
     } catch { return -1 }
 }
