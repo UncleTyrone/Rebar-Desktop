@@ -218,21 +218,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695"
 
 [[package]]
-name = "larp"
+name = "rebar"
 version = "0.7.7"
 dependencies = [
  "anyhow",
  "blake3",
  "clap",
- "larp-core",
- "larp-game",
- "larp-gpu",
- "larp-hle",
- "larp-loader",
- "larp-pe",
- "larp-shader",
- "larp-tracy",
- "larp-ultrawide",
+ "rebar-core",
+ "rebar-game",
+ "rebar-gpu",
+ "rebar-hle",
+ "rebar-loader",
+ "rebar-pe",
+ "rebar-shader",
+ "rebar-tracy",
+ "rebar-ultrawide",
  "memchr",
  "mimalloc",
  "tracing",
@@ -240,7 +240,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "larp-core"
+name = "rebar-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -250,26 +250,26 @@ dependencies = [
 ]
 
 [[package]]
-name = "larp-deflate"
+name = "rebar-deflate"
 version = "0.1.0"
 dependencies = [
  "cc",
 ]
 
 [[package]]
-name = "larp-formats"
+name = "rebar-formats"
 version = "0.1.0"
 dependencies = [
  "fast-bcpack",
 ]
 
 [[package]]
-name = "larp-game"
+name = "rebar-game"
 version = "0.1.0"
 dependencies = [
- "larp-core",
- "larp-formats",
- "larp-loader",
+ "rebar-core",
+ "rebar-formats",
+ "rebar-loader",
  "memchr",
  "thiserror",
  "tracing",
@@ -278,16 +278,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "larp-gpu"
+name = "rebar-gpu"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "blake3",
  "cc",
- "larp-formats",
- "larp-pipeline",
- "larp-shader",
- "larp-tracy",
+ "rebar-formats",
+ "rebar-pipeline",
+ "rebar-shader",
+ "rebar-tracy",
  "smallvec",
  "tracing",
  "windows",
@@ -296,19 +296,19 @@ dependencies = [
 ]
 
 [[package]]
-name = "larp-hle"
+name = "rebar-hle"
 version = "0.1.0"
 dependencies = [
  "blake3",
- "larp-core",
- "larp-deflate",
- "larp-formats",
- "larp-game",
- "larp-gpu",
- "larp-loader",
- "larp-opus",
- "larp-pe",
- "larp-tracy",
+ "rebar-core",
+ "rebar-deflate",
+ "rebar-formats",
+ "rebar-game",
+ "rebar-gpu",
+ "rebar-loader",
+ "rebar-opus",
+ "rebar-pe",
+ "rebar-tracy",
  "opus-pure",
  "tracing",
  "windows",
@@ -317,29 +317,29 @@ dependencies = [
 ]
 
 [[package]]
-name = "larp-loader"
+name = "rebar-loader"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "blake3",
  "iced-x86",
- "larp-core",
- "larp-pe",
- "larp-tracy",
+ "rebar-core",
+ "rebar-pe",
+ "rebar-tracy",
  "thiserror",
  "tracing",
  "windows-sys",
 ]
 
 [[package]]
-name = "larp-opus"
+name = "rebar-opus"
 version = "0.1.0"
 dependencies = [
  "cc",
 ]
 
 [[package]]
-name = "larp-pe"
+name = "rebar-pe"
 version = "0.1.0"
 dependencies = [
  "object",
@@ -347,22 +347,22 @@ dependencies = [
 ]
 
 [[package]]
-name = "larp-pipeline"
+name = "rebar-pipeline"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "blake3",
- "larp-core",
- "larp-tracy",
+ "rebar-core",
+ "rebar-tracy",
  "tracing",
 ]
 
 [[package]]
-name = "larp-shader"
+name = "rebar-shader"
 version = "0.1.0"
 dependencies = [
  "blake3",
- "larp-tracy",
+ "rebar-tracy",
  "thiserror",
  "windows",
  "windows-sys",
@@ -370,7 +370,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "larp-tracy"
+name = "rebar-tracy"
 version = "0.1.0"
 dependencies = [
  "tracy-client",
@@ -379,7 +379,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "larp-ultrawide"
+name = "rebar-ultrawide"
 version = "0.1.0"
 dependencies = [
  "miniz_oxide",

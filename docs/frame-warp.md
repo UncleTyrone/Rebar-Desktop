@@ -1,16 +1,16 @@
 # Frame Warp experiments
 
-VODKA uses NVIDIA NGX directly for Frame Warp. It looks for the optional `nvngx_latewarp.dll` at startup (available as a 1-click SHA-256-verified download in the launcher under **System -> Get Runtimes**, or via `scripts/get-runtimes.ps1 -Components DLSSLATEWARP`). The Streamline Latewarp bridge is unnecessary.
+REBAR uses NVIDIA NGX directly for Frame Warp. It looks for the optional `nvngx_latewarp.dll` at startup (available as a 1-click SHA-256-verified download in the launcher under **System -> Get Runtimes**, or via `scripts/get-runtimes.ps1 -Components DLSSLATEWARP`). The Streamline Latewarp bridge is unnecessary.
 
-Frame Warp stays off by default. Turn it on with `frame_warp = on` in `settings.ini` or live in F10 under Picture. It needs an NVIDIA RTX card, `nvngx_latewarp.dll` in `dlss/` or `streamline/` (or beside `vodka.exe`) and an active upscaler. It works alone and, experimentally, with DLSS Frame Generation. FSR and XeSS frame generation take no distortion field, so the warp pauses while either runs. `frame_warp_reach` (F10, 1.0 to 4.0 degrees, default 1.9) caps the turn per frame before the third-person, vehicle, frame-rate and zoom limits. Values above 1.9 leave NGX's clean single-pass gather kernel and can smear screen edges.
+Frame Warp stays off by default. Turn it on with `frame_warp = on` in `settings.ini` or live in F10 under Picture. It needs an NVIDIA RTX card, `nvngx_latewarp.dll` in `dlss/` or `streamline/` (or beside `rebar.exe`) and an active upscaler. It works alone and, experimentally, with DLSS Frame Generation. FSR and XeSS frame generation take no distortion field, so the warp pauses while either runs. `frame_warp_reach` (F10, 1.0 to 4.0 degrees, default 1.9) caps the turn per frame before the third-person, vehicle, frame-rate and zoom limits. Values above 1.9 leave NGX's clean single-pass gather kernel and can smear screen edges.
 
 ## Attribution
 
 - The online axis calibrator and trust gate are ported from `chasmlol/reflex2-framewarp-reshade`.
-- The camera controls, mirrored margins and field experiment adapt [tomk134's fw4 patch](https://github.com/tomk134/vodka-fw/tree/02792df2492a711c77b4903384f251dcb30741f6) for VODKA's presentation path.
-- The stick velocity predictor, the mouse slow-pan smoother, warp timing normalization, the slow-turn fade, the eased calibrator weight and the enabled-mode defaults are adapted from [tomk134/vodka-fw Build 21](https://github.com/tomk134/vodka-fw/blob/0ede3b2/patches/vodka-v0.7.3-framewarp.patch) (commit `0ede3b2`) by tomk134 (`tomgks#1371` on Fluxer). Both tomk134 sources are GPL-3.0-or-later, the same license as VODKA.
+- The camera controls, mirrored margins and field experiment adapt [tomk134's fw4 patch](https://github.com/tomk134/rebar-fw/tree/02792df2492a711c77b4903384f251dcb30741f6) for REBAR's presentation path.
+- The stick velocity predictor, the mouse slow-pan smoother, warp timing normalization, the slow-turn fade, the eased calibrator weight and the enabled-mode defaults are adapted from [tomk134/rebar-fw Build 21](https://github.com/tomk134/rebar-fw/blob/0ede3b2/patches/rebar-v0.7.3-framewarp.patch) (commit `0ede3b2`) by tomk134 (`tomgks#1371` on Fluxer). Both tomk134 sources are GPL-3.0-or-later, the same license as REBAR.
 
-VODKA keeps its own analytic rotation field, fence-leased mirrored margin, warp work lifetime and tag-failure policy instead of the Build 21 inline versions. It does not include Build 21's draw ahead, truekeys mouse hook or 6x DLSS-G. It also clears all predictor state after a camera cut, reset or missed present. Build 21 kept the stick rate across a missed present.
+REBAR keeps its own analytic rotation field, fence-leased mirrored margin, warp work lifetime and tag-failure policy instead of the Build 21 inline versions. It does not include Build 21's draw ahead, truekeys mouse hook or 6x DLSS-G. It also clears all predictor state after a camera cut, reset or missed present. Build 21 kept the stick rate across a missed present.
 
 ## Defaults and overrides
 
@@ -18,14 +18,14 @@ The defaults below apply once Frame Warp is on. Set environment overrides before
 
 | Variable | Default | Effect |
 | --- | --- | --- |
-| `LARP_FRAME_WARP_ORBIT` | 0 | Scales third-person translation from 0 to 1. At 0 the warp turns the view around the eye: nothing inside the picture is uncovered, and near objects lean with the turn by at most the warp's angle. At 1 the eye orbits the inferred pivot and leaves a dotted strip beside the character. |
-| `LARP_FRAME_WARP_PITCH` | 0 | Scales the predicted stick pitch from 0 to 1. A stick pushed sideways is rarely level, and a self-levelling third-person camera ignores that small pitch. Without this limit the warp shows a band without picture at the top or bottom of the screen. Mouse pitch and a newer view's measured pitch remain intact. |
-| `LARP_FRAME_WARP_EDGE_PAD` | 96 | Mirrors color and depth at each edge before warping and crops afterward. Values are output pixels per edge, rounded down to multiples of 8 and capped at 256. `0` disables. Mirrored edges can briefly duplicate objects at the screen edge. |
-| `LARP_FRAME_WARP_WITH_FG` | 1 | Warps the frame DLSS Frame Generation generates from. `0`, `off`, `false` or `no` pauses the warp while DLSS-G runs. |
-| `LARP_FRAME_WARP_FG_FIELD` | 1 | With DLSS-G, tags a bidirectional distortion field so generation matches the warped picture to unwarped depth and motion vectors. Forces rotation only. `0`, `off`, `false` or `no` sends the warped picture without a field. |
-| `LARP_FRAME_WARP_MAX_DEG` | 1.9 | The reach in degrees (0.5 to 15). Overrides `frame_warp_reach`. |
-| `LARP_FRAME_WARP_INPUT_DELAY_MS` | 0 | Reads mouse input this many milliseconds before the warp (0 to 50). |
-| `LARP_FRAME_WARP_TRACE` | unset | `1` logs every frame's observed, predicted and applied turn. |
+| `REBAR_FRAME_WARP_ORBIT` | 0 | Scales third-person translation from 0 to 1. At 0 the warp turns the view around the eye: nothing inside the picture is uncovered, and near objects lean with the turn by at most the warp's angle. At 1 the eye orbits the inferred pivot and leaves a dotted strip beside the character. |
+| `REBAR_FRAME_WARP_PITCH` | 0 | Scales the predicted stick pitch from 0 to 1. A stick pushed sideways is rarely level, and a self-levelling third-person camera ignores that small pitch. Without this limit the warp shows a band without picture at the top or bottom of the screen. Mouse pitch and a newer view's measured pitch remain intact. |
+| `REBAR_FRAME_WARP_EDGE_PAD` | 96 | Mirrors color and depth at each edge before warping and crops afterward. Values are output pixels per edge, rounded down to multiples of 8 and capped at 256. `0` disables. Mirrored edges can briefly duplicate objects at the screen edge. |
+| `REBAR_FRAME_WARP_WITH_FG` | 1 | Warps the frame DLSS Frame Generation generates from. `0`, `off`, `false` or `no` pauses the warp while DLSS-G runs. |
+| `REBAR_FRAME_WARP_FG_FIELD` | 1 | With DLSS-G, tags a bidirectional distortion field so generation matches the warped picture to unwarped depth and motion vectors. Forces rotation only. `0`, `off`, `false` or `no` sends the warped picture without a field. |
+| `REBAR_FRAME_WARP_MAX_DEG` | 1.9 | The reach in degrees (0.5 to 15). Overrides `frame_warp_reach`. |
+| `REBAR_FRAME_WARP_INPUT_DELAY_MS` | 0 | Reads mouse input this many milliseconds before the warp (0 to 50). |
+| `REBAR_FRAME_WARP_TRACE` | unset | `1` logs every frame's observed, predicted and applied turn. |
 
 At startup the log records the effective values in a `frame warp: effective tuning` line.
 
@@ -51,7 +51,7 @@ F10 and the expanded F9 panel report why the warp is or is not running:
 | `no latewarp DLL` | `nvngx_latewarp.dll` was not found. |
 | `NGX failed` | NGX or feature 15 failed. This stays for the session. See the log. |
 | `FG unsupported` | FSR or XeSS frame generation is running. |
-| `off with FG (env)` | DLSS-G is running and `LARP_FRAME_WARP_WITH_FG=0`. |
+| `off with FG (env)` | DLSS-G is running and `REBAR_FRAME_WARP_WITH_FG=0`. |
 | `field refused` | Streamline refused the distortion field. The warp pauses under DLSS-G until a resize. |
 | `off: stretched` | The picture is stretched to the window, which bypasses the warp. |
 
@@ -63,13 +63,13 @@ The field maps both directions between the original camera and the displayed cam
 
 [NVIDIA's Reflex 2 guide](https://www.nvidia.com/en-us/geforce/news/reflex-2-the-finals-pc-latency-optimization-guide/) lists a compatibility restriction with DLSS Frame Generation. The field follows the [Streamline normalized UV example](https://github.com/NVIDIA-RTX/Streamline/blob/v2.14.16/docs/ProgrammingGuideDLSS_G.md#54-bidirectional-distortion-field-buffer-generation-code-sample). [Issue 63](https://github.com/NVIDIA-RTX/Streamline/issues/63) concerns how the plugin interprets non-unit motion scales. The combination remains experimental.
 
-None of these settings changes the title's shader cache, pipeline blobs or warm manifest. `LARP_FRAME_WARP*` variables are runtime-only for the manifest. The two helper compute shaders compile on the first active warp.
+None of these settings changes the title's shader cache, pipeline blobs or warm manifest. `REBAR_FRAME_WARP*` variables are runtime-only for the manifest. The two helper compute shaders compile on the first active warp.
 
 ## Verification
 
 ```powershell
-cargo test --locked --offline -p larp-gpu --lib -- framewarp:: dlssfg::tests streamline::tests overlay::perf::tests pipeline::manifest::tests
-cargo test --locked --offline -p larp-gpu --lib framewarp::field::tests::gpu_rotation_and_identity_match_reference -- --ignored --nocapture --test-threads=1
+cargo test --locked --offline -p rebar-gpu --lib -- framewarp:: dlssfg::tests streamline::tests overlay::perf::tests pipeline::manifest::tests
+cargo test --locked --offline -p rebar-gpu --lib framewarp::field::tests::gpu_rotation_and_identity_match_reference -- --ignored --nocapture --test-threads=1
 ```
 
 The second command requires an NVIDIA D3D12 adapter. It checks both directions at every texel and checks for stale offsets on the next frame. It runs independently of the game and DLSS-G.

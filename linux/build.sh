@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Cross-build the Windows CLI and shader replacements from a Linux checkout.
-# Based on XiRIseven's #204 and LarpCity's Linux scripts.
+# Based on XiRIseven's #204 and Rebar's Linux scripts.
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
@@ -36,5 +36,5 @@ if [[ ${1:-} == --check-deps ]]; then
 fi
 
 export RUSTFLAGS=${RUSTFLAGS:--C target-cpu=x86-64-v3}
-cargo xwin build --locked --release --target "$target" -p larp
-printf 'Built %s/%s/release/vodka.exe and target/shader-replace/\n' "${CARGO_TARGET_DIR:-target}" "$target"
+cargo xwin build --locked --release --target "$target" -p rebar
+printf 'Built %s/%s/release/rebar.exe and target/shader-replace/\n' "${CARGO_TARGET_DIR:-target}" "$target"

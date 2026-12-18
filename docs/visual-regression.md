@@ -39,13 +39,13 @@ paths. Store reports directly in the private parent of the run directories.
 Stop on any failed collection. The collector prints the exact child path on success.
 
 ~~~powershell
-$run = './scripts/virage/run-vodka-virage.ps1'
+$run = './scripts/virage/run-rebar-virage.ps1'
 $common = @{SuiteRoot=$suite; VirageDir=$virage; GameExe=$game; RunsDir=$private;
             CacheDir=$seed; TitleSettingsDir=$settings; DlssDir=$runtime; RuntimeSha256=$runtimePin}
-$a = @{Executable=(Join-Path $stageA 'vodka.exe'); Inventory=$inventoryA}
-$b = @{Executable=(Join-Path $stageB 'vodka.exe'); Inventory=$inventoryB}
-$scored = 'vodka-gate'
-$visual = 'vodka-visual-all-zones'
+$a = @{Executable=(Join-Path $stageA 'rebar.exe'); Inventory=$inventoryA}
+$b = @{Executable=(Join-Path $stageB 'rebar.exe'); Inventory=$inventoryB}
+$scored = 'rebar-gate'
+$visual = 'rebar-visual-all-zones'
 $A1 = & $run @common @a -Role A -Track $scored
 $B1 = & $run @common @b -Role B -Track $scored
 $VA = & $run @common @a -Role A -Track $visual -CaptureVisuals -CaptureVideo
@@ -57,7 +57,7 @@ $result = Join-Path $private "$scored-comparison.json"
 python -I -B scripts/virage/review.py collect $A1 $B1 $VA $VA2 $VB --out $bundle
 ~~~
 
-Repeat the entire five-run set with **both** track variables set to **vodka-rain-gate**.
+Repeat the entire five-run set with **both** track variables set to **rebar-rain-gate**.
 Release proof requires both comparisons. The shorter visual-gate and fast-drive-visual
 presets are for diagnosis. Inspect indoor shadows, downtown day/night, 180 km/h
 streaming, abismo-key-road, atlantic-coast, emerald-spring and port-gellhorn-road.
@@ -96,7 +96,7 @@ with the nominal route duration so timing jitter cannot penalize equal counts.
 The 8 GB GPU requirement allows DXGI readings of at least 7500 MB.
 Tails use nearest rank on raw QPC differences. Low-sample p99.9 is flagged.
 Use --root for an explicit private reference root when needed. The optional outcomes
-adapter runs after publication. Fixture jobs set VODKA_EVIDENCE_FIXTURE=1.
+adapter runs after publication. Fixture jobs set REBAR_EVIDENCE_FIXTURE=1.
 
 ### Evidence adapter
 
@@ -112,7 +112,7 @@ measured regression and unverified for broken prerequisites. See the
 
 Store evidence.json beside the original run.json. Retain the merged game output
 in victory.log, separate recorder stdout and stderr and any declared port log.
-Each exact line includes VODKA_EVIDENCE followed by a space and one JSON object
+Each exact line includes REBAR_EVIDENCE followed by a space and one JSON object
 with event, pid, processStartUtc, utc and qpcNs. Emit effective with settings and
 payloadSha256, then startup and render phases in either order, sample records
 through the first interval past the measured window, then end. The parser in
@@ -125,18 +125,18 @@ shows the wire format. Synthetic routes are injected only in tests.
 
 1. Pin a release executable, an unchanged repeat of that executable and the candidate. Record version, source revision, binary and replacement hashes, GPU, driver, display, settings, seed, input script, camera path, cache state and environment overrides. Record shader and driver cache hits, queue drain and first world timing. Use isolated copies of the save and separate warm caches per build. Keep logs, settings, assets, captures and review images outside Git on the work drive.
 2. Use the saved prologue for repeatable scripted shots. Use the same profile, resolution, RT, upscaler, sharpening, frame generation, cap, VSync and camera as the comparison. First verify a normal warm start. Reject a mismatched scene, a missing pass, a dropped draw or indirect execution, or outstanding pipelines in the comparison interval. Record intentional cold-start or low-memory fault reproductions separately. Check the picture even if every pipeline counter looks healthy.
-3. For each visual run set the child process variables below. Use a new private directory each time. Capture the final back buffer to include the game's HUD. Leave `LARP_CAPTURE_SCENE` unset unless a separate scene-only check is specifically needed. The developer overlay may be drawn after readback.
+3. For each visual run set the child process variables below. Use a new private directory each time. Capture the final back buffer to include the game's HUD. Leave `REBAR_CAPTURE_SCENE` unset unless a separate scene-only check is specifically needed. The developer overlay may be drawn after readback.
 
 ```powershell
-$env:LARP_CAPTURE = $newDirectory
-$env:LARP_CAPTURE_FULLRES = '1'
-$env:LARP_CAPTURE_WORLD = '1'
-$env:LARP_CAPTURE_WORLD_EVERY = '12'
-$env:LARP_LOG = 'info'
+$env:REBAR_CAPTURE = $newDirectory
+$env:REBAR_CAPTURE_FULLRES = '1'
+$env:REBAR_CAPTURE_WORLD = '1'
+$env:REBAR_CAPTURE_WORLD_EVERY = '12'
+$env:REBAR_LOG = 'info'
 ```
 
 4. The world anchor is the first frame with at least 500 draws. Retain the log and original frame numbers. Review a contact sheet and match several recognizable shots by event, camera, subject position, animation and lighting. A fixed process age or absolute frame number is insufficient. Use a bounded search around the same event and record offsets. Never crop, register, recolor or warp inputs to hide differences. Reject unmatched shots.
-5. For motion, set `LARP_CAPTURE_FRAMES` to a short burst length and create an empty file named `now` inside the capture directory. The trigger schedules a burst starting two presents later. A single numeric value also names an absolute frame. Verify contiguous frame IDs and compare the same event at matching cadence. Align the start of each sequence once, then keep every frame in order. Separate camera movement, duplicate frames and capture stalls from actual rendered motion. Use capture-free frame intervals to assess stutter.
+5. For motion, set `REBAR_CAPTURE_FRAMES` to a short burst length and create an empty file named `now` inside the capture directory. The trigger schedules a burst starting two presents later. A single numeric value also names an absolute frame. Verify contiguous frame IDs and compare the same event at matching cadence. Align the start of each sequence once, then keep every frame in order. Separate camera movement, duplicate frames and capture stalls from actual rendered motion. Use capture-free frame intervals to assess stutter.
 6. Start a fresh process with all capture variables removed for timing. Never include the act of taking or encoding screenshots in FPS results.
 
 ## Compare and review
@@ -174,7 +174,7 @@ Keep the original timestamps, including their time zones. The capture meter repo
 
 Use a fresh private capture directory per run. A replay build records successful graphics pipeline keys in `phase-ready-graphics.txt` when the render phases finish loading. Compare these keys with earlier `capture: requested pipeline still unavailable` entries. The log records up to 128 distinct missing keys per process. A base miss can skip a draw. A quad mask miss can use the base pipeline and change coverage during a fade even if the draw counters stay clean. Flag both for review. Retain the interval counts and inspect the affected scene even when every expected key is present.
 
-To test selective preloading, use `LARP_LAZY_PIPELINES=1` with `LARP_LAZY_DRAWN_REPLAY=1` in the candidate only, keeping lazy mode enabled in the control. This opt-in experiment replays recorded graphics pipelines that have draw or mask history. It requires a populated creation and shader history and respects the preload memory limits. Record the switch separately from graphics settings. Use independent copies of the same starting cache for a performance comparison. Check the selected, unresolved and skipped counts, startup time and memory pressure alongside the first-use results. Keep the feature off by default until matched visual and performance checks pass.
+To test selective preloading, use `REBAR_LAZY_PIPELINES=1` with `REBAR_LAZY_DRAWN_REPLAY=1` in the candidate only, keeping lazy mode enabled in the control. This opt-in experiment replays recorded graphics pipelines that have draw or mask history. It requires a populated creation and shader history and respects the preload memory limits. Record the switch separately from graphics settings. Use independent copies of the same starting cache for a performance comparison. Check the selected, unresolved and skipped counts, startup time and memory pressure alongside the first-use results. Keep the feature off by default until matched visual and performance checks pass.
 
 Exit code 2 indicates incomplete input or an error. Exit code 0 means a report was generated. It does not approve the candidate. Check `report.json` for coverage and flags. The side-by-side PNGs show reference, unchanged control and candidate from left to right. The heatmap highlights excess RGB error above the unchanged control. The report includes mean absolute RGB differences, luminance structural similarity, local errors, worst coordinates and optional temporal differences. Keep thresholds fixed across a comparison. They are review aids, especially near moving silhouettes.
 

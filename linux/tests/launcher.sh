@@ -4,11 +4,11 @@ set -euo pipefail
 scripts=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
-package="$scratch/Vodka & Games"
+package="$scratch/Rebar & Games"
 game="$scratch/Title %1/game/game_scarlett_master.exe"
 mkdir -p "$package"/{linux,shader-replace} "$(dirname -- "$game")" "$scratch/bin" "$scratch/Proton"
 cp "$scripts"/{common,run,setup,build}.sh "$package/linux/"
-touch "$package/vodka.exe" "$game" "$scratch/Proton/proton"
+touch "$package/rebar.exe" "$game" "$scratch/Proton/proton"
 chmod +x "$scratch/Proton/proton"
 printf shader > "$package/shader-replace/0123456789abcdef.pixel.dxil"
 run=$package/linux/run.sh
@@ -40,19 +40,19 @@ cat > "$scratch/bin/umu-run" <<'STUB'
 #!/usr/bin/env bash
 set -eu
 printf '%s\0' "$@" > "$RECORD"
-printf '%s\n' "$PWD" "$WINEDLLOVERRIDES" "$LARP_DATA_DIR" "$LARP_CACHE_DIR" \
-    "$LARP_SHADER_REPLACE" "${PRESSURE_VESSEL_FILESYSTEMS_RW:-}" "${PROTONPATH:-}" "$WINEPREFIX" > "$RECORD.env"
-printf '%s\n' "${LARP_FSR_PATH:-}" "${LARP_DLSS_PATH:-}" "${LARP_MNK_BINDINGS:-}" > "$RECORD.paths"
-printf '%s\n' "${LARP_LOG_FILE:-}" > "$RECORD.log-path"
+printf '%s\n' "$PWD" "$WINEDLLOVERRIDES" "$REBAR_DATA_DIR" "$REBAR_CACHE_DIR" \
+    "$REBAR_SHADER_REPLACE" "${PRESSURE_VESSEL_FILESYSTEMS_RW:-}" "${PROTONPATH:-}" "$WINEPREFIX" > "$RECORD.env"
+printf '%s\n' "${REBAR_FSR_PATH:-}" "${REBAR_DLSS_PATH:-}" "${REBAR_MNK_BINDINGS:-}" > "$RECORD.paths"
+printf '%s\n' "${REBAR_LOG_FILE:-}" > "$RECORD.log-path"
 exit "${STATUS:-0}"
 STUB
 cp "$scratch/bin/umu-run" "$scratch/bin/wine"
 chmod +x "$scratch/bin/"*
 export HOME="$scratch/home" PATH="$scratch/bin:/usr/bin:/bin" RECORD="$scratch/args"
-export PROTONPATH="$scratch/Proton" VODKA_RUNNER=proton WINEPREFIX="$scratch/prefix"
-export LARP_LINUX_DATA="$scratch/saves" LARP_LINUX_CACHE="$scratch/cache"
+export PROTONPATH="$scratch/Proton" REBAR_RUNNER=proton WINEPREFIX="$scratch/prefix"
+export REBAR_LINUX_DATA="$scratch/saves" REBAR_LINUX_CACHE="$scratch/cache"
 export WINEDLLOVERRIDES='test=n' PRESSURE_VESSEL_FILESYSTEMS_RW='/existing'
-unset CARGO_TARGET_DIR WINE LARP_GAME_EXE LARP_LOG_FILE
+unset CARGO_TARGET_DIR WINE REBAR_GAME_EXE REBAR_LOG_FILE
 cd -- "$scratch"
 
 reject() {
@@ -65,8 +65,8 @@ reject() {
     grep -Fq -- "$expected" "$scratch/error" || { cat "$scratch/error" >&2; exit 1; }
 }
 
-reject 'selected runtime changed' env VODKA_EXPECTED_CORE="$scratch/other.exe" bash "$setup" --install-compiler
-reject 'Missing Microsoft shader compiler' env VODKA_EXPECTED_CORE="$package/vodka.exe" bash "$setup" --check
+reject 'selected runtime changed' env REBAR_EXPECTED_CORE="$scratch/other.exe" bash "$setup" --install-compiler
+reject 'Missing Microsoft shader compiler' env REBAR_EXPECTED_CORE="$package/rebar.exe" bash "$setup" --check
 [[ ! -e $RECORD.curl ]]
 compiler=$package/d3dcompiler_47.dll
 printf private > "$package/D3DCompiler_47.dll"
@@ -84,7 +84,7 @@ reject 'Compiler checksum mismatch' env DLL=bad bash "$setup" --install-compiler
 bash "$setup" --install-compiler
 bash "$setup" --install-compiler
 [[ $(cat "$compiler") == compiler && $(wc -l < "$RECORD.curl") == 3 ]]
-if compgen -G "$package/.vodka-compiler.*" >/dev/null; then exit 1; fi
+if compgen -G "$package/.rebar-compiler.*" >/dev/null; then exit 1; fi
 
 bash "$setup" --check
 steam=$HOME/.local/share/Steam
@@ -124,7 +124,7 @@ expect_proton "$flatpak/compatibilitytools.d/GE-Proton12-2"
 PROTONPATH="$system/GE-Proton11-15" bash "$run" --print-env --config > "$scratch/discovered"
 grep -Fxq "PROTONPATH=$system/GE-Proton11-15" "$scratch/discovered"
 bash "$run" --print-env "$game" > "$scratch/env"
-grep -Fq 'LARP_SHADER_REPLACE=Z:' "$scratch/env"
+grep -Fq 'REBAR_SHADER_REPLACE=Z:' "$scratch/env"
 bash "$run" --print-env --prepare full 'Title %1' > "$scratch/preview"
 grep -Fq 'prepare-shaders ' "$scratch/preview"
 grep -Fq -- '--prepare-mode full' "$scratch/preview"
@@ -143,23 +143,23 @@ reject 'Do not forward --execute' bash "$run" --dry-run "$game" -- --console ser
 reject 'Do not forward --execute' bash "$run" --dry-run "$game" -- --execute=true
 reject 'missing or unreadable' bash "$run" "$scratch/absent"
 reject 'PROTONPATH' env PROTONPATH="$scratch/absent" bash "$run" --config
-reject 'separate directories' env LARP_LINUX_CACHE="$LARP_LINUX_DATA/cache" bash "$setup"
+reject 'separate directories' env REBAR_LINUX_CACHE="$REBAR_LINUX_DATA/cache" bash "$setup"
 reject 'absolute Linux path' env WINEPREFIX=relative bash "$setup"
 truncate -s 0 "$package"/shader-replace/*.dxil
 reject 'compiled shaders' bash "$setup"
 printf shader > "$package/shader-replace/0123456789abcdef.pixel.dxil"
-[[ ! -e $RECORD && ! -e $LARP_LINUX_DATA && ! -e $WINEPREFIX && ! -e $LARP_LINUX_CACHE ]]
+[[ ! -e $RECORD && ! -e $REBAR_LINUX_DATA && ! -e $WINEPREFIX && ! -e $REBAR_LINUX_CACHE ]]
 
 bash "$run" --dry-run 'Title %1' -- --console series-s -- --execute 'literal $HOME'
 mapfile -d '' -t args < "$RECORD"
-[[ ${#args[@]} == 8 && ${args[0]} == "Z:${package//\//\\}\\vodka.exe" && ${args[1]} == run ]]
+[[ ${#args[@]} == 8 && ${args[0]} == "Z:${package//\//\\}\\rebar.exe" && ${args[1]} == run ]]
 [[ ${args[2]} == "Z:${game//\//\\}" && ${args[3]} == --console && ${args[4]} == series-s ]]
 [[ ${args[5]} == -- && ${args[6]} == --execute && ${args[7]} == "literal \$HOME" ]]
-grep -Fxq "$LARP_LINUX_DATA" "$RECORD.env"
+grep -Fxq "$REBAR_LINUX_DATA" "$RECORD.env"
 grep -Fxq 'test=n;d3dcompiler_47=n' "$RECORD.env"
 grep -Fq '/existing' "$RECORD.env"
 rc=0
-STATUS=17 LARP_GAME_EXE="$game" bash "$run" || rc=$?
+STATUS=17 REBAR_GAME_EXE="$game" bash "$run" || rc=$?
 [[ $rc == 17 ]]
 mapfile -d '' -t args < "$RECORD"
 [[ ${#args[@]} == 4 && ${args[3]} == --execute ]]
@@ -171,7 +171,7 @@ check_prepare() {
     local bin_dir=$1 title_dir=$2 mode=$3
     local -a recorded
     mapfile -d '' -t recorded < "$RECORD"
-    [[ ${#recorded[@]} == 5 && ${recorded[0]} == "Z:${bin_dir//\//\\}\\vodka.exe" ]]
+    [[ ${#recorded[@]} == 5 && ${recorded[0]} == "Z:${bin_dir//\//\\}\\rebar.exe" ]]
     [[ ${recorded[1]} == prepare-shaders && ${recorded[2]} == "Z:${title_dir//\//\\}" ]]
     [[ ${recorded[3]} == --prepare-mode && ${recorded[4]} == "$mode" ]]
 }
@@ -182,7 +182,7 @@ for mode in full balanced fast; do
     cmp "$scratch/play.env" "$RECORD.env"
 done
 rc=0
-STATUS=23 LARP_GAME_EXE="$game" bash "$run" --prepare balanced || rc=$?
+STATUS=23 REBAR_GAME_EXE="$game" bash "$run" --prepare balanced || rc=$?
 [[ $rc == 23 ]]
 check_prepare "$package" "$game_dir" balanced
 literal="$scratch/Game \$(touch injected) & [1]"
@@ -190,48 +190,48 @@ mkdir -p "$literal"
 touch "$literal/game_scarlett_master.exe"
 bash "$run" --prepare full "$literal"
 check_prepare "$package" "$literal" full
-[[ ! -e $scratch/injected && ! -e $LARP_LINUX_DATA/injected ]]
+[[ ! -e $scratch/injected && ! -e $REBAR_LINUX_DATA/injected ]]
 
 # Proton can lose stderr. Keep the host path visible and pass a Windows path to the CLI.
 bash "$run" --config 2> "$scratch/notice"
-grep -Fq "$LARP_LINUX_CACHE/last-run.log" "$scratch/notice"
-grep -Fxq "Z:${LARP_LINUX_CACHE//\//\\}\\last-run.log" "$RECORD.log-path"
+grep -Fq "$REBAR_LINUX_CACHE/last-run.log" "$scratch/notice"
+grep -Fxq "Z:${REBAR_LINUX_CACHE//\//\\}\\last-run.log" "$RECORD.log-path"
 bash "$run" --print-env --config > "$scratch/preview"
-grep -Fxq "LARP_LOG_FILE=$(< "$RECORD.log-path")" "$scratch/preview"
-ln -s "$scratch/other" "$LARP_LINUX_CACHE/last-run.log"
+grep -Fxq "REBAR_LOG_FILE=$(< "$RECORD.log-path")" "$scratch/preview"
+ln -s "$scratch/other" "$REBAR_LINUX_CACHE/last-run.log"
 bash "$run" --config 2> "$scratch/notice"
 grep -Fxq '' "$RECORD.log-path"
-grep -Fq 'Skipping non-regular VODKA log' "$scratch/notice"
-unlink "$LARP_LINUX_CACHE/last-run.log"
-printf keep > "$LARP_LINUX_CACHE/last-run.log"
-LARP_LOG_FILE='' bash "$run" --config 2> "$scratch/notice"
+grep -Fq 'Skipping non-regular REBAR log' "$scratch/notice"
+unlink "$REBAR_LINUX_CACHE/last-run.log"
+printf keep > "$REBAR_LINUX_CACHE/last-run.log"
+REBAR_LOG_FILE='' bash "$run" --config 2> "$scratch/notice"
 grep -Fxq '' "$RECORD.log-path"
-grep -Fxq keep "$LARP_LINUX_CACHE/last-run.log"
+grep -Fxq keep "$REBAR_LINUX_CACHE/last-run.log"
 [[ $(< "$scratch/notice") != *last-run.log* ]]
-LARP_LOG_FILE='/run/media/deck/My Logs/session.log' bash "$run" --config
+REBAR_LOG_FILE='/run/media/deck/My Logs/session.log' bash "$run" --config
 grep -Fxq 'Z:\run\media\deck\My Logs\session.log' "$RECORD.log-path"
 grep -Fq '/run/media/deck/My Logs' "$RECORD.env"
-LARP_LOG_FILE='C:\logs\session.log' bash "$run" --config
+REBAR_LOG_FILE='C:\logs\session.log' bash "$run" --config
 grep -Fxq 'C:\logs\session.log' "$RECORD.log-path"
 
 # A direct launch can use either runtime location. Prepare must see the same one.
 fsr_loader=amd_fidelityfx_loader_dx12.dll
 mkdir -p "$game_dir/bin/fsr" "$package/fsr"
 touch "$game_dir/bin/fsr/$fsr_loader"
-env -u LARP_FSR_PATH bash "$run" "$game"
+env -u REBAR_FSR_PATH bash "$run" "$game"
 grep -Fxq "Z:${game_dir//\//\\}\\bin\\fsr" "$RECORD.paths"
 touch "$package/fsr/$fsr_loader"
-env -u LARP_FSR_PATH bash "$run" "$game"
+env -u REBAR_FSR_PATH bash "$run" "$game"
 grep -Fxq "Z:${package//\//\\}\\fsr" "$RECORD.paths"
-env -u LARP_FSR_PATH bash "$run" --prepare balanced "$game"
+env -u REBAR_FSR_PATH bash "$run" --prepare balanced "$game"
 grep -Fxq "Z:${package//\//\\}\\fsr" "$RECORD.paths"
-LARP_FSR_PATH= bash "$run" "$game"
+REBAR_FSR_PATH= bash "$run" "$game"
 [[ -z $(head -n 1 "$RECORD.paths") ]]
 
 # Absolute Linux overrides pass through the same Z: mapping as the game.
 # The paths need not exist for --print-env. No access to /run/media is needed.
-LARP_FSR_PATH='/run/media/deck/External Drive/fsr' LARP_DLSS_PATH='C:\native\dlss' \
-    LARP_MNK_BINDINGS="$scratch/my keys.ini" bash "$run" --config
+REBAR_FSR_PATH='/run/media/deck/External Drive/fsr' REBAR_DLSS_PATH='C:\native\dlss' \
+    REBAR_MNK_BINDINGS="$scratch/my keys.ini" bash "$run" --config
 grep -Fxq 'Z:\run\media\deck\External Drive\fsr' "$RECORD.paths"
 grep -Fxq 'C:\native\dlss' "$RECORD.paths"
 grep -Fxq "Z:${scratch//\//\\}\\my keys.ini" "$RECORD.paths"
@@ -240,43 +240,43 @@ grep -Fq '/run/media/deck/External Drive/fsr' "$RECORD.env"
 # Native launcher compatibility modes use the same normalization as --prepare.
 reject 'absolute Linux path' bash "$run" --translate 'Title %1'
 reject 'Invalid game path' bash "$run" "$game"$'\n'
-reject 'newlines' env LARP_LINUX_DATA="$scratch/data"$'\r' bash "$setup"
-reject 'absolute Linux' env LARP_FSR_PATH=relative bash "$run" --print-env "$game"
+reject 'newlines' env REBAR_LINUX_DATA="$scratch/data"$'\r' bash "$setup"
+reject 'absolute Linux' env REBAR_FSR_PATH=relative bash "$run" --print-env "$game"
 mapfile -d '' -t paths < <(bash "$setup" --print-layout)
-[[ ${paths[0]} == "$package/vodka.exe" && ${paths[1]} == "$package/shader-replace" ]]
-env -u LARP_LINUX_DATA -u LARP_LINUX_CACHE -u WINEPREFIX XDG_DATA_HOME=bad XDG_CACHE_HOME=bad \
+[[ ${paths[0]} == "$package/rebar.exe" && ${paths[1]} == "$package/shader-replace" ]]
+env -u REBAR_LINUX_DATA -u REBAR_LINUX_CACHE -u WINEPREFIX XDG_DATA_HOME=bad XDG_CACHE_HOME=bad \
     bash "$setup" --check > "$scratch/xdg"
-grep -Fxq "Saves: $HOME/.local/share/vodka/data" "$scratch/xdg"
-grep -Fxq "Cache: $HOME/.cache/vodka" "$scratch/xdg"
-[[ ! -e $HOME/.cache/vodka && ! -e $HOME/.local/share/vodka ]]
+grep -Fxq "Saves: $HOME/.local/share/rebar/data" "$scratch/xdg"
+grep -Fxq "Cache: $HOME/.cache/rebar" "$scratch/xdg"
+[[ ! -e $HOME/.cache/rebar && ! -e $HOME/.local/share/rebar ]]
 for mode in prepare-shaders translate; do
-    LARP_GAME_DIR=/wrong bash "$run" "--$mode" "$scratch/Title %1" -- --pipelines
+    REBAR_GAME_DIR=/wrong bash "$run" "--$mode" "$scratch/Title %1" -- --pipelines
     mapfile -d '' -t args < "$RECORD"
     [[ ${#args[@]} == 4 && ${args[1]} == "$mode" && ${args[2]} == "Z:${game_dir//\//\\}" && ${args[3]} == --pipelines ]]
 done
 pack="$scratch/external ' 日本 \$shader"
 mkdir "$pack"
 printf shader > "$pack/test.dxil"
-LARP_SHADER_REPLACE="$pack" LARP_MFG_UNLOCKER=/run/media/test/mfg/file.dll \
-    LARP_DLSS_INT8_DIR=/run/media/test/int8 bash "$run" --prepare-shaders "$game" -- --prepare-mode balanced
+REBAR_SHADER_REPLACE="$pack" REBAR_MFG_UNLOCKER=/run/media/test/mfg/file.dll \
+    REBAR_DLSS_INT8_DIR=/run/media/test/int8 bash "$run" --prepare-shaders "$game" -- --prepare-mode balanced
 grep -Fxq "Z:${pack//\//\\}" "$RECORD.env"
 grep -Eq '/run/media/test/mfg(:|$)' "$RECORD.env"
 grep -Fq '/run/media/test/int8' "$RECORD.env"
 
 # Also exercise a Linux source checkout with a custom Cargo target directory.
-touch "$package/.larp-root"
+touch "$package/.rebar-root"
 ln -s "$package" "$scratch/checkout"
-reject 'outside the checkout' env LARP_LINUX_DATA="$scratch/checkout/saves" bash "$setup"
+reject 'outside the checkout' env REBAR_LINUX_DATA="$scratch/checkout/saves" bash "$setup"
 export CARGO_TARGET_DIR="$scratch/custom target"
 bin=$CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release
 mkdir -p "$bin" "$package/target"
-mv "$package/vodka.exe" "$compiler" "$bin/"
+mv "$package/rebar.exe" "$compiler" "$bin/"
 mv "$package/shader-replace" "$package/target/"
 bash "$run" --config
 mapfile -d '' -t args < "$RECORD"
-[[ ${#args[@]} == 2 && ${args[0]} == "Z:${bin//\//\\}\\vodka.exe" && ${args[1]} == config ]]
+[[ ${#args[@]} == 2 && ${args[0]} == "Z:${bin//\//\\}\\rebar.exe" && ${args[1]} == config ]]
 
-export VODKA_RUNNER=wine
+export REBAR_RUNNER=wine
 reject 'initialized 64-bit' bash "$setup"
 mkdir -p "$WINEPREFIX"/{drive_c,dosdevices}
 ln -s / "$WINEPREFIX/dosdevices/z:"
@@ -294,7 +294,7 @@ for dll in d3d12 d3d12core dxgi; do fake_pe '' '\x64\x86' > "$bin/$dll.dll"; don
 bash "$run" --config
 grep -Fxq '' "$RECORD.log-path"
 grep -Fxq 'test=n;d3d12,d3d12core,dxgi=n;d3dcompiler_47=n' "$RECORD.env"
-LARP_LOG_FILE="$scratch/wine log.txt" bash "$run" --config
+REBAR_LOG_FILE="$scratch/wine log.txt" bash "$run" --config
 grep -Fxq "Z:${scratch//\//\\}\\wine log.txt" "$RECORD.log-path"
 bash "$run" "$game"
 cp "$RECORD.env" "$scratch/wine-play.env"
@@ -327,5 +327,5 @@ reject 'Cannot run DXC' env DXC=/bin/false bash "$build" --check-deps
 bash "$build" --check-deps
 [[ ! -e $RECORD.cargo ]]
 bash "$build"
-grep -Fxq 'xwin build --locked --release --target x86_64-pc-windows-msvc -p larp' "$RECORD.cargo"
+grep -Fxq 'xwin build --locked --release --target x86_64-pc-windows-msvc -p rebar' "$RECORD.cargo"
 echo 'Linux launcher checks passed.'

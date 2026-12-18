@@ -6,7 +6,7 @@ From the repository root in PowerShell, choose the checks that exercise the affe
 
 | Change | Check |
 | --- | --- |
-| One runtime area | `cargo test --locked -p larp-gpu --lib tile_copy_tests` is an example. Confirm the filter actually runs tests in the target checkout. |
+| One runtime area | `cargo test --locked -p rebar-gpu --lib tile_copy_tests` is an example. Confirm the filter actually runs tests in the target checkout. |
 | Runtime and CLI | `.\scripts\check.ps1 -Scope Runtime` |
 | Launcher | `.\scripts\check.ps1 -Scope Launcher` installs locked dependencies, runs frontend tests and builds the UI before Tauri tests. |
 | Packaging | `.\scripts\tests\build-release.ps1` uses temporary fixtures. |

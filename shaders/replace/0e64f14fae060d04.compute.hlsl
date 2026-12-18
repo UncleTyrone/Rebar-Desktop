@@ -26,7 +26,7 @@
 // round(63 sqrt(v)) << 2 | min(class, 3), where the console's is min(class, 3) << 6 | round(63 sqrt(v)), in every
 // store and read of it here; the tiled lighting reads the byte as a plain visibility (byte / 255), which the
 // console's layout breaks into blocks. The other replacements of the same atlas and its two translated writers
-// (e6ac855a4cddb16d and eb9a057a81d18c42, crates/larp-shader/src/emit/by_hash/code.rs) take the same layout.
+// (e6ac855a4cddb16d and eb9a057a81d18c42, crates/rebar-shader/src/emit/by_hash/code.rs) take the same layout.
 static uint _4225;
 static bool _20866;
 
@@ -5690,7 +5690,7 @@ void comp_main()
                     }
                     _19399 = _20951;
                 }
-                uint4 _19400 = _19379; // larp#3958: reuse pre-branch ballot
+                uint4 _19400 = _19379; // rebar#3958: reuse pre-branch ballot
                 uint _19401 = _19400.x;
                 uint _19403 = WaveReadLaneAt(_19399, firstbitlow(_19401));
                 uint _19412 = _19403 + countbits(_19401 & ((WaveGetLaneIndex() >= 32u) ? 4294967295u : ((1u << (WaveGetLaneIndex() & 31u)) - 1u)));
@@ -5737,7 +5737,7 @@ void comp_main()
                             }
                             _19465 = _20950;
                         }
-                        uint4 _19466 = _19447; // larp#3958: reuse pre-branch ballot
+                        uint4 _19466 = _19447; // rebar#3958: reuse pre-branch ballot
                         if (!_19417)
                         {
                             uint _19477 = min(asuint(asfloat(_54.Load<uint>((min((((_118 + 448u) >> 5u) << 2u), 2147483584u) >> 2u) * 4 + 0))), 999999u);

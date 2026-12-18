@@ -9,18 +9,18 @@ Read the relevant SKILL.md in [.agents/skills](../../.agents/skills) if your cli
 | Request | Skill |
 | --- | --- |
 | Resume or inherit work | `catch-up` summarizes, `modernize` checks relevance, `takeover` continues the original goal with author credit |
-| Handle a report or fork | `contribution-triage` checks eligibility, `vodka-investigate` traces a report, `vodka-upstream` compares source revisions |
-| Verify behavior | `verify-fix`, `vodka-shader-review`, `vodka-benchmark` |
-| Get an independent opinion | `sol-loop` for one bounded review, `council` routes to `vodka-council` for an explicitly requested panel |
+| Handle a report or fork | `contribution-triage` checks eligibility, `rebar-investigate` traces a report, `rebar-upstream` compares source revisions |
+| Verify behavior | `verify-fix`, `rebar-shader-review`, `rebar-benchmark` |
+| Get an independent opinion | `sol-loop` for one bounded review, `council` routes to `rebar-council` for an explicitly requested panel |
 | Prepare and follow a PR | `file-pr`, `leaving-pr-comments`, `babysit-pr` |
 | Deliver a change | `full-stop` leaves the merge to a human. `full-send` also handles a specifically authorized merge. |
-| Prepare a release or test | `vodka-release`, `vodka-playtest`, `vodka-cleanup` |
+| Prepare a release or test | `rebar-release`, `rebar-playtest`, `rebar-cleanup` |
 
 A workflow name never grants permission to publish, merge, overwrite or contact others. A coordinator records the target checkout and result, splits independent tasks, and gives workers ownership boundaries, forbidden side effects and an acceptance check. Keep the reviewed snapshot stable and give one person or agent control of hardware. Integrate the result against the original goal. Keep disagreements with evidence in the handoff.
 
 ## Choose the next verification step
 
-Run `node .github/scripts/pr-queue.mjs` with Node 24.2+ and an authenticated GitHub CLI from a trusted checkout. Use `--json` for the full inventory. The default repository is `skuza-oss/vodka`. Set `GITHUB_REPOSITORY` for a fork. The [daily digest](../../.github/workflows/pr-queue.yml) uses the same command on the default branch and writes only a workflow summary. A maintainer can also run it manually on that branch.
+Run `node .github/scripts/pr-queue.mjs` with Node 24.2+ and an authenticated GitHub CLI from a trusted checkout. Use `--json` for the full inventory. The default repository is `UncleTyrone/rebar-main`. Set `GITHUB_REPOSITORY` for a fork. The [daily digest](../../.github/workflows/pr-queue.yml) uses the same command on the default branch and writes only a workflow summary. A maintainer can also run it manually on that branch.
 
 1. Start with a reported failure or a change awaiting a workflow decision. Check shared issues for overlapping fixes before requesting more work. An issue link alone does not establish duplication. The digest shows up to 20 overlaps and 10 examples each for failures and action required, ordered by ancestry, open issue presence and number.
 2. Open the run and confirm the repository, exact head and current diff. `ACTION_REQUIRED` can indicate approval is pending. Inspect the actual banner and job history. Review workflow, dependency and build changes before a maintainer decides to run anything. Keep untrusted code off personal machines and privileged runners. Never approve from the report alone.

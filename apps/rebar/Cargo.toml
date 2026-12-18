@@ -1,0 +1,56 @@
+[package]
+name = "rebar"
+description = "Command-line front end: inspect, census, convert, run."
+version = "0.7.7"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "rebar"
+path = "src/main.rs"
+
+[dependencies]
+rebar-core.workspace = true
+rebar-pe.workspace = true
+rebar-loader.workspace = true
+rebar-hle.workspace = true
+rebar-shader = { workspace = true, features = ["host"] }
+rebar-game.workspace = true
+# Only for the diagnostics build's counting allocator (`main.rs` `HEAP`).
+rebar-gpu.workspace = true
+mimalloc.workspace = true
+anyhow.workspace = true
+blake3.workspace = true
+memchr.workspace = true
+clap.workspace = true
+walkdir.workspace = true
+rebar-tracy.workspace = true
+rebar-ultrawide.workspace = true
+tracing.workspace = true
+
+[features]
+replay = ["rebar-gpu/replay"]
+# Debug-level logs and the debugging switches (frame capture, stack dumps,
+# the host debug layer, scripted keys). Off in a plain release build.
+diagnostics = [
+    "rebar-core/diagnostics",
+    "rebar-gpu/diagnostics",
+    "rebar-hle/diagnostics",
+    "rebar-loader/diagnostics",
+    "rebar-shader/diagnostics",
+]
+# A Tracy profiler client (`rebar-tracy`): zones, frame marks, plots and
+# thread names for `tracy-profiler` or `tracy-capture` to read. Off in the
+# release and diag builds.
+tracy = ["rebar-tracy/tracy"]
+# NVIDIA's Aftermath on Windows (`rebar-gpu` `aftermath.rs`, `REBAR_AFTERMATH`): built only
+# when asked for (`--features aftermath`).
+aftermath = ["rebar-hle/aftermath"]
+# Periodically flush LLVM PGO counters during -Cprofile-generate training runs
+# (REBAR exits via TerminateProcess so atexit handlers do not run).
+pgo-flush = []
+
+[lints]
+workspace = true

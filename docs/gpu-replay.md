@@ -2,26 +2,26 @@
 
 Keep exact replay output checks. Before changing a default, follow the [visual regression procedure](visual-regression.md) on matched gameplay runs as well. Isolate capture overhead from scored frame times.
 
-Use `replay` to test a shader change on a private snapshot with the title closed. The first supported workload is VODKA's direct linear HDR RCAS pass after DLSS. The normal build omits the recorder, CLI, GPU timing and telemetry. A single pass can tell us whether that pass changed on one input. Only a separate matched gameplay run can establish a frame-rate gain.
+Use `replay` to test a shader change on a private snapshot with the title closed. The first supported workload is REBAR's direct linear HDR RCAS pass after DLSS. The normal build omits the recorder, CLI, GPU timing and telemetry. A single pass can tell us whether that pass changed on one input. Only a separate matched gameplay run can establish a frame-rate gain.
 
 ## Build and capture
 
 Use the Windows development environment for the usual runtime build, including its matching D3D12 runtime files. Add the feature when building the executable.
 
 ```powershell
-cargo build --locked --release -p larp --features replay
-cargo test --locked -p larp-gpu --features replay --lib sharpen::replay
+cargo build --locked --release -p rebar --features replay
+cargo test --locked -p rebar-gpu --features replay --lib sharpen::replay
 python -B -m unittest discover -s scripts/tests -p test_replay_stats.py
 ```
 
-Use a private scratch directory with free space for two uncompressed images, about 32 MiB together at 1080p. Keep captures, generated shaders and local paths out of source control and issue attachments. Use an isolated test data directory and cache for live captures. Confirm them with `vodka.exe config` before launching. Run the feature build from its own staging directory with the same adapter and settings as the workload of interest.
+Use a private scratch directory with free space for two uncompressed images, about 32 MiB together at 1080p. Keep captures, generated shaders and local paths out of source control and issue attachments. Use an isolated test data directory and cache for live captures. Confirm them with `rebar.exe config` before launching. Run the feature build from its own staging directory with the same adapter and settings as the workload of interest.
 
 ```powershell
-$work = Join-Path $env:TEMP 'vodka-replay'
+$work = Join-Path $env:TEMP 'rebar-replay'
 New-Item -ItemType Directory -Path $work -Force | Out-Null
-$env:LARP_REPLAY_CAPTURE = Join-Path $work 'scene.vkr'
-$env:LARP_REPLAY_AFTER = '900'
-$env:LARP_SHARPEN_RCAS_TILE = '0'
+$env:REBAR_REPLAY_CAPTURE = Join-Path $work 'scene.vkr'
+$env:REBAR_REPLAY_AFTER = '900'
+$env:REBAR_SHARPEN_RCAS_TILE = '0'
 ```
 
 Set DLSS, AMD RCAS and positive sharpening strength in the test profile. Use a scene with visible detail. The DLSS target must be linear RGBA16F. The HDR designation here refers to the internal render target. Start the title with the test executable from the same shell. The recorder skips the specified number of eligible dispatches (default 120), then captures one. Choose a new absolute path ending in `.vkr` each time. Wait for `RCAS replay capture saved` in the log, then close the game normally. Exclude the capture run from performance measurements because it includes copies, synchronization and disk writes.
@@ -31,7 +31,7 @@ Set DLSS, AMD RCAS and positive sharpening strength in the test profile. Use a s
 The following examples assume the checkout is the current directory and `$exe` points to the staged executable. Use a fresh output directory for every run.
 
 ```powershell
-Remove-Item Env:LARP_REPLAY_CAPTURE, Env:LARP_REPLAY_AFTER -ErrorAction SilentlyContinue
+Remove-Item Env:REBAR_REPLAY_CAPTURE, Env:REBAR_REPLAY_AFTER -ErrorAction SilentlyContinue
 & $exe replay "$work\scene.vkr" --out "$work\tiled" --blocks 24
 python -B scripts/replay_stats.py "$work\tiled\samples.csv" --output "$work\tiled\report.json"
 ```
@@ -72,7 +72,7 @@ The current runner conditions the GPU for about 900 ms before the two phases. A 
 
 ### Live direction check
 
-After offline equivalence, start a separate isolated run with `LARP_REPLAY_CAPTURE` unset, `LARP_SHARPEN_RCAS_TILE=0`, `LARP_CARD_TIMES=1` and `LARP_REPLAY_LIVE=1`. This option compares only the built-in tiled shader to the direct path. The feature build alternates identical-code and candidate blocks, reversing order every eight eligible dispatches. The game renders once per dispatch. The log reports each arm's ticks, queue frequency and sample count under `live RCAS dispatch timing`. Divide ticks by frequency and sample count for seconds per dispatch. Compare complete intervals after warmup with no skipped or pending work. Scenes advance between samples, so this only checks direction. Avoid using these runs as gameplay scores. Clear both timing variables afterwards.
+After offline equivalence, start a separate isolated run with `REBAR_REPLAY_CAPTURE` unset, `REBAR_SHARPEN_RCAS_TILE=0`, `REBAR_CARD_TIMES=1` and `REBAR_REPLAY_LIVE=1`. This option compares only the built-in tiled shader to the direct path. The feature build alternates identical-code and candidate blocks, reversing order every eight eligible dispatches. The game renders once per dispatch. The log reports each arm's ticks, queue frequency and sample count under `live RCAS dispatch timing`. Divide ticks by frequency and sample count for seconds per dispatch. Compare complete intervals after warmup with no skipped or pending work. Scenes advance between samples, so this only checks direction. Avoid using these runs as gameplay scores. Clear both timing variables afterwards.
 
 ## Coverage and provenance
 
@@ -80,7 +80,7 @@ After offline equivalence, start a separate isolated run with `LARP_REPLAY_CAPTU
 
 The existing `passrec` diagnostic records selected views and bounded constants. It can miss dynamic descriptor accesses. Its dumps cannot supply this contract. Translated game shaders, indirect dispatches, graphics, RT, aliasing, additional queues and whole frames remain unsupported. Supporting another pass requires accounting for every bound resource and mutable intermediate, then establishing live output parity before scoring.
 
-This is an independent VODKA implementation. These GPL-3.0-or-later projects informed the design.
+This is an independent REBAR implementation. These GPL-3.0-or-later projects informed the design.
 
 - [ReVIctory replay by zeex64 / ReTerryDavis](https://github.com/ReTerryDavis/ReVIctory/tree/dd307da3d8d33d38b29e1eb2dabd3cb9c9ac0967/crates/victory-replay) separates recording and playback but depends on its own GPU layer.
 - [Butucas replay limitations](https://github.com/lennix1337/butucas-build/blob/29349428c0fa7f8e8f7c11423dffe19785514125/docs/replay.md) and [reversed-order experiments](https://github.com/lennix1337/butucas-build/blob/29349428c0fa7f8e8f7c11423dffe19785514125/docs/tried.md) by lennix1337 and contributors informed the completeness and ordering checks.
