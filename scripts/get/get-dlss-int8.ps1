@@ -31,7 +31,7 @@ $items = @(
     @{ Pattern = '^dlssg_sm86/kernels/fg_kernels\.dll$';       Name = 'dlssg_sm86\kernels\fg_kernels.dll';    Sha = '1B98A185873EDEFBFAC0FBC2874B1DA85289B84C963D340F87C7CC5E7EAFF7B3'; Kind = 'pe'; Optional = $false },
     @{ Pattern = '^dlssg_sm86/runtime/nvngx_dlssg\.dll$';      Name = 'dlssg_sm86\runtime\nvngx_dlssg.dll';   Sha = 'CADEE1AA6DB3907BABDC3285DA2AEBC4553D92B89C38BA3EAE8ABD8BBA1BEA72'; Kind = 'pe'; Optional = $false },
     @{ Pattern = '^dlssg_sm86/sr/nvngx_dlss\.dll$';            Name = 'dlssg_sm86\sr\nvngx_dlss.dll';         Sha = '858CCFF96360C3098DB9264CD6F13D04A027E09B6CE7AD5BBC297570E824B4F2'; Kind = 'pe'; Optional = $false },
-    @{ Pattern = '^dlssg_sm86/sr/sr_kernels\.dll$';            Name = 'dlssg_sm86\sr\sr_kernels.dll';         Sha = 'DA77FB2EE39137145545511B8179C85942B32615DDC615DCC4807A9C48801C';   Kind = 'pe'; Optional = $false },
+    @{ Pattern = '^dlssg_sm86/sr/sr_kernels\.dll$';            Name = 'dlssg_sm86\sr\sr_kernels.dll';         Sha = 'DA77FB2EE39137145545511B68A179C85942B32615DDC615DCC4807A9C48801C'; Kind = 'pe'; Optional = $false },
     @{ Pattern = '^dlssg_sm86/rr/nvngx_dlssd\.dll$';           Name = 'dlssg_sm86\rr\nvngx_dlssd.dll';        Sha = '8BE37E0DA7A04852A84E45315F7D231CA59A3C3C71F6B4EA9680E883966B3CBF'; Kind = 'pe'; Optional = $false },
     @{ Pattern = '^dlssg_sm86/rr/rr_kernels\.dll$';            Name = 'dlssg_sm86\rr\rr_kernels.dll';         Sha = '66450C1E516C8341323ADB95EB4B872B8165EE6BEC0EDC0C7919368C94D4CC7A'; Kind = 'pe'; Optional = $false },
     @{ Pattern = '^THIRD_PARTY_NOTICES\.txt$';                 Name = 'THIRD_PARTY_NOTICES.txt';              Sha = '4963071AAD4988B4B2323A35EB36AE0FBB23FABA3D50BE03CF0D85313F5206B9'; Kind = '';   Optional = $true }
