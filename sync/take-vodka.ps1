@@ -65,8 +65,8 @@ function Invoke-RepinCacheCompat([string]$Dir, [string]$ShortSha) {
     Push-Location $Dir
     try {
         $changed = $false
-        for ($pass = 1; $pass -le 3; $pass++) {
-            $out = & cargo test -p rebar-gpu --test v072_cache_compat -- --skip shipped_replacements 2>&1
+        for ($pass = 1; $pass -le 8; $pass++) {
+            $out = & cargo test -p rebar-gpu --test v072_cache_compat --locked -- --skip shipped_replacements 2>&1
             if ($LASTEXITCODE -eq 0) {
                 Write-Host 'OK: v072_cache_compat hashes match' -ForegroundColor Green
                 return $changed
@@ -93,10 +93,54 @@ function Invoke-RepinCacheCompat([string]$Dir, [string]$ShortSha) {
             $changed = $true
             Write-Host "   updated $replaced hash pin(s) in v072_cache_compat.rs (pass $pass)" -ForegroundColor Yellow
         }
-        throw 'v072_cache_compat still failing after 3 repin passes'
+        throw 'v072_cache_compat still failing after 8 repin passes'
     } finally {
         Pop-Location
     }
+}
+
+function Invoke-RepinRenamePins([string]$Dir) {
+    # Repin the two other rename-sensitive source/domain hash pins (bcpack parity & shader_cache body_digest).
+    $touched = [System.Collections.Generic.List[string]]::new()
+    Push-Location $Dir
+    try {
+        # 1. rebar-formats bcpack::parity::cache_identity_matches_the_reference
+        $bcFile = Join-Path $Dir 'crates\rebar-formats\src\bcpack\parity.rs'
+        if (Test-Path -LiteralPath $bcFile) {
+            $out = (& cargo test -p rebar-formats --lib bcpack::parity::cache_identity_matches_the_reference --locked 2>&1) -join "`n"
+            if ($LASTEXITCODE -ne 0 -and $out -match 'left:\s*\[(\d+),\s*(\d+)\]\s*\r?\n\s*right:\s*\[(\d+),\s*(\d+)\]') {
+                $a0 = [uint64]$Matches[1]; $a1 = [uint64]$Matches[2]
+                $h0 = '0x' + ($a0.ToString('x16') -replace '(.{4})(?!$)', '$1_')
+                $h1 = '0x' + ($a1.ToString('x16') -replace '(.{4})(?!$)', '$1_')
+                $src = [IO.File]::ReadAllText($bcFile)
+                $next = [regex]::Replace($src, '\[0x[0-9a-f_]+,\s*0x[0-9a-f_]+\]', "[$h0, $h1]", 1)
+                if ($next -ne $src) {
+                    [IO.File]::WriteAllText($bcFile, $next, [Text.UTF8Encoding]::new($false))
+                    [void]$touched.Add('crates/rebar-formats/src/bcpack/parity.rs')
+                    Write-Host "   updated bcpack parity IDENTITY pin -> [$h0, $h1]" -ForegroundColor Yellow
+                }
+            }
+        }
+        # 2. rebar-gpu shader_cache::tests::body_digest_golden_per_format
+        $scFile = Join-Path $Dir 'crates\rebar-gpu\src\shader_cache.rs'
+        if (Test-Path -LiteralPath $scFile) {
+            $out = (& cargo test -p rebar-gpu --lib shader_cache::tests::body_digest_golden_per_format --locked 2>&1) -join "`n"
+            if ($LASTEXITCODE -ne 0 -and $out -match 'left:\s*\((\d+),\s*(\d+)\)\s*\r?\n\s*right:\s*\((\d+),\s*(\d+)\)') {
+                $fmt = $Matches[1]; $actual = $Matches[2]
+                $fmtNum = ([regex]::Replace($actual, '\B(?=(\d{3})+(?!\d))', '_'))
+                $src = [IO.File]::ReadAllText($scFile)
+                $next = [regex]::Replace($src, 'assert_eq!\(\(FORMAT,\s*word\),\s*\(\d+,\s*[0-9_]+\)\);', "assert_eq!((FORMAT, word), ($fmt, $fmtNum));", 1)
+                if ($next -ne $src) {
+                    [IO.File]::WriteAllText($scFile, $next, [Text.UTF8Encoding]::new($false))
+                    [void]$touched.Add('crates/rebar-gpu/src/shader_cache.rs')
+                    Write-Host "   updated shader_cache body_digest pin -> ($fmt, $fmtNum)" -ForegroundColor Yellow
+                }
+            }
+        }
+    } finally {
+        Pop-Location
+    }
+    return $touched.ToArray()
 }
 
 # 1. Pre-flight: must be on clean main.
@@ -182,24 +226,40 @@ Write-Host ">> merging vodka-upstream ($($renamedSha.Substring(0, 9))) into main
 $mergeMsg = "Merge vodka-upstream: vodka $shortSha ($subject)"
 $mergeOut = & git -C $Repo merge --no-ff --no-edit -m $mergeMsg $renamedSha 2>&1
 if ($LASTEXITCODE -ne 0) {
-    # Only allow automatic resolution if the sole conflict is v072_cache_compat.rs hash pins.
+    # Only allow automatic resolution if conflicts are limited to rename-pinned test files.
+    $pinFiles = @(
+        'crates/rebar-gpu/tests/v072_cache_compat.rs',
+        'crates/rebar-formats/src/bcpack/parity.rs',
+        'crates/rebar-gpu/src/shader_cache.rs'
+    )
     $unmerged = @(& git -C $Repo diff --name-only --diff-filter=U)
-    if ($unmerged.Count -eq 1 -and $unmerged[0] -eq 'crates/rebar-gpu/tests/v072_cache_compat.rs') {
-        Write-Host '   auto-resolving v072_cache_compat.rs conflict from upstream (will repin next)' -ForegroundColor Yellow
-        Invoke-Git $Repo @('checkout', '--theirs', '--', 'crates/rebar-gpu/tests/v072_cache_compat.rs') | Out-Null
-        Invoke-Git $Repo @('add', '--', 'crates/rebar-gpu/tests/v072_cache_compat.rs') | Out-Null
+    $unexpected = @($unmerged | Where-Object { $pinFiles -notcontains $_ })
+    if ($unmerged.Count -gt 0 -and $unexpected.Count -eq 0) {
+        Write-Host "   auto-resolving rename-pinned file(s) from upstream (will repin next): $($unmerged -join ', ')" -ForegroundColor Yellow
+        foreach ($f in $unmerged) {
+            Invoke-Git $Repo @('checkout', '--theirs', '--', $f) | Out-Null
+            Invoke-Git $Repo @('add', '--', $f) | Out-Null
+        }
         Invoke-Git $Repo @('commit', '-m', $mergeMsg) | Out-Null
     } else {
         throw "Merge conflict on unexpected file(s): $($unmerged -join ', ')`n$($mergeOut -join "`n")"
     }
 }
 
-# 5. Auto-repin v072_cache_compat.rs if source rename shifted any BLAKE3 pin.
+# 5. Auto-repin rename-sensitive source/domain hash pins if shifted.
+# Run bcpack + shader_cache BEFORE v072_cache_compat because v072 hashes shader_cache.rs.
 if (-not $NoRepin) {
-    $repinned = Invoke-RepinCacheCompat $Repo $shortSha
-    if ($repinned) {
-        Invoke-Git $Repo @('add', '--', 'crates/rebar-gpu/tests/v072_cache_compat.rs') | Out-Null
-        Invoke-Git $Repo @('commit', '-m', "Repin v072_cache_compat hashes for vodka $shortSha", '--', 'crates/rebar-gpu/tests/v072_cache_compat.rs') | Out-Null
+    $toCommit = [System.Collections.Generic.List[string]]::new()
+    foreach ($f in @(Invoke-RepinRenamePins $Repo)) {
+        [void]$toCommit.Add($f)
+    }
+    if (Invoke-RepinCacheCompat $Repo $shortSha) {
+        [void]$toCommit.Add('crates/rebar-gpu/tests/v072_cache_compat.rs')
+    }
+    if ($toCommit.Count -gt 0) {
+        $paths = $toCommit.ToArray()
+        Invoke-Git $Repo (@('add', '--') + $paths) | Out-Null
+        Invoke-Git $Repo (@('commit', '-m', "Repin rename-sensitive hashes for vodka $shortSha", '--') + $paths) | Out-Null
     }
 }
 

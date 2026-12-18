@@ -66,13 +66,15 @@ DROP_FILES = {
     "AGENTS.md",
 }
 
-# Whole vodka directories Rebar drops (replaced by Rebar's own launcher/, scripts/, .github/, etc.).
+# Whole vodka directories Rebar drops (replaced by Rebar's own launcher/, scripts/, .github/, etc.,
+# plus upstream's pre-signed larp shader translation digests which do not match renamed REBAR_* keys).
 DROP_PREFIXES = (
     "launcher/",
     "scripts/",
     ".github/",
     ".agents/",
     "evals/",
+    "crates/larp-shader/translation/",
 )
 
 PATCHES = pathlib.Path(__file__).resolve().parent / "patches"

@@ -99,7 +99,7 @@ fn translation_inputs() {
     pin(
         "translator",
         rebar_shader::sources().iter().copied().chain([SHADER]),
-        "8be1bed5f5dcf0e608a2ee904c06bd0772a350565db1678a61c98b5f2a403b65",
+        "51b0b0ef982fa733210d59bbec97002ca8d09bb917e42a18e5ca0cde58b3a131",
     );
     // Per-program rules are deliberately excluded from sources().
     let src = repo().join("crates/rebar-shader/src/emit");

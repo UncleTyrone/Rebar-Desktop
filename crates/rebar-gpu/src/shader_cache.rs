@@ -2050,7 +2050,7 @@ mod tests {
     fn body_digest_golden_per_format() {
         let mut original = shader();
         let word = body_digest(&original);
-        assert_eq!((FORMAT, word), (5, 1_422_054_117_863_366_099));
+        assert_eq!((FORMAT, word), (5, 13_040_490_715_701_209_250));
         let encoded = encode(&Fixture::key(), &original);
         assert_eq!(word, digest_body_bytes(&encoded[..encoded.len() - 32]));
         let abi = abi_digest(&original);
