@@ -1,0 +1,298 @@
+# lib/Addons.ps1: the frame generation add-ons a user puts beside rebar.exe (reference
+# frame-generation.md): OptiScaler and MFG Unlocker. They are found as rebar.exe finds them
+# (apps\rebar\src\fgtools.rs): by the version resource's ProductName / OriginalFilename, never by the
+# file's name, since dxgi.dll and winmm.dll are proxy names any mod uses. OptiScaler is set up from a
+# folder (or .zip) the user downloaded, its OptiScaler.ini gets the lines the guide gives for rebar,
+# and both can be taken out again. MFG Unlocker and Streamline are downloaded by get-runtimes.ps1
+# (the Runtimes panel). Functions only; ASCII only.
+
+function Get-OptiScalerNames {
+    # The names OptiScaler is installed under beside a program (fgtools.rs OPTISCALER_NAMES).
+    @("dxgi.dll", "winmm.dll", "version.dll", "dbghelp.dll", "d3d12.dll", "wininet.dll", "winhttp.dll", "OptiScaler.dll", "OptiScaler.asi")
+}
+
+function Get-OptiScalerRecordName { "rebar-optiscaler-files.txt" }   # what the launcher copied in, for Remove
+
+function Get-AddonTool([string]$Path) {
+    # "optiscaler", "mfg" or "" for the file at $Path, by its version resource (as fgtools.rs classify).
+    if ([string]$Path -eq "" -or -not [IO.File]::Exists($Path)) { return "" }
+    try { $v = [Diagnostics.FileVersionInfo]::GetVersionInfo($Path) } catch { return "" }
+    $product = ([string]$v.ProductName).Trim()
+    $original = ([string]$v.OriginalFilename).Trim()
+    if ($product -ieq "MFG Unlocker" -or $original -ieq "MFGUnlocker.dll") { return "mfg" }
+    if ($product -ieq "OptiScaler" -or $original -ieq "OptiScaler.dll") { return "optiscaler" }
+    ""
+}
+
+function Get-AddonVersion([string]$Path) {
+    try { $v = [Diagnostics.FileVersionInfo]::GetVersionInfo($Path); $t = ([string]$v.ProductVersion).Trim(); if ($t -eq "") { $t = ([string]$v.FileVersion).Trim() }; $t } catch { "" }
+}
+
+function Get-MfgUnlockerDirs([string]$ExeDir, [string]$RebarHome = "") {
+    # Where rebar.exe looks for MFG Unlocker: beside it, mfg\ beside it, mfg\ of its parent folder,
+    # and %LOCALAPPDATA%\rebar\{mfg,mfg-unlocker}.
+    if ($RebarHome -eq "") { $RebarHome = Get-RebarHomeDir }
+    $dirs = New-Object System.Collections.Generic.List[string]
+    if ($ExeDir -ne "") {
+        $dirs.Add($ExeDir); $dirs.Add([IO.Path]::Combine($ExeDir, "mfg"))
+        $parent = [IO.Path]::GetDirectoryName($ExeDir)
+        if ([string]$parent -ne "") { $dirs.Add([IO.Path]::Combine($parent, "mfg")) }
+    }
+    if ($RebarHome -ne "") { $dirs.Add([IO.Path]::Combine($RebarHome, "mfg")); $dirs.Add([IO.Path]::Combine($RebarHome, "mfg-unlocker")) }
+    $dirs.ToArray()
+}
+
+function Read-OptiScalerIniText([string]$Text) {
+    # What OptiScaler.ini says of frame generation (fgtools.rs parse_ini): sections and keys without
+    # regard to case; auto and an empty value are not set (""). Enabled, Input, Output, Interpolation,
+    # Upscaler (Dx12Upscaler), PresetOverride (true when RenderPresetOverride is true).
+    $o = [ordered]@{ Enabled = ""; Input = ""; Output = ""; Interpolation = ""; Upscaler = ""; PresetOverride = $false }
+    $section = ""
+    foreach ($raw in @($Text -split "`r?`n")) {
+        $line = $raw.Trim().TrimStart([char]0xFEFF)
+        if ($line -eq "" -or $line.StartsWith(";") -or $line.StartsWith("#")) { continue }
+        if ($line.StartsWith("[")) { $section = (($line.Substring(1) -split '\]', 2)[0]).Trim().ToLowerInvariant(); continue }
+        $at = $line.IndexOf("="); if ($at -lt 1) { continue }
+        $key = $line.Substring(0, $at).Trim().ToLowerInvariant()
+        $value = $line.Substring($at + 1).Trim().ToLowerInvariant()
+        if ($value -eq "" -or $value -eq "auto") { continue }
+        switch ("$section/$key") {
+            "framegen/enabled" { $o.Enabled = $value }
+            "framegen/fginput" { $o.Input = $value }
+            "framegen/fgoutput" { $o.Output = $value }
+            "xefg/interpolationcount" { $o.Interpolation = $value }
+            "upscalers/dx12upscaler" { $o.Upscaler = $value }
+            "dlss/renderpresetoverride" { $o.PresetOverride = ($value -eq "true" -or $value -eq "1") }
+        }
+    }
+    [pscustomobject]$o
+}
+
+function Get-OptiScalerRoute($Ini) {
+    # "streamline" (it answers for DLSS-G behind Streamline: rebar's Streamline backend feeds it),
+    # "own" (it takes its inputs elsewhere and presents the frames itself) or "off" (fgtools.rs Route).
+    if ($null -eq $Ini) { return "off" }
+    $named = { param($v) $v -ne "" -and $v -ne "nofg" }
+    if ([string]$Ini.Enabled -eq "false" -or [string]$Ini.Enabled -eq "0") { return "off" }
+    if (-not ((& $named ([string]$Ini.Input)) -and (& $named ([string]$Ini.Output)))) { return "off" }
+    if ([string]$Ini.Input -eq "dlssg" -or [string]$Ini.Input -eq "nukems") { return "streamline" }
+    "own"
+}
+
+function Find-FrameGenAddons([string]$ExeDir, [string]$RebarHome = "") {
+    # OptiScaler and MFG Unlocker as rebar.exe would find them for the rebar.exe in $ExeDir:
+    # OptiScaler (its file, version, OptiScaler.ini and what it says), Mfg (file, version), and
+    # Other (a dxgi.dll / winmm.dll beside rebar.exe that is neither: another mod's proxy).
+    $r = [ordered]@{ ExeDir = $ExeDir; OptiScaler = ""; OptiScalerVersion = ""; OptiScalerIni = ""; Ini = $null; Route = "off"; Mfg = ""; MfgVersion = ""; Other = @() }
+    if ($ExeDir -eq "" -or -not [IO.Directory]::Exists($ExeDir)) { return [pscustomobject]$r }
+    $other = New-Object System.Collections.Generic.List[string]
+    foreach ($n in @(Get-OptiScalerNames)) {
+        $p = [IO.Path]::Combine($ExeDir, $n)
+        if (-not [IO.File]::Exists($p)) { continue }
+        $tool = Get-AddonTool $p
+        if ($tool -eq "optiscaler" -and $r.OptiScaler -eq "") { $r.OptiScaler = $p; $r.OptiScalerVersion = Get-AddonVersion $p }
+        elseif ($tool -eq "" -and ($n -eq "dxgi.dll" -or $n -eq "winmm.dll")) { $other.Add($p) }
+    }
+    if ($r.OptiScaler -ne "") {
+        $ini = [IO.Path]::Combine($ExeDir, "OptiScaler.ini")
+        if ([IO.File]::Exists($ini)) {
+            $r.OptiScalerIni = $ini
+            try { $r.Ini = Read-OptiScalerIniText ([IO.File]::ReadAllText($ini)) } catch { }
+            $r.Route = Get-OptiScalerRoute $r.Ini
+        }
+    }
+    foreach ($d in @(Get-MfgUnlockerDirs $ExeDir $RebarHome)) {
+        if ($r.Mfg -ne "") { break }
+        foreach ($n in @("winmm.dll", "MFGUnlocker.dll")) {
+            $p = [IO.Path]::Combine($d, $n)
+            if ((Get-AddonTool $p) -eq "mfg") { $r.Mfg = $p; $r.MfgVersion = Get-AddonVersion $p; break }
+        }
+    }
+    $r.Other = $other.ToArray()
+    [pscustomobject]$r
+}
+
+function Get-FrameGenAddonsText($Found) {
+    # One line each for OptiScaler and MFG Unlocker, for the Frame gen panel.
+    $opti = if ([string]$Found.OptiScaler -eq "") { "Not installed beside rebar.exe." }
+        else {
+            $v = if ([string]$Found.OptiScalerVersion -ne "") { " $($Found.OptiScalerVersion)" } else { "" }
+            $where = [IO.Path]::GetFileName([string]$Found.OptiScaler)
+            $what = switch ([string]$Found.Route) {
+                "streamline" { "answers for DLSS frame generation (FGInput=$($Found.Ini.Input), FGOutput=$($Found.Ini.Output)): rebar picks its Streamline backend" }
+                "own" { "makes frames from its own inputs (FGInput=$($Found.Ini.Input)): rebar's frame generation is not part of it" }
+                default { if ([string]$Found.OptiScalerIni -eq "") { "no OptiScaler.ini beside it: write one with Set up" } else { "its frame generation is off in OptiScaler.ini" } }
+            }
+            "OptiScaler$v as $where; $what."
+        }
+    $mfg = if ([string]$Found.Mfg -eq "") { "Not found where rebar.exe looks (beside it, mfg\, %LOCALAPPDATA%\rebar\mfg)." }
+        else { "MFG Unlocker$(if ([string]$Found.MfgVersion -ne '') { ' ' + $Found.MfgVersion }) at $($Found.Mfg): rebar.exe uses it without the F10 switch." }
+    $other = if (@($Found.Other).Count -gt 0) { "Another mod's proxy is beside rebar.exe: $((@($Found.Other) | ForEach-Object { [IO.Path]::GetFileName($_) }) -join ', ')." } else { "" }
+    [pscustomobject]@{ OptiScaler = $opti; Mfg = $mfg; Other = $other }
+}
+
+function Set-IniKeyText([string]$Text, [string]$Section, [string]$Key, [string]$Value) {
+    # $Text with "[Section] Key = Value" set, sections and keys without regard to case: the key's line
+    # in its section is replaced, else the line goes at the end of the section, else the section is
+    # added at the end. Every other line stays.
+    $nl = if ($Text.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $lines = New-Object System.Collections.Generic.List[string]
+    if ($Text -ne "") { foreach ($l in @(($Text -replace "`r`n", "`n").TrimEnd("`n") -split "`n")) { $lines.Add($l) } }
+    $line = "$Key = $Value"
+    $start = -1; $end = $lines.Count
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        $t = $lines[$i].Trim()
+        if ($t.StartsWith("[")) {
+            if ($start -ge 0) { $end = $i; break }
+            if ((($t.Substring(1) -split '\]', 2)[0]).Trim() -ieq $Section) { $start = $i }
+        }
+    }
+    if ($start -lt 0) {
+        if ($lines.Count -gt 0 -and $lines[$lines.Count - 1].Trim() -ne "") { $lines.Add("") }
+        $lines.Add("[$Section]"); $lines.Add($line)
+        return ($lines -join $nl) + $nl
+    }
+    $last = $start
+    for ($i = $start + 1; $i -lt $end; $i++) {
+        $t = $lines[$i].Trim()
+        if ($t -eq "" -or $t.StartsWith(";") -or $t.StartsWith("#")) { continue }
+        $last = $i
+        $at = $t.IndexOf("=")
+        if ($at -ge 1 -and $t.Substring(0, $at).Trim() -ieq $Key) { $lines[$i] = $line; return ($lines -join $nl) + $nl }
+    }
+    $lines.Insert($last + 1, $line)
+    ($lines -join $nl) + $nl
+}
+
+function Get-OptiScalerRebarLines([int]$Multiplier) {
+    # The OptiScaler.ini lines frame-generation.md gives for rebar (section, key, value): DLSS as its
+    # upscaler, frame generation on, taking DLSS-G's inputs and making the frames with XeFG, the
+    # multiplier as XeFG's interpolation count (2x = 1), and the DLSS preset left to rebar.
+    if ($Multiplier -lt 2) { $Multiplier = 2 }
+    if ($Multiplier -gt 5) { $Multiplier = 5 }
+    @(
+        @("Upscalers", "Dx12Upscaler", "dlss"),
+        @("FrameGen", "Enabled", "true"),
+        @("FrameGen", "FGInput", "dlssg"),
+        @("FrameGen", "FGOutput", "xefg"),
+        @("XeFG", "InterpolationCount", [string]($Multiplier - 1)),
+        @("DLSS", "RenderPresetOverride", "auto")
+    )
+}
+
+function Set-OptiScalerForRebar([string]$IniPath, [int]$Multiplier) {
+    # Writes the guide's lines into OptiScaler.ini (made when missing); the first time, the file as it
+    # was is kept beside it as OptiScaler.ini.before-rebar. Returns the new text.
+    $text = if ([IO.File]::Exists($IniPath)) { [IO.File]::ReadAllText($IniPath) } else { "" }
+    $backup = "$IniPath.before-rebar"
+    if ($text -ne "" -and -not [IO.File]::Exists($backup)) { [IO.File]::WriteAllText($backup, $text, (New-Object System.Text.UTF8Encoding $false)) }
+    $new = $text
+    foreach ($l in @(Get-OptiScalerRebarLines $Multiplier)) { $new = Set-IniKeyText $new $l[0] $l[1] $l[2] }
+    [IO.File]::WriteAllText($IniPath, $new, (New-Object System.Text.UTF8Encoding $false))
+    $new
+}
+
+function Find-OptiScalerSource([string]$Dir) {
+    # The folder of OptiScaler.dll in a downloaded, unpacked release (the folder itself or one below
+    # it); "" when there is none.
+    if ($Dir -eq "" -or -not [IO.Directory]::Exists($Dir)) { return "" }
+    $here = [IO.Path]::Combine($Dir, "OptiScaler.dll")
+    if ((Get-AddonTool $here) -eq "optiscaler") { return $Dir }
+    foreach ($sub in @(Get-ChildItem -LiteralPath $Dir -Directory -ErrorAction SilentlyContinue)) {
+        $p = [IO.Path]::Combine($sub.FullName, "OptiScaler.dll")
+        if ((Get-AddonTool $p) -eq "optiscaler") { return $sub.FullName }
+    }
+    ""
+}
+
+function Install-OptiScaler([string]$Source, [string]$ExeDir) {
+    # Copies an OptiScaler release (a folder, or a .zip) into the folder of rebar.exe as the guide says:
+    # everything in it, with OptiScaler.dll as dxgi.dll. Refuses when dxgi.dll there is another mod's,
+    # and keeps an OptiScaler.ini already there. Records the files it put there for Remove-OptiScaler.
+    # Returns @{ Ok; Message; Files }.
+    $fail = { param($m) [pscustomobject]@{ Ok = $false; Message = $m; Files = @() } }
+    if ($ExeDir -eq "" -or -not [IO.Directory]::Exists($ExeDir)) { return (& $fail "No rebar.exe is selected, so there is no folder to put OptiScaler in.") }
+    $temp = ""
+    try {
+        if ([IO.File]::Exists($Source) -and $Source -match '(?i)\.zip$') {
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $temp = [IO.Path]::Combine([IO.Path]::GetTempPath(), "rebar-optiscaler-" + [Guid]::NewGuid().ToString("N"))
+            [IO.Compression.ZipFile]::ExtractToDirectory($Source, $temp)
+            $Source = $temp
+        } elseif ([IO.File]::Exists($Source) -and $Source -match '(?i)\.7z$') {
+            return (& $fail "OptiScaler's releases are .7z archives, which Windows cannot open by itself. Unpack it with 7-Zip (or Windows 11's Extract All), then pick the unpacked folder.")
+        }
+        $from = Find-OptiScalerSource $Source
+        if ($from -eq "") { return (& $fail "No OptiScaler.dll (with OptiScaler's version resource) in $Source or a folder in it. Pick the folder the release unpacked to.") }
+        $dxgi = [IO.Path]::Combine($ExeDir, "dxgi.dll")
+        if ([IO.File]::Exists($dxgi) -and (Get-AddonTool $dxgi) -ne "optiscaler") { return (& $fail "$dxgi is already there and is not OptiScaler (another mod uses that name). Take it out first.") }
+        $copied = New-Object System.Collections.Generic.List[string]
+        foreach ($item in @(Get-ChildItem -LiteralPath $from -Force)) {
+            $name = $item.Name
+            if ($name -ieq "OptiScaler.dll") { $name = "dxgi.dll" }
+            if ($name -match '(?i)^(setup_.*\.(bat|sh|ps1)|remove_optiscaler.*)$') { continue }   # its own setup scripts are not needed
+            $dest = [IO.Path]::Combine($ExeDir, $name)
+            if ($item.PSIsContainer) {
+                Copy-Item -LiteralPath $item.FullName -Destination $dest -Recurse -Force
+                $copied.Add($name + "\")
+            } else {
+                if ($name -ieq "OptiScaler.ini" -and [IO.File]::Exists($dest)) { continue }   # the user's settings stay
+                Copy-Item -LiteralPath $item.FullName -Destination $dest -Force
+                $copied.Add($name)
+            }
+        }
+        $record = [IO.Path]::Combine($ExeDir, (Get-OptiScalerRecordName))
+        $previous = if ([IO.File]::Exists($record)) { @([IO.File]::ReadAllLines($record)) } else { @() }
+        [IO.File]::WriteAllLines($record, [string[]]@(@($previous) + @($copied) | Where-Object { $_ -ne "" } | Select-Object -Unique))
+        [pscustomobject]@{ Ok = $true; Message = "OptiScaler copied into $ExeDir ($($copied.Count) items; OptiScaler.dll as dxgi.dll)."; Files = $copied.ToArray() }
+    } catch {
+        & $fail "Could not copy OptiScaler: $($_.Exception.Message)"
+    } finally {
+        if ($temp -ne "" -and [IO.Directory]::Exists($temp)) { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+function Remove-OptiScaler([string]$ExeDir) {
+    # Takes OptiScaler out of the folder of rebar.exe: what the launcher recorded putting there, else
+    # the guide's list (the OptiScaler proxy, OptiScaler.ini, Intel's XeSS / XeLL files and
+    # D3D12_Optiscaler\). Only a proxy that is OptiScaler is deleted. Returns the names removed.
+    $removed = New-Object System.Collections.Generic.List[string]
+    if ($ExeDir -eq "" -or -not [IO.Directory]::Exists($ExeDir)) { return $removed.ToArray() }
+    $record = [IO.Path]::Combine($ExeDir, (Get-OptiScalerRecordName))
+    $names = if ([IO.File]::Exists($record)) { @([IO.File]::ReadAllLines($record) | Where-Object { $_.Trim() -ne "" }) }
+        else { @("OptiScaler.ini", "libxess_fg.dll", "libxell.dll", "libxess.dll", "D3D12_Optiscaler\") }
+    foreach ($n in @(Get-OptiScalerNames)) {
+        $p = [IO.Path]::Combine($ExeDir, $n)
+        if ((Get-AddonTool $p) -eq "optiscaler") { Remove-Item -LiteralPath $p -Force; $removed.Add($n) }
+    }
+    foreach ($n in $names) {
+        $isDir = $n.EndsWith("\")
+        $p = [IO.Path]::Combine($ExeDir, $n.TrimEnd("\"))
+        if (@(Get-OptiScalerNames) -contains $n) { continue }   # proxies: only by their version resource, above
+        if ($isDir -and [IO.Directory]::Exists($p)) { Remove-Item -LiteralPath $p -Recurse -Force; $removed.Add($n) }
+        elseif (-not $isDir -and [IO.File]::Exists($p)) { Remove-Item -LiteralPath $p -Force; $removed.Add($n) }
+    }
+    if ([IO.File]::Exists($record)) { Remove-Item -LiteralPath $record -Force }
+    $removed.ToArray()
+}
+
+function Remove-MfgUnlocker([string]$ExeDir, [string]$RebarHome = "") {
+    # Deletes every MFG Unlocker rebar.exe would find (by its version resource). Returns the paths.
+    $removed = New-Object System.Collections.Generic.List[string]
+    foreach ($d in @(Get-MfgUnlockerDirs $ExeDir $RebarHome)) {
+        foreach ($n in @("winmm.dll", "MFGUnlocker.dll")) {
+            $p = [IO.Path]::Combine($d, $n)
+            if ((Get-AddonTool $p) -eq "mfg") { Remove-Item -LiteralPath $p -Force; $removed.Add($p) }
+        }
+    }
+    $removed.ToArray()
+}
+
+function Find-ReferenceDoc([string]$Name, [string]$AppRoot = "") {
+    # A larp document packed under reference\ (or in the repository's docs\); "" when it is not there.
+    foreach ($d in @(Get-ReferenceDirs $AppRoot) + @([IO.Path]::GetFullPath([IO.Path]::Combine($(if ($AppRoot -ne "") { $AppRoot } else { Get-LauncherDir }), "..\docs")))) {
+        $p = [IO.Path]::Combine([string]$d, $Name)
+        if ([IO.File]::Exists($p)) { return $p }
+    }
+    ""
+}

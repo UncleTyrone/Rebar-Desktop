@@ -1,0 +1,5 @@
+# Supplied by the owner, never committed: Veyra's startup music (licensed for runtime packages only)
+# and the game's known-good file list (data derived from the game). Both are packed into rebar.exe
+# when present at build time.
+ui/intro/media/
+data/

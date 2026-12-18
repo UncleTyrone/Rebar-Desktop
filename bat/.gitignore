@@ -1,0 +1,13 @@
+game-dir.txt
+launch-choice.txt
+cache/
+data/
+logs/
+mods/
+controls.ini
+*.tmp
+rebar-bat-*
+rebar-rt-*
+*-state.cmd
+*-profile.cmd
+tests/work/

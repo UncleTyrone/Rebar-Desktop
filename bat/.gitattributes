@@ -1,0 +1,6 @@
+# Keep the batch files and PowerShell helpers CRLF: cmd.exe misreads labels in LF-only .bat files.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+*.md text eol=crlf
+.gitignore text eol=crlf
