@@ -63,16 +63,22 @@ function ConvertFrom-RebarXaml {
 # ---------------------------------------------------------------- handlers and errors
 
 function Add-UiHandler($Element, [string]$EventName, [string]$Handler) {
-    # $Handler names a function taking ($App, $Control, $Info). Built from text so that it runs
-    # wherever WPF calls it; every failure ends in the styled error dialog.
-    $block = [scriptblock]::Create("param(`$c, `$i) Invoke-UiAction -Handler '$Handler' -Control `$c -Info `$i")
-    $Element."add_$EventName"($block)
+    # $Handler names a function taking ($App, $Control, $Info). Built from text and cached so that
+    # it runs wherever WPF calls it without re-parsing thousands of identical scriptblocks.
+    if (-not (Test-Path Variable:script:UiHandlerCache) -or $null -eq $script:UiHandlerCache) { $script:UiHandlerCache = @{} }
+    if (-not $script:UiHandlerCache.ContainsKey($Handler)) {
+        $script:UiHandlerCache[$Handler] = [scriptblock]::Create("param(`$c, `$i) Invoke-UiAction -Handler '$Handler' -Control `$c -Info `$i")
+    }
+    $Element."add_$EventName"($script:UiHandlerCache[$Handler])
 }
 
 function Add-UiRoutedHandler($Element, $RoutedEvent, [string]$Handler) {
     # As Add-UiHandler, for a routed event that bubbles up from template items (row buttons).
-    $block = [scriptblock]::Create("param(`$c, `$i) Invoke-UiAction -Handler '$Handler' -Control `$c -Info `$i")
-    $Element.AddHandler($RoutedEvent, [System.Windows.RoutedEventHandler]$block)
+    if (-not (Test-Path Variable:script:UiHandlerCache) -or $null -eq $script:UiHandlerCache) { $script:UiHandlerCache = @{} }
+    if (-not $script:UiHandlerCache.ContainsKey($Handler)) {
+        $script:UiHandlerCache[$Handler] = [scriptblock]::Create("param(`$c, `$i) Invoke-UiAction -Handler '$Handler' -Control `$c -Info `$i")
+    }
+    $Element.AddHandler($RoutedEvent, [System.Windows.RoutedEventHandler]$script:UiHandlerCache[$Handler])
 }
 
 function Invoke-UiAction([string]$Handler, $Control, $Info) {
@@ -1956,7 +1962,7 @@ function New-RebarWindow {
         RuntimeSdks = $null; RuntimeSdksNotified = $false; RuntimeFetch = $null; RuntimeFetchIds = @(); RuntimeFetchCommand = ""; RuntimeFetchNames = ""; RuntimeFetchLog = ""
         Run = $null; Memory = $null; Preload = $null; PreloadRunning = $false; PreloadTick = 0; Warmup = $null; LaunchAfterWarmup = $false; Compile = $null; Prereqs = $null
         Elevated = $null; ContainmentLog = ""; ContainmentCommand = ""; Jobs = (New-Object System.Collections.Generic.List[object])
-        Loading = $false; Page = ""; PageBusy = $false; PagePending = ""; PageNavSync = $false
+        Loading = $false; Page = ""; PageBusy = $false; PageBusySince = $null; PagePending = ""; PageNavSync = $false
         ShowingError = $false; SwitchTable = $null
         DialogQueue = (New-Object System.Collections.Generic.List[object]); DialogBusy = $false
         BootStatusPending = $false; StartupUiPending = $false
@@ -1972,7 +1978,7 @@ function New-RebarWindow {
         IntroMusicKind = $null; IntroMusicPath = ""; IntroMusicRetry = $null; IntroMusicRetryN = 0
         IntroMusicPaused = $false; IntroMusicVolume = 0.9; IntroMusicVolumeUi = $false; IntroVolumeSaveTimer = $null
         BrandHeld = $false
-        GameF1Page = "picture"; GameF1Topic = ""; GameF1TopicPage = ""; GameF1Controls = @{}; GameF1Built = $false; ShaderHeapView = $null; IniValues = @{}
+        GameF1Page = "picture"; GameF1Topic = ""; GameF1TopicPage = ""; GameF1Controls = @{}; GameF1Built = $false; GameF1RowCount = 0; GameF1RowsByPage = @{}; GameF1PagesBuilt = @{}; ShaderHeapView = $null; IniValues = @{}
         VramTrimUndo = $null; ProfilesStore = $null
         DefaultsReset = $false
         HostExe = ""
@@ -1980,15 +1986,15 @@ function New-RebarWindow {
         UpdateInfo = $null; PcSetupChecks = @(); PcSetupSaveSources = @()
         # Sub-tabs & catalog/async state (initialized up front for StrictMode safety)
         ModsSubTab = "Installed"; SavesSubTab = "Backups"
-        PortwatchModsCatalog = @(); Gta6ModsCatalog = @(); UnifiedModsCatalog = @()
+        PortwatchModsCatalog = $null; Gta6ModsCatalog = @(); UnifiedModsCatalog = $null
         ModsCatalogLoading = $false; ModsCatalogLoaded = $false
-        ModsCatalogSource = "all"; ModsCatalogCategory = "all"; ModsCatalogLimit = 40
+        ModsCatalogSource = "all"; ModsCatalogCategory = "all"; ModsCatalogLimit = 80
         ModsIniMode = "visual"; ModsIniCurrentPath = ""; ModsIniOriginalText = ""; ModsIniControls = @()
         DownloadsWatch = $null
         PortwatchReport = $null; PortwatchLoading = $false
-        RemoteReleases = @(); ReleaseNotesLoading = $false; RelFilterKind = "All"
+        RemoteReleases = $null; ReleaseNotesLoading = $false; RelFilterKind = "All"
         CuratedSaves = @(); CuratedSavesLoading = $false; CuratedSavesLoaded = $false
-        StorageScanLoading = $false; LastStorageSummary = $null
+        StorageScanLoading = $false; LastStorageSummary = ""
         NavLabels = @{}; FrameGenAddons = $null; LastBundle = ""; MinimizedForRun = $false
         RecommendationsShown = $false; ToolByLabel = @{}; CheckShown = $false
         CreditIndex = 0; CreditNext = $null; CreditTimer = $null; Credits = @()
@@ -2995,6 +3001,7 @@ function Sync-PageNav($App, [string]$Name) {
 
 function Clear-PageBusy($App) {
     $App.PageBusy = $false
+    $App.PageBusySince = $null
     $App.PagePending = ""
     $App.PageFadeOut = $null
 }
@@ -3036,6 +3043,7 @@ function Complete-PageLoad($App, [string]$Name) {
         $el.Visibility = "Collapsed"
     }
 
+    try {
     switch ($Name) {
         "Play" { Update-SegmentPill $App "Console"; Update-PlaytimeUi $App }
         "Setup" { Update-PcSetupView $App }
@@ -3050,8 +3058,7 @@ function Complete-PageLoad($App, [string]$Name) {
             if (-not [bool]$App.Headless -and $null -eq $App.CheckResult -and $null -eq $App.CheckJob -and $null -ne $App.Reference) {
                 $gDir = [string]$App.Folders.GameDir
                 if ($gDir -ne "" -and [IO.File]::Exists((Get-RebarPaths $App.Folders).GameExe)) {
-                    $needCheck = Test-GameCheckNeeded $App.CheckCache $gDir $App.Reference
-                    if ($needCheck.Needed) { Start-UiGameCheck $App }
+                    if (Test-GameCheckNeeded $App.CheckCache $App.Reference $gDir) { Start-UiGameCheck $App }
                 }
             }
         }
@@ -3059,6 +3066,9 @@ function Complete-PageLoad($App, [string]$Name) {
         "Logs" { Update-LogsView $App; Update-LiveTelemetry $App }
         "ReleaseNotes" { Update-ReleaseNotesPage $App; Start-UiReleaseNotesLoad $App }
         "Settings" { Set-SettingsView $App; Start-UiStorageScan $App }
+    }
+    } catch {
+        Show-RebarError $_
     }
 
     $page = $App.El["Page$Name"]
@@ -3125,19 +3135,25 @@ function Show-Page($App, [string]$Name) {
     if ([string]$App.Page -eq $Name -and -not $App.PageBusy) { return }
 
     if ($App.PageBusy) {
-        # Already loading this page, or block switching mid-load.
-        if ([string]$App.PagePending -eq $Name) { Sync-PageNav $App $Name; return }
-        Sync-PageNav $App $(if ([string]$App.PagePending -ne "") { [string]$App.PagePending } else { [string]$App.Page })
-        return
+        # Safety: if a prior animation or callback stalled for >2s, clear PageBusy so nav never locks up.
+        if ($null -ne $App.PageBusySince -and ([DateTime]::UtcNow - $App.PageBusySince).TotalSeconds -gt 2.0) {
+            Clear-PageBusy $App
+        } else {
+            # Already loading this page, or block switching mid-load.
+            if ([string]$App.PagePending -eq $Name) { Sync-PageNav $App $Name; return }
+            Sync-PageNav $App $(if ([string]$App.PagePending -ne "") { [string]$App.PagePending } else { [string]$App.Page })
+            return
+        }
     }
 
     $App.PageBusy = $true
+    $App.PageBusySince = [DateTime]::UtcNow
     $App.PagePending = $Name
     Sync-PageNav $App $Name
 
     # Headless / no dispatcher pump: load inline so tests see the page immediately.
     if ($App.Headless -or $null -eq $App.Root) {
-        Complete-PageLoad $App $Name
+        try { Complete-PageLoad $App $Name } catch { Clear-PageBusy $App; Show-RebarError $_ }
         return
     }
 
@@ -3147,7 +3163,7 @@ function Show-Page($App, [string]$Name) {
         if ($null -eq $a) { return }
         $pending = [string]$a.PagePending
         if ($pending -eq "") { Clear-PageBusy $a; return }
-        Complete-PageLoad $a $pending
+        try { Complete-PageLoad $a $pending } catch { Clear-PageBusy $a; Show-RebarError $_ }
     }, [System.Windows.Threading.DispatcherPriority]::Background) | Out-Null
 }
 
@@ -3322,6 +3338,9 @@ function Sync-AppCatalog($App) {
     if ($changed) {
         $App.GameF1Built = $false
         $App.GameF1Controls = @{}
+        $App.GameF1RowCount = 0
+        $App.GameF1RowsByPage = @{}
+        $App.GameF1PagesBuilt = @{}
         if ($null -ne $App.El -and $App.El.ContainsKey("PresetPicker")) {
             $keep = $App.Loading
             $App.Loading = $true
@@ -3625,176 +3644,230 @@ function Set-GameSettingDefaultLabel($Entry, [string]$Text) {
     }
 }
 
-function Ensure-GameSettingsUi($App) {
-    # F1 page chips, preset chips (same Segment pill track), and one row per saved setting.
-    if ($App.GameF1Built) { return }
-    if (-not $App.El.ContainsKey("GamePageSegmentButtons") -or -not $App.El.ContainsKey("GameSettingsRows")) { return }
+function Build-GameSettingRowControl($App, $Row, $SegStyle, $TrackStyle, $PillStyle, [int]$PillMax) {
+    $key = [string](Get-CatalogProp $Row "key" "")
+    $page = [string](Get-CatalogProp $Row "page" "")
+    $labelKey = [string](Get-CatalogProp $Row "label" $key)
+    $vals = @(Get-CatalogProp $Row "values" @())
+    $live = [bool](Get-CatalogProp $Row "live" $false)
+    $isIni = [string](Get-CatalogProp $Row "store" "switch") -eq "ini"
+    $shownKey = if ($isIni) { [string](Get-CatalogProp $Row "iniKey" $key) } else { $key }
+    $unsetTip = if ($isIni) { "$shownKey = default: the game's own value" } else { "$key unset: the profile's value, else the switch's default" }
+    $options = @(New-GameSettingOptionLabels $vals)
+    $usePills = ($options.Count -gt 0) -and ($options.Count -le $PillMax)
 
-    $prevLoading = [bool]$App.Loading
-    $App.Loading = $true
-    try {
-    $buttons = $App.El.GamePageSegmentButtons
-    $buttons.Children.Clear()
-    $first = $true
-    foreach ($page in @(Get-GamePageOrder)) {
-        $rb = New-Object System.Windows.Controls.RadioButton
-        $rb.Style = $App.Root.TryFindResource("Segment")
-        $rb.GroupName = "GameF1Page"
-        $rb.Content = Get-GamePageTitle $page
-        $rb.Tag = $page
-        $rb.FontSize = 12
-        $rb.Padding = New-Object System.Windows.Thickness 8, 5, 8, 5
-        $rb.ToolTip = "Section: $(Get-GamePageTitle $page)"
-        if ($first) { $rb.IsChecked = $true; $first = $false }
-        Add-UiHandler $rb "Checked" "Invoke-UiGameF1PageChecked"
-        [void]$buttons.Children.Add($rb)
+    $grid = New-Object System.Windows.Controls.Grid
+    $grid.Margin = New-Object System.Windows.Thickness 0, 0, 0, 12
+    $grid.Tag = $page
+    [void]$grid.RowDefinitions.Add((New-Object System.Windows.Controls.RowDefinition))
+    [void]$grid.RowDefinitions.Add((New-Object System.Windows.Controls.RowDefinition))
+    $colLabel = New-Object System.Windows.Controls.ColumnDefinition
+    $colLabel.Width = New-Object System.Windows.GridLength 220
+    $colField = New-Object System.Windows.Controls.ColumnDefinition
+    $colField.Width = New-Object System.Windows.GridLength 1, ([System.Windows.GridUnitType]::Star)
+    [void]$grid.ColumnDefinitions.Add($colLabel)
+    [void]$grid.ColumnDefinitions.Add($colField)
+
+    $name = New-Object System.Windows.Controls.TextBlock
+    $name.Text = $labelKey
+    $name.FontSize = 12.5
+    $name.FontWeight = [System.Windows.FontWeights]::SemiBold
+    $name.VerticalAlignment = "Center"
+    $name.TextWrapping = "Wrap"
+    $about = [string](Get-CatalogProp $Row "about" "")
+    $tech = [string](Get-CatalogProp $Row "tech" "")
+    $tip = "$shownKey"
+    if ($tech -ne "") { $tip += "`n" + $tech }
+    if ($live) { $tip += " (live in-game)" }
+    $name.ToolTip = $tip
+    [System.Windows.Controls.Grid]::SetColumn($name, 0)
+    [void]$grid.Children.Add($name)
+    if ($about -ne "") {
+        $help = New-Object System.Windows.Controls.TextBlock
+        $help.Text = $about
+        $help.FontSize = 11.5
+        $help.Opacity = 0.72
+        $help.TextWrapping = "Wrap"
+        $help.Margin = New-Object System.Windows.Thickness 0, 4, 0, 0
+        $help.MaxWidth = 760
+        $help.HorizontalAlignment = "Left"
+        [System.Windows.Controls.Grid]::SetRow($help, 1)
+        [System.Windows.Controls.Grid]::SetColumn($help, 1)
+        [void]$grid.Children.Add($help)
     }
+
+    $entry = @{
+        Grid = $grid; Page = $page; Row = $Row; Key = $key; Held = ""; Topic = [string](Get-CatalogProp $Row "topic" "")
+        Mode = ""; Combo = $null; SegmentHost = $null; SegmentPill = $null; SegmentButtons = $null
+    }
+
+    if ($usePills) {
+        $track = New-Object System.Windows.Controls.Border
+        if ($null -ne $TrackStyle) { $track.Style = $TrackStyle }
+        $track.Padding = New-Object System.Windows.Thickness 2
+        $track.MinHeight = 34
+        $track.HorizontalAlignment = "Left"
+        $track.VerticalAlignment = "Center"
+
+        $segHost = New-Object System.Windows.Controls.Grid
+        $pill = New-Object System.Windows.Controls.Border
+        if ($null -ne $PillStyle) { $pill.Style = $PillStyle }
+        $pill.Width = 1
+        $pill.RenderTransform = New-Object System.Windows.Media.TranslateTransform 0, 0
+        $segButtons = New-Object System.Windows.Controls.StackPanel
+        $segButtons.Orientation = "Horizontal"
+        $group = "GameF1_$key"
+        $optFirst = $true
+        foreach ($opt in $options) {
+            $rb = New-Object System.Windows.Controls.RadioButton
+            if ($null -ne $SegStyle) { $rb.Style = $SegStyle }
+            $rb.GroupName = $group
+            $rb.Content = $opt.Label
+            $rb.Tag = $opt.Value
+            $rb.FontSize = 12
+            $rb.Padding = New-Object System.Windows.Thickness 8, 5, 8, 5
+            $rb.ToolTip = if ($opt.Value -eq "") { $unsetTip } elseif ([string]$opt.Tip -ne "") { "$($opt.Tip)`n$shownKey=$($opt.Value)" } else { "$shownKey=$($opt.Value)" }
+            if ($optFirst) { $rb.IsChecked = $true; $optFirst = $false }
+            Add-UiHandler $rb "Checked" "Invoke-UiGameSettingSegmentChecked"
+            [void]$segButtons.Children.Add($rb)
+        }
+        [void]$segHost.Children.Add($pill)
+        [void]$segHost.Children.Add($segButtons)
+        $track.Child = $segHost
+        Add-UiHandler $segHost "SizeChanged" "Invoke-UiGameSettingSegmentSized"
+        $segHost.Tag = $key
+        [System.Windows.Controls.Grid]::SetColumn($track, 1)
+        [void]$grid.Children.Add($track)
+        $entry.Mode = "segment"
+        $entry.SegmentHost = $segHost
+        $entry.SegmentPill = $pill
+        $entry.SegmentButtons = $segButtons
+    } else {
+        $combo = New-Object System.Windows.Controls.ComboBox
+        $combo.MinHeight = 32
+        $combo.Height = 32
+        $combo.FontSize = 12
+        $combo.VerticalAlignment = "Center"
+        $combo.HorizontalAlignment = "Left"
+        $combo.MinWidth = 180
+        $combo.Tag = $key
+        $combo.ToolTip = $shownKey
+        foreach ($opt in $options) {
+            $item = New-Object System.Windows.Controls.ComboBoxItem
+            $item.Content = $opt.Label
+            $item.Tag = $opt.Value
+            $item.ToolTip = if ($opt.Value -eq "") { $unsetTip } elseif ([string]$opt.Tip -ne "") { "$($opt.Tip)`n$shownKey=$($opt.Value)" } else { "$shownKey=$($opt.Value)" }
+            [void]$combo.Items.Add($item)
+        }
+        if ($combo.Items.Count -gt 0) { $combo.SelectedIndex = 0 }
+        Add-UiHandler $combo "SelectionChanged" "Invoke-UiGameSettingChanged"
+        [System.Windows.Controls.Grid]::SetColumn($combo, 1)
+        [void]$grid.Children.Add($combo)
+        $entry.Mode = "combo"
+        $entry.Combo = $combo
+    }
+    $entry
+}
+
+function Ensure-GameSettingsPageRows($App, [string]$Page) {
+    # Lazily build the WPF controls for a single Game Settings section so opening Game Settings is instant.
+    if ([string]$Page -eq "") { return @() }
+    if ($null -eq $App.GameF1PagesBuilt) { $App.GameF1PagesBuilt = @{} }
+    if ($App.GameF1PagesBuilt.ContainsKey($Page) -and [bool]$App.GameF1PagesBuilt[$Page]) { return @() }
+    if ($null -eq $App.GameF1RowsByPage -or -not $App.GameF1RowsByPage.ContainsKey($Page)) {
+        $App.GameF1PagesBuilt[$Page] = $true
+        return @()
+    }
+    if (-not $App.El.ContainsKey("GameSettingsRows")) { return @() }
     $hostPanel = $App.El.GameSettingsRows
-    $hostPanel.Children.Clear()
-    $App.GameF1Controls = @{}
-    $rows = @(Get-GameSettingRows)
-    if ($rows.Count -eq 0 -and $App.El.ContainsKey("GameSettingsEmpty")) {
-        $App.El.GameSettingsEmpty.Visibility = "Visible"
-    } elseif ($App.El.ContainsKey("GameSettingsEmpty")) {
-        $App.El.GameSettingsEmpty.Visibility = "Collapsed"
-    }
-
     $segStyle = $App.Root.TryFindResource("Segment")
     $trackStyle = $App.Root.TryFindResource("SegmentTrack")
     $pillStyle = $App.Root.TryFindResource("SegmentPill")
     $pillMax = Get-GameSettingPillMaxOptions
 
-    foreach ($r in $rows) {
-        $key = [string](Get-CatalogProp $r "key" "")
-        $page = [string](Get-CatalogProp $r "page" "")
-        $labelKey = [string](Get-CatalogProp $r "label" $key)
-        $vals = @(Get-CatalogProp $r "values" @())
-        $live = [bool](Get-CatalogProp $r "live" $false)
-        $isIni = [string](Get-CatalogProp $r "store" "switch") -eq "ini"
-        $shownKey = if ($isIni) { [string](Get-CatalogProp $r "iniKey" $key) } else { $key }
-        $unsetTip = if ($isIni) { "$shownKey = default: the game's own value" } else { "$key unset: the profile's value, else the switch's default" }
-        $options = @(New-GameSettingOptionLabels $vals)
-        $usePills = ($options.Count -gt 0) -and ($options.Count -le $pillMax)
-
-        $grid = New-Object System.Windows.Controls.Grid
-        $grid.Margin = New-Object System.Windows.Thickness 0, 0, 0, 12
-        $grid.Tag = $page
-        [void]$grid.RowDefinitions.Add((New-Object System.Windows.Controls.RowDefinition))
-        [void]$grid.RowDefinitions.Add((New-Object System.Windows.Controls.RowDefinition))
-        $colLabel = New-Object System.Windows.Controls.ColumnDefinition
-        $colLabel.Width = New-Object System.Windows.GridLength 220
-        $colField = New-Object System.Windows.Controls.ColumnDefinition
-        $colField.Width = New-Object System.Windows.GridLength 1, ([System.Windows.GridUnitType]::Star)
-        [void]$grid.ColumnDefinitions.Add($colLabel)
-        [void]$grid.ColumnDefinitions.Add($colField)
-
-        $name = New-Object System.Windows.Controls.TextBlock
-        $name.Text = $labelKey
-        $name.FontSize = 12.5
-        $name.FontWeight = [System.Windows.FontWeights]::SemiBold
-        $name.VerticalAlignment = "Center"
-        $name.TextWrapping = "Wrap"
-        $about = [string](Get-CatalogProp $r "about" "")
-        $tech = [string](Get-CatalogProp $r "tech" "")
-        $tip = "$shownKey"
-        if ($tech -ne "") { $tip += "`n" + $tech }
-        if ($live) { $tip += " (live in-game)" }
-        $name.ToolTip = $tip
-        [System.Windows.Controls.Grid]::SetColumn($name, 0)
-        [void]$grid.Children.Add($name)
-        if ($about -ne "") {
-            # What it does, in plain words, under the row (the switch's name and the document's text in the name's tooltip).
-            $help = New-Object System.Windows.Controls.TextBlock
-            $help.Text = $about
-            $help.FontSize = 11.5
-            $help.Opacity = 0.72
-            $help.TextWrapping = "Wrap"
-            $help.Margin = New-Object System.Windows.Thickness 0, 4, 0, 0
-            $help.MaxWidth = 760
-            $help.HorizontalAlignment = "Left"
-            [System.Windows.Controls.Grid]::SetRow($help, 1)
-            [System.Windows.Controls.Grid]::SetColumn($help, 1)
-            [void]$grid.Children.Add($help)
+    $added = New-Object System.Collections.Generic.List[string]
+    $prevLoading = [bool]$App.Loading
+    $App.Loading = $true
+    try {
+        $pageRows = $App.GameF1RowsByPage[$Page]
+        foreach ($r in $pageRows) {
+            $k = [string](Get-CatalogProp $r "key" "")
+            if ($k -eq "" -or $App.GameF1Controls.ContainsKey($k)) { continue }
+            $entry = Build-GameSettingRowControl $App $r $segStyle $trackStyle $pillStyle $pillMax
+            [void]$hostPanel.Children.Add($entry.Grid)
+            $App.GameF1Controls[$k] = $entry
+            [void]$added.Add($k)
         }
-
-        $entry = @{
-            Grid = $grid; Page = $page; Row = $r; Key = $key; Held = ""; Topic = [string](Get-CatalogProp $r "topic" "")
-            Mode = ""; Combo = $null; SegmentHost = $null; SegmentPill = $null; SegmentButtons = $null
-        }
-
-        if ($usePills) {
-            $track = New-Object System.Windows.Controls.Border
-            if ($null -ne $trackStyle) { $track.Style = $trackStyle }
-            $track.Padding = New-Object System.Windows.Thickness 2
-            $track.MinHeight = 34
-            $track.HorizontalAlignment = "Left"
-            $track.VerticalAlignment = "Center"
-
-            $segHost = New-Object System.Windows.Controls.Grid
-            $pill = New-Object System.Windows.Controls.Border
-            if ($null -ne $pillStyle) { $pill.Style = $pillStyle }
-            $pill.Width = 1
-            $pill.RenderTransform = New-Object System.Windows.Media.TranslateTransform 0, 0
-            $segButtons = New-Object System.Windows.Controls.StackPanel
-            $segButtons.Orientation = "Horizontal"
-            $group = "GameF1_$key"
-            $optFirst = $true
-            foreach ($opt in $options) {
-                $rb = New-Object System.Windows.Controls.RadioButton
-                if ($null -ne $segStyle) { $rb.Style = $segStyle }
-                $rb.GroupName = $group
-                $rb.Content = $opt.Label
-                $rb.Tag = $opt.Value
-                $rb.FontSize = 12
-                $rb.Padding = New-Object System.Windows.Thickness 8, 5, 8, 5
-                $rb.ToolTip = if ($opt.Value -eq "") { $unsetTip } elseif ([string]$opt.Tip -ne "") { "$($opt.Tip)`n$shownKey=$($opt.Value)" } else { "$shownKey=$($opt.Value)" }
-                if ($optFirst) { $rb.IsChecked = $true; $optFirst = $false }
-                Add-UiHandler $rb "Checked" "Invoke-UiGameSettingSegmentChecked"
-                [void]$segButtons.Children.Add($rb)
-            }
-            [void]$segHost.Children.Add($pill)
-            [void]$segHost.Children.Add($segButtons)
-            $track.Child = $segHost
-            Add-UiHandler $segHost "SizeChanged" "Invoke-UiGameSettingSegmentSized"
-            $segHost.Tag = $key
-            [System.Windows.Controls.Grid]::SetColumn($track, 1)
-            [void]$grid.Children.Add($track)
-            $entry.Mode = "segment"
-            $entry.SegmentHost = $segHost
-            $entry.SegmentPill = $pill
-            $entry.SegmentButtons = $segButtons
-        } else {
-            $combo = New-Object System.Windows.Controls.ComboBox
-            $combo.MinHeight = 32
-            $combo.Height = 32
-            $combo.FontSize = 12
-            $combo.VerticalAlignment = "Center"
-            $combo.HorizontalAlignment = "Left"
-            $combo.MinWidth = 180
-            $combo.Tag = $key
-            $combo.ToolTip = $shownKey
-            foreach ($opt in $options) {
-                $item = New-Object System.Windows.Controls.ComboBoxItem
-                $item.Content = $opt.Label
-                $item.Tag = $opt.Value
-                $item.ToolTip = if ($opt.Value -eq "") { $unsetTip } elseif ([string]$opt.Tip -ne "") { "$($opt.Tip)`n$shownKey=$($opt.Value)" } else { "$shownKey=$($opt.Value)" }
-                [void]$combo.Items.Add($item)
-            }
-            if ($combo.Items.Count -gt 0) { $combo.SelectedIndex = 0 }
-            Add-UiHandler $combo "SelectionChanged" "Invoke-UiGameSettingChanged"
-            [System.Windows.Controls.Grid]::SetColumn($combo, 1)
-            [void]$grid.Children.Add($combo)
-            $entry.Mode = "combo"
-            $entry.Combo = $combo
-        }
-
-        [void]$hostPanel.Children.Add($grid)
-        $App.GameF1Controls[$key] = $entry
+        $App.GameF1PagesBuilt[$Page] = $true
+    } finally {
+        $App.Loading = $prevLoading
     }
+    $added.ToArray()
+}
 
-    $App.GameF1Built = $true
-    $validPages = @(Get-GamePageOrder)
-    if ([string]$App.GameF1Page -eq "" -or $validPages -notcontains [string]$App.GameF1Page) { $App.GameF1Page = [string](@(Get-GamePageOrder) | Select-Object -First 1) }
+function Ensure-GameSettingsUi($App, [switch]$AllPages) {
+    # F1 page chips + cached row index. Interactive mode builds only the active section on demand
+    # (15-20 rows instead of all 312 at once) so Game Settings opens immediately.
+    if ($App.GameF1Built) {
+        if ($AllPages -or [bool]$App.Headless) {
+            foreach ($pg in @($App.GameF1RowsByPage.Keys)) { [void](Ensure-GameSettingsPageRows $App ([string]$pg)) }
+        }
+        return
+    }
+    if (-not $App.El.ContainsKey("GamePageSegmentButtons") -or -not $App.El.ContainsKey("GameSettingsRows")) { return }
+
+    $prevLoading = [bool]$App.Loading
+    $App.Loading = $true
+    try {
+        $buttons = $App.El.GamePageSegmentButtons
+        $buttons.Children.Clear()
+        $validPages = @(Get-GamePageOrder)
+        if ([string]$App.GameF1Page -eq "" -or $validPages -notcontains [string]$App.GameF1Page) {
+            $App.GameF1Page = [string]($validPages | Select-Object -First 1)
+        }
+        foreach ($page in $validPages) {
+            $rb = New-Object System.Windows.Controls.RadioButton
+            $rb.Style = $App.Root.TryFindResource("Segment")
+            $rb.GroupName = "GameF1Page"
+            $rb.Content = Get-GamePageTitle $page
+            $rb.Tag = $page
+            $rb.FontSize = 12
+            $rb.Padding = New-Object System.Windows.Thickness 8, 5, 8, 5
+            $rb.ToolTip = "Section: $(Get-GamePageTitle $page)"
+            if ($page -eq [string]$App.GameF1Page) { $rb.IsChecked = $true }
+            Add-UiHandler $rb "Checked" "Invoke-UiGameF1PageChecked"
+            [void]$buttons.Children.Add($rb)
+        }
+        $hostPanel = $App.El.GameSettingsRows
+        $hostPanel.Children.Clear()
+        $App.GameF1Controls = @{}
+        $App.GameF1PagesBuilt = @{}
+        $App.GameF1RowsByPage = @{}
+
+        $rows = @(Get-GameSettingRows)
+        $App.GameF1RowCount = $rows.Count
+        if ($rows.Count -eq 0 -and $App.El.ContainsKey("GameSettingsEmpty")) {
+            $App.El.GameSettingsEmpty.Visibility = "Visible"
+        } elseif ($App.El.ContainsKey("GameSettingsEmpty")) {
+            $App.El.GameSettingsEmpty.Visibility = "Collapsed"
+        }
+
+        foreach ($r in $rows) {
+            $pg = [string](Get-CatalogProp $r "page" "")
+            if (-not $App.GameF1RowsByPage.ContainsKey($pg)) {
+                $App.GameF1RowsByPage[$pg] = New-Object System.Collections.Generic.List[object]
+            }
+            [void]$App.GameF1RowsByPage[$pg].Add($r)
+        }
+
+        if ($AllPages -or [bool]$App.Headless) {
+            foreach ($pg in $validPages) { [void](Ensure-GameSettingsPageRows $App $pg) }
+            foreach ($pg in @($App.GameF1RowsByPage.Keys)) { [void](Ensure-GameSettingsPageRows $App ([string]$pg)) }
+        } else {
+            [void](Ensure-GameSettingsPageRows $App ([string]$App.GameF1Page))
+        }
+
+        $App.GameF1Built = $true
     } finally {
         $App.Loading = $prevLoading
     }
@@ -3803,8 +3876,16 @@ function Ensure-GameSettingsUi($App) {
 function Get-GameF1PageTopics($App, [string]$Page) {
     # The topics the rows of $Page carry, in Get-GameTopics order (none for most pages).
     $used = @{}
-    foreach ($c in @($App.GameF1Controls.Values)) {
-        if ([string]$c.Page -eq $Page -and [string]$c.Topic -ne "") { $used[[string]$c.Topic] = $true }
+    if ($null -ne $App.GameF1RowsByPage -and $App.GameF1RowsByPage.ContainsKey($Page)) {
+        $pageRows = $App.GameF1RowsByPage[$Page]
+        foreach ($r in $pageRows) {
+            $tp = [string](Get-CatalogProp $r "topic" "")
+            if ($tp -ne "") { $used[$tp] = $true }
+        }
+    } else {
+        foreach ($c in @($App.GameF1Controls.Values)) {
+            if ([string]$c.Page -eq $Page -and [string]$c.Topic -ne "") { $used[[string]$c.Topic] = $true }
+        }
     }
     @(@((Get-GameTopics).Keys) | Where-Object { $used.ContainsKey([string]$_) })
 }
@@ -3855,8 +3936,15 @@ function Invoke-UiGameF1TopicChecked($App, $Control, $Info) {
 
 function Set-GameF1PageVisible($App, [string]$Page, [switch]$AnimatePill, [switch]$AnimateTopicPill) {
     # Show rows for $Page (and, on a page split into topics, for its chosen topic only).
-    # Pill: snap by default; -AnimatePill / -AnimateTopicPill slide (do not snap first).
+    # Lazily builds this section's WPF controls the first time it is visited.
     $App.GameF1Page = $Page
+    $newKeys = @(Ensure-GameSettingsPageRows $App $Page)
+    if ($newKeys.Count -gt 0) {
+        $prevLoad = [bool]$App.Loading
+        $App.Loading = $true
+        try { Load-GameSettingEntries $App $newKeys (Get-RecommendedTable $App.Settings) }
+        finally { $App.Loading = $prevLoad }
+    }
     $topics = @(Get-GameF1PageTopics $App $Page)
     if ($topics.Count -gt 0 -and $topics -notcontains [string]$App.GameF1Topic) { $App.GameF1Topic = [string]$topics[0] }
     foreach ($key in @($App.GameF1Controls.Keys)) {
@@ -3984,6 +4072,33 @@ function Set-GameSettingValue($Entry, [string]$Want) {
     if (-not $matched -and $combo.Items.Count -gt 0) { $combo.SelectedIndex = 0 }
 }
 
+function Load-GameSettingEntries($App, [string[]]$Keys, $Base) {
+    foreach ($key in @($Keys)) {
+        if (-not $App.GameF1Controls.ContainsKey($key)) { continue }
+        $entry = $App.GameF1Controls[$key]
+        if ([string](Get-CatalogProp $entry.Row "store" "switch") -eq "ini") {
+            # An in-game option: what settings.ini holds now ("" = default or no line).
+            $iniKey = [string](Get-CatalogProp $entry.Row "iniKey" "")
+            $now = if ($null -ne $App.IniValues -and $App.IniValues.ContainsKey($iniKey)) { [string]$App.IniValues[$iniKey] } else { "" }
+            Set-GameSettingHidden $entry ""
+            Set-GameSettingValue $entry $now
+            $text = if ([string]$entry.Held -ne "") { "In settings.ini: $($entry.Held)" } else { "Default (the game's own)" }
+            Set-GameSettingDefaultLabel $entry $text
+            continue
+        }
+        $value = Get-SwitchValue $App.Settings $key
+        $same = Get-GameSettingSameAsDefault $entry $Base $key
+        if ($Base.Contains($key) -and $value -ceq [string]$Base[$key]) { $value = "" }   # the recommendation itself: shown on its own choice
+        elseif ($same -ne "" -and $value -ne "" -and [string](Resolve-GameSettingChoice $entry.Row $value) -ceq $same) { $value = "" }
+        Set-GameSettingHidden $entry $same
+        Set-GameSettingValue $entry $value
+        $text = if ([string]$entry.Held -ne "") { "Set in the switch list: $($entry.Held)" }
+            elseif ($Base.Contains($key) -and [string]$Base[$key] -ne "") { "Recommended: " + (Get-GameSettingChoiceLabel $entry.Row ([string]$Base[$key])) }
+            else { $d = [string](Get-CatalogProp $entry.Row "defaultText" ""); if ($d -ne "") { "Default: $d" } else { "Default" } }
+        Set-GameSettingDefaultLabel $entry $text
+    }
+}
+
 function Load-GameSettingsIntoUi($App) {
     Ensure-GameSettingsUi $App
     if ($App.El.ContainsKey("GameSettingsPath")) {
@@ -3994,29 +4109,7 @@ function Load-GameSettingsIntoUi($App) {
         $base = Get-RecommendedTable $App.Settings
         $App.IniValues = @{}
         try { $App.IniValues = Read-GameSettingsIni (Get-GameSettingsIniPath $App.Folders) } catch { }
-        foreach ($key in @($App.GameF1Controls.Keys)) {
-            $entry = $App.GameF1Controls[$key]
-            if ([string](Get-CatalogProp $entry.Row "store" "switch") -eq "ini") {
-                # An in-game option: what settings.ini holds now ("" = default or no line).
-                $iniKey = [string](Get-CatalogProp $entry.Row "iniKey" "")
-                $now = if ($App.IniValues.ContainsKey($iniKey)) { [string]$App.IniValues[$iniKey] } else { "" }
-                Set-GameSettingHidden $entry ""
-                Set-GameSettingValue $entry $now
-                $text = if ([string]$entry.Held -ne "") { "In settings.ini: $($entry.Held)" } else { "Default (the game's own)" }
-                Set-GameSettingDefaultLabel $entry $text
-                continue
-            }
-            $value = Get-SwitchValue $App.Settings $key
-            $same = Get-GameSettingSameAsDefault $entry $base $key
-            if ($base.Contains($key) -and $value -ceq [string]$base[$key]) { $value = "" }   # the recommendation itself: shown on its own choice
-            elseif ($same -ne "" -and $value -ne "" -and [string](Resolve-GameSettingChoice $entry.Row $value) -ceq $same) { $value = "" }
-            Set-GameSettingHidden $entry $same
-            Set-GameSettingValue $entry $value
-            $text = if ([string]$entry.Held -ne "") { "Set in the switch list: $($entry.Held)" }
-                elseif ($base.Contains($key) -and [string]$base[$key] -ne "") { "Recommended: " + (Get-GameSettingChoiceLabel $entry.Row ([string]$base[$key])) }
-                else { $d = [string](Get-CatalogProp $entry.Row "defaultText" ""); if ($d -ne "") { "Default: $d" } else { "Default" } }
-            Set-GameSettingDefaultLabel $entry $text
-        }
+        Load-GameSettingEntries $App @($App.GameF1Controls.Keys) $base
     } finally { $App.Loading = $false }
     Set-GameF1PageVisible $App $App.GameF1Page
     try { Update-VramFitUi $App } catch { }
@@ -4090,9 +4183,15 @@ function Update-GameSettingsView($App) {
     # Refresh the rows when visiting Game (the reference files may have changed).
     try { Sync-AppCatalog $App } catch { }
     if ($App.GameF1Built) {
-        $have = @($App.GameF1Controls.Keys).Count
+        $have = [int]$App.GameF1RowCount
         $want = @(Get-GameSettingRows).Count
-        if ($want -ne $have) { $App.GameF1Built = $false; $App.GameF1Controls = @{} }
+        if ($want -ne $have) {
+            $App.GameF1Built = $false
+            $App.GameF1Controls = @{}
+            $App.GameF1RowCount = 0
+            $App.GameF1RowsByPage = @{}
+            $App.GameF1PagesBuilt = @{}
+        }
     }
     Load-GameSettingsIntoUi $App
 }

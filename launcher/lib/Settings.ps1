@@ -1590,6 +1590,10 @@ function Get-GameSettingRows {
     # Help, else the document's), tech (the document's text), values (the "" default first, then
     # one choice per meaning: value, label, aliases, tip), defaultText (what unset does).
     $ref = Get-Reference
+    if ((Test-Path Variable:script:GameSettingRowsCache) -and (Test-Path Variable:script:GameSettingRowsRef) -and
+        $null -ne $script:GameSettingRowsCache -and [object]::ReferenceEquals($ref, $script:GameSettingRowsRef)) {
+        return $script:GameSettingRowsCache
+    }
     $reserved = Get-ReservedSwitches
     $extras = Get-ExtraSwitchChoices
     $specs = Get-SwitchChoiceSpec
@@ -1658,6 +1662,8 @@ function Get-GameSettingRows {
     $n = 0
     $sorted = @($rows.ToArray() | ForEach-Object { $n++; [pscustomobject]@{ row = $_; g = $groupIndex[[string]$_.page]; k = $(if ($order.ContainsKey([string]$_.key)) { $order[[string]$_.key] } else { 100000 + $n }) } } |
         Sort-Object g, k | ForEach-Object { $_.row })
+    $script:GameSettingRowsRef = $ref
+    $script:GameSettingRowsCache = $sorted
     $sorted
 }
 
@@ -1744,10 +1750,17 @@ function Get-GameGroupOf([string]$Key) {
 
 function Get-GamePages {
     # Category id -> title, in chip order, only those with rows.
+    $ref = Get-Reference
+    if ((Test-Path Variable:script:GamePagesCache) -and (Test-Path Variable:script:GamePagesRef) -and
+        $null -ne $script:GamePagesCache -and [object]::ReferenceEquals($ref, $script:GamePagesRef)) {
+        return $script:GamePagesCache
+    }
     $have = @{}
     foreach ($r in @(Get-GameSettingRows)) { $have[[string]$r.page] = $true }
     $pages = [ordered]@{}
     foreach ($g in @(Get-GameGroups)) { if ($have.ContainsKey([string]$g.id) -or ($null -ne $g.PSObject.Properties["always"] -and $g.always)) { $pages[[string]$g.id] = [string]$g.title } }
+    $script:GamePagesRef = $ref
+    $script:GamePagesCache = $pages
     $pages
 }
 

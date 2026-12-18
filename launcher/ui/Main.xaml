@@ -200,7 +200,7 @@
             </DockPanel>
             <TextBlock Style="{StaticResource PageLede}" Text="Select your game folder and launch. Customize graphics in Game Settings."/>
           </StackPanel>
-          <ScrollViewer x:Name="PagePlayScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,0,-18,0" Padding="0,0,10,0"
+          <ScrollViewer x:Name="PagePlayScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0" Padding="0,0,12,0"
                         CanContentScroll="False" PanningMode="VerticalOnly">
             <StackPanel>
 
@@ -538,7 +538,7 @@
             <TextBlock Style="{StaticResource PageTitle}" Text="PC Setup"/>
             <TextBlock Style="{StaticResource PageLede}" Text="Automatic checks and one-click fixes for common crashes and performance issues."/>
           </StackPanel>
-          <ScrollViewer x:Name="PageSetupScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,0,-18,0" Padding="0,0,10,0"
+          <ScrollViewer x:Name="PageSetupScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0" Padding="0,0,12,0"
                         CanContentScroll="False" PanningMode="VerticalOnly">
             <StackPanel>
               <HeaderedContentControl Style="{StaticResource Card}" Header="Checks">
@@ -574,7 +574,7 @@
             <Button x:Name="SavesTabBtnLibrary" Content="Library" Tag="Library" MinHeight="28" Height="28" Padding="14,0" FontSize="12" Margin="0,0,6,0"/>
             <Button x:Name="SavesTabBtnFolders" Content="Folders" Tag="Folders" MinHeight="28" Height="28" Padding="14,0" FontSize="12"/>
           </StackPanel>
-          <ScrollViewer x:Name="PageSavesScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" Margin="0,0,-18,0" Padding="0,0,10,0"
+          <ScrollViewer x:Name="PageSavesScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" Margin="0" Padding="0,0,12,0"
                         CanContentScroll="False" PanningMode="VerticalOnly">
             <StackPanel>
               <!-- Sub-tab 1: Backups -->
@@ -695,7 +695,7 @@
             <TextBlock Style="{StaticResource PageTitle}" Text="DLC Unlocker"/>
             <TextBlock Style="{StaticResource PageLede}" Text="Toggle Xbox add-ons already present in your game folder."/>
           </StackPanel>
-          <ScrollViewer x:Name="PageDlcScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,0,-18,0" Padding="0,0,10,0"
+          <ScrollViewer x:Name="PageDlcScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0" Padding="0,0,12,0"
                         CanContentScroll="False" PanningMode="VerticalOnly">
             <StackPanel>
               <HeaderedContentControl Style="{StaticResource Card}" Header="Owned Add-ons">
@@ -737,7 +737,7 @@
               <TextBlock x:Name="ModsWatchText" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource Teal}" TextWrapping="Wrap" Text=""/>
             </DockPanel>
           </Border>
-          <ScrollViewer x:Name="PageModsScroll" Grid.Row="3" VerticalScrollBarVisibility="Auto" Margin="0,0,-18,0" Padding="0,0,10,0"
+          <ScrollViewer x:Name="PageModsScroll" Grid.Row="3" VerticalScrollBarVisibility="Auto" Margin="0" Padding="0,0,12,0"
                         CanContentScroll="False" PanningMode="VerticalOnly">
             <StackPanel>
               <!-- Sub-tab 1: Installed -->
@@ -870,7 +870,8 @@
             <Button x:Name="PortwatchOpenSite" Content="Open PortWatch" Tag="https://portwatch-vi.xyz/" MinHeight="28" Height="28" Padding="12,0" FontSize="12" Margin="0,0,8,0"/>
             <Button x:Name="PortwatchReportTest" Content="Submit Report" Tag="https://portwatch-vi.xyz/lab/" MinHeight="28" Height="28" Padding="12,0" FontSize="12"/>
           </StackPanel>
-          <ScrollViewer x:Name="PagePortWatchScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" Margin="0,0,-18,0" Padding="0,0,10,0">
+          <ScrollViewer x:Name="PagePortWatchScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" Margin="0" Padding="0,0,12,0"
+                        CanContentScroll="False" PanningMode="VerticalOnly">
             <StackPanel>
               <TextBlock x:Name="PortwatchSummary" Style="{StaticResource Caption}" FontSize="12" Margin="0,0,0,10" TextWrapping="Wrap"
                          Text="Loading live community rankings..."/>
@@ -1192,7 +1193,9 @@
             <TextBlock Style="{StaticResource PageTitle}" Text="Game Files"/>
             <TextBlock Style="{StaticResource PageLede}" Text="Verify your game files against the known-good reference list. Read-only; nothing is modified."/>
           </StackPanel>
-          <HeaderedContentControl Grid.Row="1" Style="{StaticResource Card}">
+          <ScrollViewer x:Name="PageGameFilesScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0" Padding="0,0,12,0"
+                        CanContentScroll="False" PanningMode="VerticalOnly">
+          <HeaderedContentControl Style="{StaticResource Card}" MinHeight="480">
             <DockPanel>
               <Grid DockPanel.Dock="Top">
                 <Grid.ColumnDefinitions>
@@ -1289,6 +1292,7 @@
               </Border>
             </DockPanel>
           </HeaderedContentControl>
+          </ScrollViewer>
         </Grid>
 
         <!-- ======================================================== Build & Tools -->
@@ -1302,7 +1306,8 @@
             <TextBlock Style="{StaticResource PageTitle}" Text="Build &amp; Tools"/>
             <TextBlock Style="{StaticResource PageLede}" Text="Compile Rebar from source, preload shader pipelines, and manage runtimes."/>
           </StackPanel>
-          <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,0,-10,0" Padding="0,0,10,0">
+          <ScrollViewer x:Name="PageToolsScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0" Padding="0,0,12,0"
+                        CanContentScroll="False" PanningMode="VerticalOnly">
           <StackPanel>
           <Grid MinHeight="320">
             <Grid.ColumnDefinitions>
@@ -1509,7 +1514,6 @@
           <Grid.RenderTransform><TranslateTransform/></Grid.RenderTransform>
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
           </Grid.RowDefinitions>
           <StackPanel Margin="2,0,0,16">
@@ -1525,7 +1529,10 @@
               </StackPanel>
             </Border>
           </StackPanel>
-          <Border Grid.Row="1" Style="{StaticResource Well}" Margin="0,0,0,14" Padding="14,12">
+          <ScrollViewer x:Name="PageLogsScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0" Padding="0,0,12,0"
+                        CanContentScroll="False" PanningMode="VerticalOnly">
+            <StackPanel>
+          <Border Style="{StaticResource Well}" Margin="0,0,0,14" Padding="14,12">
             <StackPanel>
               <CheckBox x:Name="KeepLogs" VerticalAlignment="Center">
                 <StackPanel>
@@ -1556,7 +1563,7 @@
               </StackPanel>
             </StackPanel>
           </Border>
-          <HeaderedContentControl Grid.Row="2" Style="{StaticResource Card}">
+          <HeaderedContentControl Style="{StaticResource Card}" MinHeight="320">
             <DockPanel>
               <Grid DockPanel.Dock="Top" Margin="0,0,0,14">
                 <Grid.ColumnDefinitions>
@@ -1621,6 +1628,8 @@
               </Grid>
             </DockPanel>
           </HeaderedContentControl>
+            </StackPanel>
+          </ScrollViewer>
         </Grid>
 
         <!-- ======================================================== Settings -->
@@ -1634,7 +1643,8 @@
             <TextBlock Style="{StaticResource PageTitle}" Text="Settings"/>
             <TextBlock Style="{StaticResource PageLede}" Text="Appearance, folders, updates, storage, and advanced options."/>
           </StackPanel>
-          <ScrollViewer x:Name="PageSettingsScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,0,-18,0" Padding="0,0,10,0">
+          <ScrollViewer x:Name="PageSettingsScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0" Padding="0,0,12,0"
+                        CanContentScroll="False" PanningMode="VerticalOnly">
             <StackPanel>
               <HeaderedContentControl Style="{StaticResource Card}" Header="Appearance" Margin="0,0,0,16">
                 <StackPanel>
@@ -1944,7 +1954,9 @@
             <Button x:Name="PhotosExportOne" Style="{StaticResource Primary}" Content="Export Selected..." MinHeight="28" Height="28" Padding="12,0" FontSize="11" Margin="0,0,8,0"/>
             <Button x:Name="PhotosExportAll" Content="Export All..." MinHeight="28" Height="28" Padding="12,0" FontSize="11"/>
           </StackPanel>
-          <Grid Grid.Row="2">
+          <ScrollViewer x:Name="PagePhotosScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" Margin="0" Padding="0,0,12,0"
+                        CanContentScroll="False" PanningMode="VerticalOnly">
+          <Grid MinHeight="440">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="320"/>
               <ColumnDefinition Width="16"/>
@@ -1952,12 +1964,13 @@
             </Grid.ColumnDefinitions>
             <DockPanel Grid.Column="0">
               <TextBlock x:Name="PhotosSummary" DockPanel.Dock="Top" Style="{StaticResource Caption}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,8" Text=""/>
-              <ListBox x:Name="PhotosList" Background="{DynamicResource Field}" BorderBrush="{StaticResource Line}" BorderThickness="1"/>
+              <ListBox x:Name="PhotosList" Background="{DynamicResource Field}" BorderBrush="{StaticResource Line}" BorderThickness="1" MinHeight="380"/>
             </DockPanel>
             <Border Grid.Column="2" Background="{DynamicResource Field}" BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="8">
               <Image x:Name="PhotoPreviewImage" Stretch="Uniform"/>
             </Border>
           </Grid>
+          </ScrollViewer>
         </Grid>
 
         <!-- ======================================================== Release Notes -->
@@ -1980,7 +1993,8 @@
             <Button x:Name="RelFilterChanged" Content="Changed" Tag="Changed" MinHeight="28" Height="28" Padding="12,0" FontSize="12" Margin="0,0,14,0"/>
             <Button x:Name="RelRefresh" Style="{StaticResource Primary}" Content="Refresh" MinHeight="28" Height="28" Padding="12,0" FontSize="12"/>
           </StackPanel>
-          <ScrollViewer x:Name="PageReleaseNotesScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" Margin="0,0,-18,0" Padding="0,0,10,0">
+          <ScrollViewer x:Name="PageReleaseNotesScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" Margin="0" Padding="0,0,12,0"
+                        CanContentScroll="False" PanningMode="VerticalOnly">
             <StackPanel x:Name="RelTimeline"/>
           </ScrollViewer>
         </Grid>

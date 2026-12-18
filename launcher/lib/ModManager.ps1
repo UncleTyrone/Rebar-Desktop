@@ -1564,7 +1564,7 @@ function Invoke-UiModsInstallLocal($App, $Control, $Info) {
 
 function Start-UiModsCatalogLoad($App, [switch]$Force) {
     if ([bool]$App.ModsCatalogLoading) { return }
-    if (-not $Force -and [bool]$App.ModsCatalogLoaded -and $null -ne $App.UnifiedModsCatalog) {
+    if (-not $Force -and [bool]$App.ModsCatalogLoaded -and $null -ne $App.UnifiedModsCatalog -and $null -ne $App.UnifiedModsCatalog.PSObject.Properties["Mods"]) {
         Update-ModsCatalogList $App
         return
     }
@@ -1587,8 +1587,8 @@ function Complete-UiModsCatalogLoad($App, $Result, [string]$ErrorText) {
     $App.ModsCatalogLoading = $false
     $App.ModsCatalogLoaded = $true
     if ($App.El.ContainsKey("ModsCatalogRefresh")) { $App.El.ModsCatalogRefresh.IsEnabled = $true }
-    if ($ErrorText -ne "" -or $null -eq $Result) {
-        if ($null -eq $App.UnifiedModsCatalog) { $App.UnifiedModsCatalog = Build-UnifiedModsCatalog $null @() }
+    if ($ErrorText -ne "" -or $null -eq $Result -or $null -eq $Result.PSObject.Properties["Mods"]) {
+        if ($null -eq $App.UnifiedModsCatalog -or $null -eq $App.UnifiedModsCatalog.PSObject.Properties["Mods"]) { $App.UnifiedModsCatalog = Build-UnifiedModsCatalog $null @() }
         Update-ModsCatalogList $App
         Set-Status $App "Showing curated mods (live catalog unreachable)." "warn"
         return
@@ -1758,7 +1758,7 @@ function Update-ModsCatalogList($App) {
     Set-CatalogPillHighlights $App
 
     $cat = $App.UnifiedModsCatalog
-    if ($null -eq $cat) {
+    if ($null -eq $cat -or $null -eq $cat.PSObject.Properties["Mods"]) {
         $cat = Build-UnifiedModsCatalog $null @()
         $App.UnifiedModsCatalog = $cat
     }

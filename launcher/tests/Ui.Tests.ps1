@@ -1377,6 +1377,51 @@ foreach ($case in @(@("1.0.0", $false), @((Get-RebarVersion), $false))) {
         Stop-UiJobs $again
     }
 }
+# Regression: Mods->Catalog open, GameFiles Test-GameCheckNeeded, PageBusy stale recovery, visible page scrollbars, lazy Game Settings
+& {
+    $regApp = New-RebarWindow -AppRoot $appRoot -FoldersPath $foldersPath -KnownGoodPath $knownGood -BundleDir $bundleDir -Headless
+    try {
+        Assert-Equal $null $regApp.UnifiedModsCatalog "UnifiedModsCatalog starts null so Catalog initializes cleanly"
+        Assert-Equal $null $regApp.RemoteReleases "RemoteReleases starts null so What's New auto-loads"
+        Show-Page $regApp "Mods"
+        Show-ModsSubTab $regApp "Catalog"
+        Assert-Equal 0 $regApp.Errors.Count "opening Mods -> Catalog produces zero errors"
+        Assert-True ($null -ne $regApp.UnifiedModsCatalog -and @($regApp.UnifiedModsCatalog.Mods).Count -ge 10) "Mods -> Catalog populates curated mods"
+        Assert-True ($regApp.El.ModsFeaturedGrid.Children.Count -ge 1) "Mods -> Catalog builds Featured cards"
+
+        # PageBusy auto-recovers if stalled > 2s so navigation never locks up
+        $regApp.PageBusy = $true
+        $regApp.PageBusySince = [DateTime]::UtcNow.AddSeconds(-5)
+        $regApp.PagePending = "Mods"
+        Show-Page $regApp "Tools"
+        Assert-Equal "Tools" $regApp.Page "stale PageBusy clears automatically so Tools opens cleanly"
+        Assert-False $regApp.PageBusy "PageBusy cleared after page load"
+
+        # GameFiles check uses Test-GameCheckNeeded($Cache, $Reference, $GameDir) returning [bool]
+        $regApp.Headless = $false
+        $regApp.CheckJob = $null; $regApp.CheckResult = $null
+        Complete-PageLoad $regApp "GameFiles"
+        Assert-Equal 0 $regApp.Errors.Count "opening GameFiles produces zero errors"
+        $regApp.Headless = $true
+        if ($null -ne $regApp.CheckJob) { [void](Stop-GameCheckJob $regApp.CheckJob 0); $regApp.CheckJob = $null }
+
+        # Interactive Game Settings builds only the active section first, then lazily builds others on switch
+        $regApp.GameF1Built = $false; $regApp.GameF1Controls = @{}; $regApp.GameF1PagesBuilt = @{}; $regApp.GameF1RowsByPage = @{}; $regApp.GameF1RowCount = 0
+        $regApp.Headless = $false
+        Update-GameSettingsView $regApp
+        $firstCount = @($regApp.GameF1Controls.Keys).Count
+        Assert-True ($firstCount -gt 0 -and $firstCount -lt 50) "interactive Game Settings builds only active section ($firstCount rows)"
+        Set-GameF1PageVisible $regApp "display"
+        Assert-True (@($regApp.GameF1Controls.Keys).Count -gt $firstCount) "switching Game Settings section lazily builds its rows"
+        $regApp.Headless = $true
+
+        # Every page ScrollViewer uses non-negative right margin so scrollbars are never clipped off-screen
+        $xamlRaw = [IO.File]::ReadAllText([IO.Path]::Combine($appRoot, "ui\Main.xaml"))
+        Assert-False ($xamlRaw -match 'Margin="0,0,-1[08],0"') "no page ScrollViewer clips its scrollbar off-screen with negative right margin"
+    } finally {
+        Stop-UiJobs $regApp
+    }
+}
 Assert-Equal $hadAppFolders ([IO.File]::Exists($appFolders)) "the test never wrote the launcher's own folders file"
 } finally {
     $cleanupHome = $env:REBAR_LAUNCHER_HOME
