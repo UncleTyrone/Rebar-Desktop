@@ -99,7 +99,7 @@ fn translation_inputs() {
     pin(
         "translator",
         rebar_shader::sources().iter().copied().chain([SHADER]),
-        "84489667448adc8f620585c604c8ce3a124e623e561048bea47cee5e75f8ed4b",
+        "8be1bed5f5dcf0e608a2ee904c06bd0772a350565db1678a61c98b5f2a403b65",
     );
     // Per-program rules are deliberately excluded from sources().
     let src = repo().join("crates/rebar-shader/src/emit");
@@ -115,7 +115,7 @@ fn translation_inputs() {
     pin(
         "per-program rules",
         rules,
-        "898772a691410a2ce5cb5b6f1a71c9db34112bf012cab12c413baccec665b071",
+        "d382abd545e90fdbcb20768e08ac0a17c757621c386ec8fdd4c5ecc71b621d50",
     );
 }
 
@@ -144,7 +144,7 @@ fn pipeline_keys() {
                 "fn folder()",
             ),
         ],
-        "159820eaf15639f4ea4dfe516ba2e0de7b13000b628c250ab2c9b10a16fb04be",
+        "ce54017d6dd48a74364f6cb8ed088350f45f8afa765f3753bc8ce87c19f5ec55",
     );
     pin(
         "pipeline keys",
@@ -171,14 +171,14 @@ fn pipeline_keys() {
             section(HOST, "fn build(", "let make = |desc:"),
             section(HOST, "fn code_bytes", "\n#[cfg(test)]"),
         ],
-        "166e4234f6dee1ad79e7d08bcb762b7b6fb540ba45a82ca0430f1d6720b3ec29",
+        "23856be593b23e9b1d5276c043f174b699acc6801f3e3093cf3d964d1093c747",
     );
     // Include the conversion both to and from sampler words, as well as
     // the ordered table and the places appended to the serialized root.
     pin(
         "static sampler encoding",
         [section(SAMPLERS, "type Words =", "\n#[cfg(test)]")],
-        "f99588b336a0e6b8f8b66db2048ef456994e962af844fb600fd60c07dd059fa1",
+        "c50771e5f63e487f1dd6e3dec507df317d8fa8fd11c8f4adad0a2bcaa58f67f6",
     );
     // Identical keys still miss if the host bucket or payload format moves.
     pin(
@@ -220,7 +220,7 @@ fn replacement_inputs() {
             section(build, "fn compile(", "fn stage_replacements(").to_owned(),
             section(build, "fn replacements()", "compile_pending(jobs,").to_owned(),
         ]),
-        "2bdc31ad610f1b1252d46d5e030d7621a26129037e6a9c9a7736866b106a529d",
+        "b0c7b451b702dedd0120d677a41b57985d54637fcf14f1e0cbf2b2284e994c5f",
     );
 }
 
