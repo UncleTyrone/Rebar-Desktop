@@ -2136,7 +2136,10 @@ function New-RebarWindow {
         Update-ReadyState $app
         # The intro's backdrop goes up before the first paint, so the launcher is not seen first.
         [void](Enter-IntroHold $app)
-        try { $app.Window.Show() } catch { }
+        try {
+            $app.Window.Show()
+            Invoke-BringWindowToFrontOnce $app.Window
+        } catch { }
         # Finish the Play page fill while the window is already visible (message pump via Show).
         Update-BuildList $app
         Set-CheckView $app
@@ -2471,7 +2474,43 @@ function Connect-RebarHandlers($App) {
 
 # ---------------------------------------------------------------- window events
 
+function Invoke-BringWindowToFrontOnce($Window) {
+    # Brings the launcher window in front of other apps once at startup without keeping it Topmost.
+    if ($null -eq $Window) { return }
+    try {
+        if ($Window.WindowState -eq [System.Windows.WindowState]::Minimized) {
+            $Window.WindowState = [System.Windows.WindowState]::Normal
+        }
+        $Window.Topmost = $true
+        [void]$Window.Activate()
+        try {
+            if ($null -eq ([System.Management.Automation.PSTypeName]"Rebar.ForegroundNative").Type) {
+                Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace Rebar {
+public static class ForegroundNative {
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
+}
+}
+'@ -ErrorAction SilentlyContinue
+            }
+            $helper = New-Object System.Windows.Interop.WindowInteropHelper $Window
+            if ($helper.Handle -ne [IntPtr]::Zero -and $null -ne ([System.Management.Automation.PSTypeName]"Rebar.ForegroundNative").Type) {
+                [void][Rebar.ForegroundNative]::BringWindowToTop($helper.Handle)
+                [void][Rebar.ForegroundNative]::SetForegroundWindow($helper.Handle)
+            }
+        } catch { }
+        $Window.Topmost = $false
+        [void]$Window.Focus()
+    } catch {
+        try { $Window.Topmost = $false } catch { }
+    }
+}
+
 function Invoke-UiWindowLoaded($App, $Control, $Info) {
+    if (-not [bool]$App.Headless) { Invoke-BringWindowToFrontOnce $App.Window }
     if ($App.Animate) {
         # With the intro held over the window, the intro is the entrance: the launcher's own
         # fade and slide would only move the intro's backdrop.

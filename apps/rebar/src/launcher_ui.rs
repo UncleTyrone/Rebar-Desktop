@@ -225,9 +225,19 @@ pub(crate) fn run() -> anyhow::Result<()> {
     .stdout(std::process::Stdio::null())
     .stderr(std::process::Stdio::null())
     .creation_flags(CREATE_NO_WINDOW);
-    match cmd.status() {
-        Ok(code) if code.success() => {}
-        Ok(code) => alert(&format!("Rebar launcher exited with {code}.")),
+    match cmd.spawn() {
+        Ok(mut child) => {
+            // SAFETY: plain Win32; transfers this process's foreground permission to the
+            // launcher child so its WPF window opens in front of other apps on boot.
+            unsafe {
+                win32::AllowSetForegroundWindow(child.id());
+            }
+            match child.wait() {
+                Ok(code) if code.success() => {}
+                Ok(code) => alert(&format!("Rebar launcher exited with {code}.")),
+                Err(e) => alert(&format!("Rebar launcher could not finish:\n{e}")),
+            }
+        }
         Err(e) => alert(&format!("Rebar launcher could not start:\n{e}")),
     }
     Ok(())
@@ -247,6 +257,7 @@ mod win32 {
     }
     #[link(name = "user32")]
     unsafe extern "system" {
+        pub fn AllowSetForegroundWindow(process_id: u32) -> i32;
         pub fn MessageBoxW(
             owner: *mut core::ffi::c_void,
             text: *const u16,
