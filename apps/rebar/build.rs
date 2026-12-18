@@ -29,6 +29,9 @@ use std::time::SystemTime;
 
 #[path = "build_support/shader_output.rs"]
 mod shader_output;
+// Rebar-only build step (icon, version info, embedded launcher & shaders).
+#[path = "build_rebar.rs"]
+mod rebar_build;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
@@ -39,6 +42,7 @@ fn main() {
     }
     replacements();
     build_id();
+    rebar_build::run().expect("Rebar icon, launcher and shader pack");
 }
 
 /// Embeds `REBAR_BUILD_ID` (set by `scripts/build-release.ps1` to the commit

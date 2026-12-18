@@ -1,0 +1,3 @@
+# The owner's original launcher screenshots (unblurred paths and hardware): never committed.
+# scripts/build/readme-art.py makes the README's copies in readme/ from them.
+/Launcher_*.png

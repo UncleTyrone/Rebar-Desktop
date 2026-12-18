@@ -3,6 +3,9 @@
 //! Every command reads the user's own files and writes only to stdout or to
 //! the user's cache directory (outside the repository).
 
+// Rebar: Windows subsystem so a bare double-click opens the WPF launcher without a console flash.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 mod agility;
 mod census;
 mod copyback;
@@ -10,6 +13,7 @@ mod first_person_fov;
 mod heap_events;
 mod hooks;
 mod inspect;
+mod launcher_ui;
 mod mips;
 mod mods;
 mod pieces;
@@ -273,6 +277,13 @@ enum Console {
 }
 
 fn main() -> Result<()> {
+    // Rebar: bare double-click or `rebar launcher` opens the embedded WPF launcher.
+    if launcher_ui::wanted() {
+        return launcher_ui::run();
+    }
+    launcher_ui::attach_console_for_cli();
+    launcher_ui::use_embedded_shaders();
+
     #[cfg(windows)]
     tune_allocator();
     rebar_core::logging::init();
