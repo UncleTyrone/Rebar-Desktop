@@ -2046,9 +2046,22 @@ function Connect-RebarHandlers($App) {
     if ($e.ContainsKey("D3d12Status")) { Add-UiHandler $e.D3d12Status "Click" "Invoke-UiD3d12Click" }
     if ($e.ContainsKey("ShaderStatus")) { Add-UiHandler $e.ShaderStatus "Click" "Invoke-UiShaderStatusClick" }
     if ($e.ContainsKey("WarmupCancel")) { Add-UiHandler $e.WarmupCancel "Click" "Invoke-UiWarmupCancel" }
-    foreach ($nav in "NavPlay", "NavSetup", "NavSaves", "NavDlc", "NavMods", "NavGame", "NavGameFiles", "NavTools", "NavLogs", "NavSettings") {
+    foreach ($nav in "NavPlay", "NavSetup", "NavSaves", "NavDlc", "NavMods", "NavGame", "NavGameFiles", "NavTools", "NavLogs", "NavReleaseNotes", "NavSettings") {
         if ($e.ContainsKey($nav)) { Add-UiHandler $e[$nav] "Checked" "Invoke-UiNavChecked" }
     }
+    if ($e.ContainsKey("SidebarToggle")) { Add-UiHandler $e.SidebarToggle "Click" "Invoke-UiSidebarToggle" }
+    if ($e.ContainsKey("ThemePicker")) { Add-UiHandler $e.ThemePicker "SelectionChanged" "Invoke-UiThemeChanged" }
+    if ($e.ContainsKey("LanguagePicker")) { Add-UiHandler $e.LanguagePicker "SelectionChanged" "Invoke-UiLanguageChanged" }
+    if ($e.ContainsKey("UiScaleSlider")) { Add-UiHandler $e.UiScaleSlider "ValueChanged" "Invoke-UiScaleChanged" }
+    if ($e.ContainsKey("StartMaximizedCheck")) {
+        foreach ($ev in "Checked", "Unchecked") { Add-UiHandler $e.StartMaximizedCheck $ev "Invoke-UiStartMaximizedChanged" }
+    }
+    if ($e.ContainsKey("OpenWelcomeWizardBtn")) { Add-UiHandler $e.OpenWelcomeWizardBtn "Click" "Invoke-UiOpenWelcomeWizard" }
+    if ($e.ContainsKey("OutdatedBannerBtn")) { Add-UiHandler $e.OutdatedBannerBtn "Click" "Invoke-UiUpdateOpen" }
+    foreach ($rf in "RelFilterAll", "RelFilterNew", "RelFilterImproved", "RelFilterFixed", "RelFilterChanged") {
+        if ($e.ContainsKey($rf)) { Add-UiHandler $e[$rf] "Click" "Invoke-UiRelFilter" }
+    }
+    if ($e.ContainsKey("RelRefresh")) { Add-UiHandler $e.RelRefresh "Click" "Invoke-UiRelRefresh" }
     if ($e.ContainsKey("SetupRefresh")) { Add-UiHandler $e.SetupRefresh "Click" "Invoke-UiSetupRefresh" }
     if ($e.ContainsKey("SetupApplyAll")) { Add-UiHandler $e.SetupApplyAll "Click" "Invoke-UiSetupApplyAll" }
     if ($e.ContainsKey("SetupZipLogs")) { Add-UiHandler $e.SetupZipLogs "Click" "Invoke-UiSetupZipLogs" }
@@ -2239,6 +2252,7 @@ function Invoke-UiWindowLoaded($App, $Control, $Info) {
     }
     $App.RunTimer.Start()
     $App.PollTimer.Start()
+    Apply-UiShellPreferences $App
     if ($App.OfferLegacyRoot -ne "") { Request-LegacyRoot $App }
     if ($App.Notes.Count -gt 0) {
         [void](Show-RebarDialog -Title "Saved settings reset" -Kind "warn" -Message "Some saved values were invalid and reset to defaults. Review them in Settings." -Details ($App.Notes -join "`r`n"))
@@ -2695,6 +2709,7 @@ function Get-PageNames {
         GameFiles = "NavGameFiles"
         Tools = "NavTools"
         Logs = "NavLogs"
+        ReleaseNotes = "NavReleaseNotes"
         Settings = "NavSettings"
     }
 }
@@ -2795,6 +2810,7 @@ function Complete-PageLoad($App, [string]$Name) {
         "GameFiles" { Set-CheckView $App }
         "Tools" { Update-ToolsView $App; Update-RuntimeSdkStatus $App; Update-SegmentPill $App "Profile" }
         "Logs" { Update-LogsView $App; Update-LiveTelemetry $App }
+        "ReleaseNotes" { Update-ReleaseNotesPage $App }
         "Settings" { Set-SettingsView $App }
     }
 
@@ -6316,6 +6332,7 @@ function Update-UpdatePanel($App) {
     $notes = [string]$info.Notes
     if ($notes.Length -gt 280) { $notes = $notes.Substring(0, 280).Trim() + "..." }
     $App.El.UpdateNotes.Text = $notes
+    Update-UiOutdatedBanner $App
 }
 
 function Invoke-UiUpdateCheck($App, $Control, $Info) {
@@ -6374,6 +6391,7 @@ function Set-SettingsView($App) {
     Update-BackupPicker $App
     Update-CommunityLinks $App
     Update-UpdatePanel $App
+    Sync-UiShellPreferences $App
 }
 
 function Invoke-UiSafetyChanged($App, $Control, $Info) {

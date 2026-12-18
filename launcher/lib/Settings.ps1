@@ -61,10 +61,38 @@ function Get-RebarVersion {
     "0.0.0"
 }
 
+function Get-PortableHomeDir([string]$HintExe = "", [string]$AppRoot = "") {
+    # Portable mode: if portable.txt sits beside rebar.exe or the launcher root, keep all
+    # launcher data in <dir>\LauncherData\rebar instead of %LOCALAPPDATA%\rebar.
+    $dirs = New-Object System.Collections.Generic.List[string]
+    foreach ($cand in @($HintExe, [string]$env:REBAR_LAUNCHER_EXE, [string]$env:REBAR_BUILD_EXE)) {
+        if ($cand -ne "" -and [IO.File]::Exists($cand)) {
+            $d = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($cand))
+            if ($d -and -not $dirs.Contains($d)) { $dirs.Add($d) }
+        }
+    }
+    if ($AppRoot -ne "" -and [IO.Directory]::Exists($AppRoot)) {
+        $d = [IO.Path]::GetFullPath($AppRoot)
+        if (-not $dirs.Contains($d)) { $dirs.Add($d) }
+    }
+    foreach ($d in $dirs) {
+        if ([IO.File]::Exists([IO.Path]::Combine($d, "portable.txt"))) {
+            return [IO.Path]::Combine($d, "LauncherData\rebar")
+        }
+    }
+    ""
+}
+
+function Test-RebarPortableMode([string]$HintExe = "", [string]$AppRoot = "") {
+    (Get-PortableHomeDir $HintExe $AppRoot) -ne ""
+}
+
 function Get-RebarHomeDir {
-    # %LOCALAPPDATA%\rebar: where the embedded launcher is extracted and where it keeps its folders file.
+    # %LOCALAPPDATA%\rebar (or <dir>\LauncherData\rebar in portable.txt mode).
     # REBAR_LAUNCHER_HOME overrides it (the self-test points it at a temp folder).
     if ([string]$env:REBAR_LAUNCHER_HOME -ne "") { return [string]$env:REBAR_LAUNCHER_HOME }
+    $portable = Get-PortableHomeDir
+    if ($portable -ne "") { return $portable }
     [IO.Path]::Combine([Environment]::GetFolderPath("LocalApplicationData"), "rebar")
 }
 
@@ -591,6 +619,23 @@ function New-RebarSettings {
         MfgUnlockerPath = ""
         ModsDir = ""
         PrepareMode = "balanced"
+        # Launcher UX, theme, localization, social, display, gamepad, and backup preferences.
+        Theme = "dark"
+        Language = "en"
+        UiScale = 100
+        SidebarCollapsed = $false
+        StartMaximized = $false
+        WelcomeSetupDone = $false
+        SeenNewTags = ""
+        DiscordRpcEnabled = $false
+        DiscordAppId = ""
+        DiscordShowBuild = $true
+        GamepadNavEnabled = $true
+        PreferredMonitorId = ""
+        HdrAutoCalibration = $true
+        SaveBackupAuto = $true
+        SaveBackupIntervalMin = 10
+        SaveBackupPick = "progress"
         # Version of the launcher's own saved-choice layout (see Get-LauncherDefaultsVersion).
         DefaultsVersion = (Get-LauncherDefaultsVersion)
     }
@@ -710,6 +755,22 @@ function Get-SettingRules {
         MfgUnlockerPath    = @{ Kind = "path" }
         ModsDir            = @{ Kind = "path" }
         PrepareMode        = @{ Kind = "choice"; Allowed = @("full", "balanced", "fast") }
+        Theme              = @{ Kind = "choice"; Allowed = @("dark", "light", "system") }
+        Language           = @{ Kind = "string" }
+        UiScale            = @{ Kind = "int"; Min = 50; Max = 100 }
+        SidebarCollapsed   = @{ Kind = "bool" }
+        StartMaximized     = @{ Kind = "bool" }
+        WelcomeSetupDone   = @{ Kind = "bool" }
+        SeenNewTags        = @{ Kind = "string" }
+        DiscordRpcEnabled  = @{ Kind = "bool" }
+        DiscordAppId       = @{ Kind = "string" }
+        DiscordShowBuild   = @{ Kind = "bool" }
+        GamepadNavEnabled  = @{ Kind = "bool" }
+        PreferredMonitorId = @{ Kind = "string" }
+        HdrAutoCalibration = @{ Kind = "bool" }
+        SaveBackupAuto     = @{ Kind = "bool" }
+        SaveBackupIntervalMin = @{ Kind = "int"; Min = 0; Max = 60 }
+        SaveBackupPick     = @{ Kind = "choice"; Allowed = @("progress", "latest") }
         DefaultsVersion    = @{ Kind = "int"; Min = 0; Max = 1000000 }
     }
 }

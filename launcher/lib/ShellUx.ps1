@@ -1,0 +1,285 @@
+# lib/ShellUx.ps1: UI handlers for Milestone 1 launcher shell UX: collapsible icon-rail sidebar,
+# theme switcher, 19-language + RTL localizer, UI scale slider, Start Maximized, Release Notes
+# timeline + Outdated banner, and 3-step First-Run Welcome Wizard. Pure PS 5.1, ASCII only.
+
+function Set-UiSidebarCollapsed($App, [bool]$Collapsed) {
+    $e = $App.El
+    if (-not $e.ContainsKey("SidebarCol")) { return }
+    $e.SidebarCol.Width = New-Object System.Windows.GridLength ($(if ($Collapsed) { 64 } else { 224 }))
+    if ($e.ContainsKey("SidebarToggle")) {
+        $e.SidebarToggle.Content = if ($Collapsed) { "Expand" } else { "Collapse menu" }
+        $e.SidebarToggle.ToolTip = if ($Collapsed) { "Expand navigation rail" } else { "Collapse navigation rail to icons" }
+    }
+    if ($null -eq $App.NavLabels) { $App.NavLabels = @{} }
+    foreach ($navName in @((Get-PageNames).Values)) {
+        if (-not $e.ContainsKey($navName)) { continue }
+        $rb = $e[$navName]
+        if (-not $App.NavLabels.ContainsKey($navName) -and [string]$rb.Content -ne "") {
+            $App.NavLabels[$navName] = [string]$rb.Content
+        }
+        $orig = [string]$App.NavLabels[$navName]
+        if ($Collapsed) {
+            $rb.Content = ""
+            $rb.ToolTip = $orig
+            $rb.Padding = New-Object System.Windows.Thickness(12, 9, 8, 9)
+        } else {
+            $rb.Content = $orig
+            $rb.ToolTip = $null
+            $rb.Padding = New-Object System.Windows.Thickness(12, 9, 12, 9)
+        }
+    }
+}
+
+function Invoke-UiSidebarToggle($App, $Control, $Info) {
+    $App.Settings.SidebarCollapsed = -not [bool]$App.Settings.SidebarCollapsed
+    Set-UiSidebarCollapsed $App ([bool]$App.Settings.SidebarCollapsed)
+    Save-AppSettings $App
+}
+
+function Sync-UiShellPreferences($App) {
+    $e = $App.El
+    $s = $App.Settings
+    $App.Loading = $true
+    try {
+        if ($e.ContainsKey("ThemePicker")) {
+            $modes = @(Get-RebarThemeModes)
+            if ($e.ThemePicker.Items.Count -eq 0) {
+                $e.ThemePicker.DisplayMemberPath = "Label"
+                $e.ThemePicker.SelectedValuePath = "Id"
+                $e.ThemePicker.ItemsSource = $modes
+            }
+            $e.ThemePicker.SelectedValue = [string]$s.Theme
+        }
+        if ($e.ContainsKey("LanguagePicker")) {
+            $langs = @(Get-SupportedLanguages)
+            if ($e.LanguagePicker.Items.Count -eq 0) {
+                $e.LanguagePicker.DisplayMemberPath = "Name"
+                $e.LanguagePicker.SelectedValuePath = "Code"
+                $e.LanguagePicker.ItemsSource = $langs
+            }
+            $e.LanguagePicker.SelectedValue = Resolve-LanguageCode ([string]$s.Language)
+        }
+        if ($e.ContainsKey("UiScaleSlider")) {
+            $sc = [Math]::Max(50, [Math]::Min(100, [int]$s.UiScale))
+            $e.UiScaleSlider.Value = $sc
+            if ($e.ContainsKey("UiScaleText")) { $e.UiScaleText.Text = "$sc%" }
+        }
+        if ($e.ContainsKey("StartMaximizedCheck")) {
+            $e.StartMaximizedCheck.IsChecked = [bool]$s.StartMaximized
+        }
+        if ($e.ContainsKey("PortableModeStatus")) {
+            if (Test-RebarPortableMode ([string]$App.Settings.Exe) ([string]$App.AppRoot)) {
+                $e.PortableModeStatus.Text = "Portable mode active (portable.txt): data stored in $(Get-RebarHomeDir)"
+            } else {
+                $e.PortableModeStatus.Text = "Standard mode: place an empty portable.txt beside rebar.exe for portable storage."
+            }
+        }
+    } finally { $App.Loading = $false }
+}
+
+function Apply-UiShellPreferences($App) {
+    $s = $App.Settings
+    try { [void](Apply-RebarTheme $App.Root $App.Window ([string]$s.Theme)) } catch { }
+    try { [void](Apply-RebarUiScale $App.Root ([int]$s.UiScale)) } catch { }
+    try { Set-UiSidebarCollapsed $App ([bool]$s.SidebarCollapsed) } catch { }
+    if ([string]$s.Language -ne "" -and [string]$s.Language -ne "en") {
+        try { [void](Apply-RebarLocalization $App.Window $App.Root ([string]$App.AppRoot) ([string]$s.Language)) } catch { }
+    }
+    if ([bool]$s.StartMaximized -and $null -ne $App.Window -and -not [bool]$App.Headless) {
+        try { $App.Window.WindowState = [System.Windows.WindowState]::Maximized } catch { }
+    }
+    Sync-UiShellPreferences $App
+}
+
+function Invoke-UiThemeChanged($App, $Control, $Info) {
+    if ($App.Loading) { return }
+    $val = [string]$App.El.ThemePicker.SelectedValue
+    if ($val -eq "") { return }
+    $App.Settings.Theme = $val
+    $resolved = Apply-RebarTheme $App.Root $App.Window $val
+    Save-AppSettings $App
+    Set-Status $App "Theme switched to $val ($resolved)." "ok"
+}
+
+function Invoke-UiLanguageChanged($App, $Control, $Info) {
+    if ($App.Loading) { return }
+    $val = [string]$App.El.LanguagePicker.SelectedValue
+    if ($val -eq "") { return }
+    $resolved = Resolve-LanguageCode $val
+    $App.Settings.Language = $resolved
+    [void](Apply-RebarLocalization $App.Window $App.Root ([string]$App.AppRoot) $resolved)
+    Save-AppSettings $App
+    Set-Status $App "Language set to $resolved." "ok"
+}
+
+function Invoke-UiScaleChanged($App, $Control, $Info) {
+    if ($App.Loading) { return }
+    $sc = [int][Math]::Round([double]$App.El.UiScaleSlider.Value)
+    $clamped = Apply-RebarUiScale $App.Root $sc
+    $App.Settings.UiScale = $clamped
+    if ($App.El.ContainsKey("UiScaleText")) { $App.El.UiScaleText.Text = "$clamped%" }
+    Save-AppSettings $App
+}
+
+function Invoke-UiStartMaximizedChanged($App, $Control, $Info) {
+    if ($App.Loading) { return }
+    $App.Settings.StartMaximized = [bool]$App.El.StartMaximizedCheck.IsChecked
+    Save-AppSettings $App
+}
+
+function Update-UiOutdatedBanner($App) {
+    $e = $App.El
+    if (-not $e.ContainsKey("OutdatedBanner")) { return }
+    $info = $App.UpdateInfo
+    if ($null -eq $info -or -not [bool]$info.UpdateAvailable) {
+        $e.OutdatedBanner.Visibility = "Collapsed"
+        return
+    }
+    $cur = [string]$info.CurrentVersion
+    $lat = [string]$info.LatestVersion
+    if (Test-RebarVersionVeryOld $cur $lat) {
+        $e.OutdatedBannerText.Text = "Your Rebar launcher ($cur) is several versions behind $lat. Update for the latest vodka fixes and mods support."
+        $e.OutdatedBanner.Visibility = "Visible"
+    } else {
+        $e.OutdatedBanner.Visibility = "Collapsed"
+    }
+}
+
+function Update-ReleaseNotesPage($App, [string]$FilterKind = "") {
+    $e = $App.El
+    if (-not $e.ContainsKey("RelTimeline")) { return }
+    if ($FilterKind -ne "") { $App.RelFilterKind = $FilterKind }
+    $kind = if ([string]$App.RelFilterKind -ne "") { [string]$App.RelFilterKind } else { "All" }
+    $bundled = @(Get-BundledReleaseNotes ([string]$App.AppRoot))
+    $remote = if ($null -ne $App.RemoteReleases) { @($App.RemoteReleases) } else { @() }
+    $notes = @(Merge-ReleaseNotes $bundled $remote (Get-RebarVersion))
+    $panel = $e.RelTimeline
+    $panel.Children.Clear()
+    if ($notes.Count -eq 0) {
+        $tb = New-Object System.Windows.Controls.TextBlock
+        $tb.Text = "No release notes bundled yet. Click Refresh from GitHub to load UncleTyrone/rebar-main releases."
+        $tb.Foreground = Get-UiBrush $App "Dim"
+        [void]$panel.Children.Add($tb)
+        return
+    }
+    foreach ($note in $notes) {
+        $items = @(Get-FilteredReleaseItems $note $kind)
+        if ($kind -ne "All" -and $items.Count -eq 0) { continue }
+        $card = New-Object System.Windows.Controls.Border
+        $card.Background = Get-UiBrush $App "Surface"
+        $card.BorderBrush = Get-UiBrush $App "Line"
+        $card.BorderThickness = New-Object System.Windows.Thickness(1)
+        $card.CornerRadius = New-Object System.Windows.CornerRadius(10)
+        $card.Padding = New-Object System.Windows.Thickness(16, 14, 16, 14)
+        $card.Margin = New-Object System.Windows.Thickness(0, 0, 0, 12)
+        $sp = New-Object System.Windows.Controls.StackPanel
+
+        $hdr = New-Object System.Windows.Controls.StackPanel
+        $hdr.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+        $vtb = New-Object System.Windows.Controls.TextBlock
+        $vtb.Text = "Rebar $($note.Version)"
+        $vtb.FontSize = 16
+        $vtb.FontWeight = [System.Windows.FontWeights]::SemiBold
+        $vtb.Foreground = Get-UiBrush $App "Text"
+        [void]$hdr.Children.Add($vtb)
+        if ([string]$note.PublishedAt -ne "") {
+            $dtb = New-Object System.Windows.Controls.TextBlock
+            $dtb.Text = "  ($($note.PublishedAt))"
+            $dtb.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+            $dtb.Foreground = Get-UiBrush $App "Dim"
+            [void]$hdr.Children.Add($dtb)
+        }
+        if ([bool]$note.IsAvailable) {
+            $badge = New-Object System.Windows.Controls.Border
+            $badge.Background = Get-UiBrush $App "OkSoft"
+            $badge.BorderBrush = Get-UiBrush $App "Ok"
+            $badge.BorderThickness = New-Object System.Windows.Thickness(1)
+            $badge.CornerRadius = New-Object System.Windows.CornerRadius(6)
+            $badge.Padding = New-Object System.Windows.Thickness(6, 2, 6, 2)
+            $badge.Margin = New-Object System.Windows.Thickness(10, 0, 0, 0)
+            $bt = New-Object System.Windows.Controls.TextBlock
+            $bt.Text = "UPDATE AVAILABLE"
+            $bt.FontSize = 10
+            $bt.FontWeight = [System.Windows.FontWeights]::Bold
+            $bt.Foreground = Get-UiBrush $App "Ok"
+            $badge.Child = $bt
+            [void]$hdr.Children.Add($badge)
+        }
+        [void]$sp.Children.Add($hdr)
+
+        if ([string]$note.Summary -ne "") {
+            $sum = New-Object System.Windows.Controls.TextBlock
+            $sum.Text = [string]$note.Summary
+            $sum.Foreground = Get-UiBrush $App "Muted"
+            $sum.TextWrapping = [System.Windows.TextWrapping]::Wrap
+            $sum.Margin = New-Object System.Windows.Thickness(0, 6, 0, 8)
+            [void]$sp.Children.Add($sum)
+        }
+
+        foreach ($it in $items) {
+            $row = New-Object System.Windows.Controls.StackPanel
+            $row.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+            $row.Margin = New-Object System.Windows.Thickness(0, 3, 0, 3)
+            $kBrush = switch ([string]$it.Kind) {
+                "New"      { "Ok" }
+                "Security" { "Bad" }
+                "Fixed"    { "Teal" }
+                "Improved" { "Gold" }
+                default    { "Muted" }
+            }
+            $kt = New-Object System.Windows.Controls.TextBlock
+            $kt.Text = "[$($it.Kind)] "
+            $kt.FontWeight = [System.Windows.FontWeights]::SemiBold
+            $kt.Foreground = Get-UiBrush $App $kBrush
+            [void]$row.Children.Add($kt)
+            $tt = New-Object System.Windows.Controls.TextBlock
+            $tt.Text = [string]$it.Text
+            $tt.TextWrapping = [System.Windows.TextWrapping]::Wrap
+            $tt.Foreground = Get-UiBrush $App "Text"
+            [void]$row.Children.Add($tt)
+            [void]$sp.Children.Add($row)
+        }
+        $card.Child = $sp
+        [void]$panel.Children.Add($card)
+    }
+}
+
+function Invoke-UiRelFilter($App, $Control, $Info) {
+    $kind = if ($null -ne $Control -and [string]$Control.Tag -ne "") { [string]$Control.Tag } else { "All" }
+    Update-ReleaseNotesPage $App $kind
+}
+
+function Invoke-UiRelRefresh($App, $Control, $Info) {
+    Set-Status $App "Loading release notes from GitHub..." "info"
+    try {
+        $uri = "https://api.github.com/repos/$(Get-RebarUpdateRepo)/releases?per_page=15"
+        $headers = @{ "User-Agent" = (Get-RebarUpdateUserAgent); "Accept" = "application/vnd.github+json" }
+        $App.RemoteReleases = @(Invoke-RestMethod -Uri $uri -Headers $headers -TimeoutSec 12 -ErrorAction Stop)
+        Update-ReleaseNotesPage $App
+        Set-Status $App "Loaded $($App.RemoteReleases.Count) releases from GitHub." "ok"
+    } catch {
+        Update-ReleaseNotesPage $App
+        Set-Status $App "Showing bundled release notes (GitHub unreachable: $($_.Exception.Message))." "warn"
+    }
+}
+
+function Show-RebarWelcomeWizard($App) {
+    $body = @(
+        "Step 1 - Appearance & Language: Pick Vice-Sunset Dark, Clean Light, or Follow Windows, plus any of 19 languages (including Arabic & Persian RTL) under Settings -> Appearance.",
+        "",
+        "Step 2 - Game & Runtimes: Set your GTA6.Xbox.v1.0.2.1 folder on Play or Settings, then open PC Setup to verify D3D12 Agility, DLSS/Streamline, XeSS, and MFG-Unlocker.",
+        "",
+        "Step 3 - Ready to Play: Your saves are backed up automatically before launch, and you can browse mods, keybindings, saves, and photos from the sidebar."
+    ) -join "`r`n"
+    $ans = Show-RebarDialog -Owner $App.Window -Title "Welcome to Rebar" -Kind "info" `
+        -Message "Quick 3-step setup guide for running GTA6.Xbox.v1.0.2.1 on pure vodka." `
+        -Details $body `
+        -Buttons @("Go to PC Setup", "Start on Play")
+    $App.Settings.WelcomeSetupDone = $true
+    Save-AppSettings $App
+    if ($ans -eq "Go to PC Setup") { Show-Page $App "Setup" }
+}
+
+function Invoke-UiOpenWelcomeWizard($App, $Control, $Info) {
+    Show-RebarWelcomeWizard $App
+}
