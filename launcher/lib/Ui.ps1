@@ -597,13 +597,13 @@ function Update-RuntimeSdkStatus($App, [switch]$WithScript) {
     $fetchable = @(Get-RuntimeFetchIds $status)
     if ($e.ContainsKey("RuntimeSdkLede")) {
         if (-not $haveExe) {
-            $e.RuntimeSdkLede.Text = "No rebar.exe is selected, so only the shared folders are checked. Select a build to fetch what it lacks."
+            $e.RuntimeSdkLede.Text = "Select a build on Play to check and download missing runtimes."
         } elseif ($missing.Count -eq 0) {
-            $e.RuntimeSdkLede.Text = "Everything is present for $exe."
+            $e.RuntimeSdkLede.Text = "All runtimes are installed and ready for the selected build."
         } elseif ($canFetch -and $fetchable.Count -gt 0) {
-            $e.RuntimeSdkLede.Text = "$($missing.Count) of $(@($status.Items).Count) not found for $exe. Fetch downloads them from the vendors (DLSS, FSR and MFG into $(Get-RebarHomeDir), D3D12 beside rebar.exe); a folder found elsewhere is used for the launch through its switch."
+            $e.RuntimeSdkLede.Text = "$($missing.Count) of $(@($status.Items).Count) runtimes are missing. Click Fetch missing to download them automatically."
         } else {
-            $e.RuntimeSdkLede.Text = "$($missing.Count) of $(@($status.Items).Count) not found for $exe. They come in the full Rebar package, and a folder found elsewhere is used for the launch through its switch."
+            $e.RuntimeSdkLede.Text = "$($missing.Count) of $(@($status.Items).Count) runtimes are missing for the selected build."
         }
     }
     if ($e.ContainsKey("RuntimeSdkFetch")) {
@@ -637,8 +637,8 @@ function Update-RuntimeSdkStatus($App, [switch]$WithScript) {
         [void]$stack.Children.Add($title)
         $lines = New-Object System.Collections.Generic.List[string]
         $lines.Add([string]$item.Note)
-        if (-not $item.Present -and [string]$item.Cost -ne "") { $lines.Add("Costs: $($item.Cost)") }
-        if ($item.PSObject.Properties["Script"] -and [string]$item.Script -ne "") { $lines.Add("get-runtimes.ps1 -Status: $($item.Script)") }
+        if (-not $item.Present -and [string]$item.Cost -ne "") { $lines.Add("Without it: $($item.Cost)") }
+        if ($item.PSObject.Properties["Script"] -and [string]$item.Script -ne "") { $lines.Add([string]$item.Script) }
         foreach ($text in $lines) {
             $tb = New-Object System.Windows.Controls.TextBlock
             $tb.Style = $App.Root.FindResource("Caption")
@@ -739,6 +739,47 @@ function Get-RuntimeFetchCommand([string]$Script, [string]$Exe, $Plan) {
     $sb.ToString()
 }
 
+function Get-RuntimeShortLabel([string]$Id) {
+    $map = @{
+        d3d12 = "Direct3D 12 Agility SDK"
+        sdl = "SDL3 Controller Support"
+        dlss = "NVIDIA DLSS & Streamline"
+        "dlss-rr" = "NVIDIA DLSS Ray Reconstruction"
+        "dlss-latewarp" = "NVIDIA Reflex 2 Frame Warp"
+        "dlss-nr" = "DLSS 5 Neural Rendering (RTX 50)"
+        "dlss-nr-compat" = "DLSS 5 Neural Rendering (RTX 20/30/40)"
+        "dlss-int8" = "DLSS INT8 Accelerator (RTX 20/30)"
+        streamline = "NVIDIA Streamline"
+        fsr = "AMD FidelityFX (FSR)"
+        xess = "Intel XeSS"
+        mfg = "Universal MFG-Unlocker"
+        "shader-replace" = "Replacement Shaders"
+    }
+    $k = ([string]$Id).ToLowerInvariant()
+    if ($map.ContainsKey($k)) { return [string]$map[$k] }
+    [string]$Id
+}
+
+function Get-RuntimeShortSummary([string]$Id) {
+    $map = @{
+        d3d12 = "Updated Direct3D 12 runtime for graphics stability"
+        sdl = "DualSense and extended controller support"
+        dlss = "NVIDIA DLSS upscaling and frame generation"
+        "dlss-rr" = "AI denoiser for ray-traced lighting and reflections"
+        "dlss-latewarp" = "Low-latency camera and frame reprojection"
+        "dlss-nr" = "Experimental neural rendering weights for RTX 50"
+        "dlss-nr-compat" = "Experimental openNR weights for RTX 20/30/40"
+        "dlss-int8" = "INT8 tensor acceleration for RTX 20/30 GPUs"
+        streamline = "DLSS frame generation pacing and Multi Frame Generation"
+        fsr = "AMD FSR upscaling and frame generation"
+        xess = "Intel XeSS upscaling and frame generation"
+        mfg = "Multi Frame Generation unlocker for RTX 20/30/40"
+    }
+    $k = ([string]$Id).ToLowerInvariant()
+    if ($map.ContainsKey($k)) { return [string]$map[$k] }
+    ""
+}
+
 function Get-RuntimeFetchText([string[]]$Ids) {
     # Human-readable summary of what a fetch downloads.
     $words = @{
@@ -751,78 +792,135 @@ function Get-RuntimeFetchText([string[]]$Ids) {
     (@($Ids | ForEach-Object { if ($words.ContainsKey([string]$_)) { $words[[string]$_] } else { [string]$_ } }) -join ", ")
 }
 
+function Format-RuntimeBulletList([string[]]$Ids) {
+    (@($Ids | ForEach-Object { "- $(Get-RuntimeShortLabel ([string]$_))" }) -join "`r`n")
+}
+
 function Start-RuntimeFetch($App, [string[]]$Ids) {
-    # get-runtimes.ps1 -Fetch for the named runtimes, run by the launcher itself: no window (one of
-    # its own opened behind the launcher or as a terminal tab, and Fetch looked like it did nothing),
-    # its output in <home>\logs\runtime-fetch.log. A dialog says it started; the poll tick
-    # (Complete-RuntimeFetch) says how it ended.
+    # Downloads the requested runtimes in the background (hidden PowerShell running get-runtimes.ps1),
+    # writing detailed output to <home>\logs\runtime-fetch.log. Complete-RuntimeFetch notifies on completion.
     $exe = [string]$App.Settings.Exe
-    if ($exe -eq "" -or -not [IO.File]::Exists($exe)) { Set-Status $App "Select a rebar.exe first: the runtimes are fetched for it." "warn"; return }
+    if ($exe -eq "" -or -not [IO.File]::Exists($exe)) { Set-Status $App "Select a build on Play first before downloading runtimes." "warn"; return }
     $script = Find-RuntimesScript ([string]$App.AppRoot)
-    if ($script -eq "") { [void](Show-RebarDialog -Title "Missing script" -Kind "error" -Message "get-runtimes.ps1 was not found next to the launcher ($($App.AppRoot))."); return }
+    if ($script -eq "") { [void](Show-RebarDialog -Title "Runtime Downloader Unavailable" -Kind "error" -Message "The runtime download helper could not be found in this launcher installation."); return }
     if ($null -ne $App.RuntimeFetch -and -not $App.RuntimeFetch.HasExited) {
-        [void](Show-RebarDialog -Title "Download already running" -Kind "info" -Buttons @("OK") -Message "The launcher is still downloading $($App.RuntimeFetchNames). It tells you when that is done; then fetch again for anything still missing.")
+        [void](Show-RebarDialog -Title "Download Already Running" -Kind "info" -Buttons @("OK") -Message "A runtime download is already in progress. You will be notified as soon as it finishes.")
         return
     }
     $plan = @(Get-RuntimeFetchPlan $Ids (Get-RebarHomeDir))
-    if ($plan.Count -eq 0) { Set-Status $App "Nothing to fetch." "ok"; return }
+    if ($plan.Count -eq 0) { Set-Status $App "All requested runtimes are already installed." "ok"; return }
     $command = Get-RuntimeFetchCommand $script $exe $plan
     $App.RuntimeFetchCommand = $command
-    $names = ($plan | ForEach-Object { $_.Fetch }) -join ", "
+    $planIds = @($plan | ForEach-Object { [string]$_.Fetch })
+    $names = $planIds -join ", "
     if ($App.Headless) { $App.Opened.Add("fetch: $names"); return }
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
     $logDir = [IO.Path]::Combine((Get-RebarHomeDir), "logs")
     [void][IO.Directory]::CreateDirectory($logDir)
     $log = [IO.Path]::Combine($logDir, "runtime-fetch.log")
-    $words = Get-RuntimeFetchText @($plan | ForEach-Object { [string]$_.Fetch })
+    $words = Get-RuntimeFetchText $planIds
     try {
         $p = Start-Process -FilePath "powershell.exe" -WindowStyle Hidden -PassThru -WorkingDirectory ([IO.Path]::GetDirectoryName($script)) `
             -RedirectStandardOutput $log -RedirectStandardError ($log + ".err") `
             -ArgumentList ("-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + $encoded)
         [void]$p.Handle                                                         # keeps the exit code readable
     } catch {
-        [void](Show-RebarDialog -Title "Download could not start" -Kind "error" -Buttons @("OK") -Message "The launcher could not start the download of ${words}: $($_.Exception.Message)")
+        [void](Show-RebarDialog -Title "Download Could Not Start" -Kind "error" -Buttons @("OK") -Message "Could not start the runtime download: $($_.Exception.Message)")
         return
     }
     $App.RuntimeFetch = $p
+    $App.RuntimeFetchIds = $planIds
     $App.RuntimeFetchNames = $words
     $App.RuntimeFetchLog = $log
-    Set-Status $App "Downloading $words..." "info"
-    [void](Show-RebarDialog -Title "Downloading $words" -Kind "info" -Buttons @("OK") `
-        -Message "The launcher is downloading $words from the vendor now. You can keep using the launcher; it tells you when the download is done.`r`n`r`nWhat the download prints goes to $log.")
+    if ($planIds.Count -eq 1) {
+        $single = Get-RuntimeShortLabel $planIds[0]
+        Set-Status $App "Downloading $single..." "info"
+        [void](Show-RebarDialog -Title "Downloading $single" -Kind "info" -Buttons @("OK") `
+            -Message "Downloading $single in the background.`r`n`r`nYou can keep using Rebar - you will be notified as soon as it finishes.")
+    } else {
+        $bullets = Format-RuntimeBulletList $planIds
+        Set-Status $App "Downloading $($planIds.Count) runtimes..." "info"
+        [void](Show-RebarDialog -Title "Downloading Runtimes" -Kind "info" -Buttons @("OK") `
+            -Message "Downloading $($planIds.Count) runtimes in the background:`r`n`r`n$bullets`r`n`r`nYou can keep using Rebar - you will be notified when the download finishes.")
+    }
     Update-RuntimeSdkStatus $App
 }
 
 function Complete-RuntimeFetch($App) {
-    # Poll tick: the download ended. Checks the runtimes again and says how it went, with the end
-    # of its log when it failed.
+    # Poll tick: the download ended. Checks each requested runtime and presents a clean summary.
     if ($null -eq $App.RuntimeFetch -or -not $App.RuntimeFetch.HasExited) { return }
     $p = $App.RuntimeFetch
     $App.RuntimeFetch = $null
     $code = -1
     try { $code = [int]$p.ExitCode } catch { }
-    $words = [string]$App.RuntimeFetchNames
+    $requested = @($App.RuntimeFetchIds | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+    $App.RuntimeFetchIds = @()
     $tail = ""
+    $errLines = New-Object System.Collections.Generic.List[string]
     foreach ($f in @([string]$App.RuntimeFetchLog, ([string]$App.RuntimeFetchLog + ".err"))) {
-        if ($f -ne "" -and [IO.File]::Exists($f)) { $tail += ((@(Get-Content -LiteralPath $f -ErrorAction SilentlyContinue) | Select-Object -Last 25) -join "`r`n") + "`r`n" }
+        if ($f -ne "" -and [IO.File]::Exists($f)) {
+            $allLines = @(Get-Content -LiteralPath $f -ErrorAction SilentlyContinue)
+            foreach ($ln in $allLines) {
+                if ($ln -match 'ERROR|exited with [^0]|failed verification|Could not download|not writable|Not enough disk') {
+                    $errLines.Add($ln.Trim())
+                }
+            }
+            $tail += (($allLines | Select-Object -Last 20) -join "`r`n") + "`r`n"
+        }
     }
     Update-RuntimeSdkStatus $App -WithScript
-    $still = @($App.RuntimeSdks.Items | Where-Object { -not $_.Present -and (Get-FetchableRuntimeIds) -contains [string]$_.Id } | ForEach-Object { [string]$_.Label })
-    if ($code -eq 0) {
-        Set-Status $App "Downloaded $words." "ok"
-        $msg = "$words $(if ($words -match ' and |, ') { 'are' } else { 'is' }) downloaded. The launcher sets them up for the next launch."
-        if ($still.Count -gt 0) { $msg += "`r`n`r`nStill missing: $($still -join ', ')." }
-        [void](Show-RebarDialog -Title "Download finished" -Kind "info" -Buttons @("OK") -Message $msg)
+    $byId = @{}
+    foreach ($it in @($App.RuntimeSdks.Items)) { $byId[[string]$it.Id] = $it }
+    $installed = New-Object System.Collections.Generic.List[string]
+    $failed = New-Object System.Collections.Generic.List[string]
+    foreach ($rid in $requested) {
+        $item = if ($byId.ContainsKey($rid)) { $byId[$rid] } else { $null }
+        if ($null -ne $item -and [bool]$item.Present) { $installed.Add($rid) }
+        else { $failed.Add($rid) }
+    }
+    if ($code -eq 0 -and $failed.Count -eq 0) {
+        if ($installed.Count -eq 1) {
+            $single = Get-RuntimeShortLabel $installed[0]
+            Set-Status $App "$single is ready." "ok"
+            [void](Show-RebarDialog -Title "Runtime Ready" -Kind "info" -Buttons @("OK") `
+                -Message "$single has been installed and is ready for your next launch.")
+        } elseif ($installed.Count -gt 1) {
+            $bullets = Format-RuntimeBulletList $installed.ToArray()
+            Set-Status $App "Downloaded $($installed.Count) runtimes." "ok"
+            [void](Show-RebarDialog -Title "Runtimes Ready" -Kind "info" -Buttons @("OK") `
+                -Message "All $($installed.Count) runtimes have been installed and are ready for your next launch:`r`n`r`n$bullets")
+        } else {
+            Set-Status $App "Runtime download finished." "ok"
+            [void](Show-RebarDialog -Title "Runtimes Ready" -Kind "info" -Buttons @("OK") `
+                -Message "Your runtimes have been installed and are ready for your next launch.")
+        }
     } else {
         $why = switch ($code) {
-            3 { "It could not download: offline, blocked, or the vendor did not answer. Check the connection and try again." }
-            4 { "A download failed verification (hash, signature or size), so nothing was installed for it." }
-            5 { "A target folder is not writable." }
-            6 { "There is not enough disk space." }
-            default { "It ended with exit code $code." }
+            3 { "The server could not be reached. Check your internet connection and try again." }
+            4 { "A downloaded file failed integrity verification, so it was not installed." }
+            5 { "The destination folder is not writable." }
+            6 { "There is not enough free disk space." }
+            default { "The download ended unexpectedly (code $code)." }
         }
-        Set-Status $App "The download of $words failed (exit $code)." "bad"
-        [void](Show-RebarDialog -Title "Download failed" -Kind "error" -Buttons @("OK") -Message "The download of $words did not finish. $why`r`n`r`nIts full output: $([string]$App.RuntimeFetchLog)" -Details $tail.Trim())
+        $details = if ($errLines.Count -gt 0) { ($errLines.ToArray() -join "`r`n") } else { $tail.Trim() }
+        if ($installed.Count -gt 0 -and $failed.Count -gt 0) {
+            Set-Status $App "Installed $($installed.Count) of $($requested.Count) runtimes ($($failed.Count) failed)." "warn"
+            $okList = Format-RuntimeBulletList $installed.ToArray()
+            $badList = Format-RuntimeBulletList $failed.ToArray()
+            $msg = "$($installed.Count) of $($requested.Count) runtimes were installed, but $($failed.Count) failed:`r`n`r`nInstalled:`r`n$okList`r`n`r`nFailed:`r`n$badList`r`n`r`n$why"
+            [void](Show-RebarDialog -Title "Some Runtimes Failed to Download" -Kind "warn" -Buttons @("OK") -Message $msg -Details $details)
+        } else {
+            $failIds = if ($failed.Count -gt 0) { $failed.ToArray() } else { $requested }
+            Set-Status $App "Runtime download failed." "bad"
+            $msg = if ($failIds.Count -eq 1) {
+                "Could not download $(Get-RuntimeShortLabel $failIds[0]).`r`n`r`n$why"
+            } elseif ($failIds.Count -gt 1) {
+                "Could not download the following runtimes:`r`n`r`n$(Format-RuntimeBulletList $failIds)`r`n`r`n$why"
+            } else {
+                "The runtime download did not finish.`r`n`r`n$why"
+            }
+            [void](Show-RebarDialog -Title "Runtime Download Failed" -Kind "error" -Buttons @("OK") -Message $msg -Details $details)
+        }
     }
 }
 
@@ -846,10 +944,16 @@ function Show-RuntimeSdkNotice($App) {
     $missing = @($App.RuntimeSdks.Missing)
     if ($missing.Count -eq 0) { return }
     $lines = New-Object System.Collections.Generic.List[string]
-    $lines.Add("Some runtimes were not found for this rebar.exe. Rebar ships them in its full package; the launcher does not download anything.")
+    $lines.Add("The following runtimes are missing for the selected build:")
     $lines.Add("")
-    foreach ($m in $missing) { $lines.Add("- $($m.Label): $($m.Note)"); if ([string]$m.Cost -ne "") { $lines.Add("  Costs: $($m.Cost)") } }
-    [void](Show-RebarDialog -Title "Runtimes missing" -Kind "info" -Buttons @("OK") -Message ($lines -join "`r`n"))
+    foreach ($m in $missing) {
+        $label = Get-RuntimeShortLabel ([string]$m.Id)
+        $desc = Get-RuntimeShortSummary ([string]$m.Id)
+        if ($desc -ne "") { $lines.Add("- ${label}: $desc") } else { $lines.Add("- $label") }
+    }
+    $lines.Add("")
+    $lines.Add("You can download them anytime from Build & Tools > Runtimes.")
+    [void](Show-RebarDialog -Title "Missing Runtimes" -Kind "info" -Buttons @("OK") -Message ($lines -join "`r`n"))
 }
 
 function Test-ShouldPromptRecommended($App) {
@@ -995,15 +1099,15 @@ function Update-UpscalingAddonsPanel($App) {
     if ($e.ContainsKey("UpscalingDlssNrFetch")) { $e.UpscalingDlssNrFetch.IsEnabled = $haveDir -and ($null -eq $nr -or -not $nr.Present) }
     if ($e.ContainsKey("UpscalingDlssNrCompatFetch")) { $e.UpscalingDlssNrCompatFetch.IsEnabled = $haveDir -and ($null -eq $nrc -or -not $nrc.Present) }
     if ($e.ContainsKey("UpscalingDlssRrText")) {
-        $e.UpscalingDlssRrText.Text = if ($null -eq $rr) { "Not checked." } elseif ($rr.Present) { "Present: $($rr.Where)." } else { "Not found: download for DLSS Ray Reconstruction (REBAR_RR=1)." }
+        $e.UpscalingDlssRrText.Text = if ($null -eq $rr) { "Not checked." } elseif ($rr.Present) { "Installed ($($rr.Where))." } else { "Not installed - download for DLSS Ray Reconstruction." }
     }
     if ($e.ContainsKey("UpscalingDlssRrFetch")) { $e.UpscalingDlssRrFetch.IsEnabled = $haveDir -and ($null -eq $rr -or -not $rr.Present) }
     if ($e.ContainsKey("UpscalingDlssInt8Text")) {
-        $e.UpscalingDlssInt8Text.Text = if ($null -eq $i8) { "Not checked." } elseif ($i8.Present) { "Present: $($i8.Where)." } else { "Not found: optional INT8 tensor backend for RTX 20/30 (REBAR_DLSS_INT8=1)." }
+        $e.UpscalingDlssInt8Text.Text = if ($null -eq $i8) { "Not checked." } elseif ($i8.Present) { "Installed ($($i8.Where))." } else { "Not installed - optional INT8 acceleration for RTX 20/30 GPUs." }
     }
     if ($e.ContainsKey("UpscalingDlssInt8Fetch")) { $e.UpscalingDlssInt8Fetch.IsEnabled = $haveDir -and ($null -eq $i8 -or -not $i8.Present) }
     if ($e.ContainsKey("UpscalingXessText")) {
-        $e.UpscalingXessText.Text = if ($null -eq $xe) { "Not checked." } elseif ($xe.Present) { "Present: $($xe.Where)." } else { "Not found: download Intel XeSS 3.0.2 for REBAR_UPSCALER=xess and XeSS FG." }
+        $e.UpscalingXessText.Text = if ($null -eq $xe) { "Not checked." } elseif ($xe.Present) { "Installed ($($xe.Where))." } else { "Not installed - download for Intel XeSS upscaling and Frame Generation." }
     }
     if ($e.ContainsKey("UpscalingXessFetch")) { $e.UpscalingXessFetch.IsEnabled = $haveDir -and ($null -eq $xe -or -not $xe.Present) }
 }
@@ -1032,12 +1136,12 @@ function Update-FrameGenAddonsPanel($App) {
     $sl = Get-RuntimeItemById $App "streamline"
     $lw = Get-RuntimeItemById $App "dlss-latewarp"
     $xe = Get-RuntimeItemById $App "xess"
-    $e.FrameGenStreamlineText.Text = if ($null -eq $sl) { "Not checked (no rebar.exe selected)." } elseif ($sl.Present) { "Present: $($sl.Where) ($($sl.Source))." } else { "Not found: needed for DLSS Frame Generation and Universal MFG-Unlocker." }
+    $e.FrameGenStreamlineText.Text = if ($null -eq $sl) { "Not checked (no build selected)." } elseif ($sl.Present) { "Installed ($($sl.Where))." } else { "Not installed - needed for DLSS Frame Generation and MFG-Unlocker." }
     if ($e.ContainsKey("FrameGenLatewarpText")) {
-        $e.FrameGenLatewarpText.Text = if ($null -eq $lw) { "Not checked." } elseif ($lw.Present) { "Present: $($lw.Where)." } else { "Not found: download nvngx_latewarp.dll for NVIDIA Reflex 2 Frame Warp." }
+        $e.FrameGenLatewarpText.Text = if ($null -eq $lw) { "Not checked." } elseif ($lw.Present) { "Installed ($($lw.Where))." } else { "Not installed - download for NVIDIA Reflex 2 Frame Warp." }
     }
     if ($e.ContainsKey("FrameGenXessText")) {
-        $e.FrameGenXessText.Text = if ($null -eq $xe) { "Not checked." } elseif ($xe.Present) { "Present: $($xe.Where)." } else { "Not found: download Intel XeSS 3.0.2 (2x FG on NVIDIA/AMD, 2x-4x on Arc)." }
+        $e.FrameGenXessText.Text = if ($null -eq $xe) { "Not checked." } elseif ($xe.Present) { "Installed ($($xe.Where))." } else { "Not installed - download Intel XeSS for XeSS Frame Generation." }
     }
     if ($e.FrameGenOptiMultiplier.Items.Count -eq 0) {
         foreach ($m in 2, 3, 4, 5) {
@@ -1063,10 +1167,10 @@ function Update-FrameGenAddonsPanel($App) {
     if ($e.ContainsKey("FrameGenLatewarpFetch")) { $e.FrameGenLatewarpFetch.IsEnabled = $haveDir -and ($null -eq $lw -or -not $lw.Present) }
     if ($e.ContainsKey("FrameGenXessFetch")) { $e.FrameGenXessFetch.IsEnabled = $haveDir -and ($null -eq $xe -or -not $xe.Present) }
     $notes = New-Object System.Collections.Generic.List[string]
-    if (-not $haveDir) { $notes.Add("Select a rebar.exe on Play: the add-ons go beside it or in %LOCALAPPDATA%\rebar.") }
+    if (-not $haveDir) { $notes.Add("Select a build on Play to manage frame generation add-ons.") }
     if ([string]$text.Other -ne "") { $notes.Add($text.Other) }
-    if ($haveOpti -and [string]$found.Route -eq "streamline") { $notes.Add("In F10: Upscaler DLSS, Frame generator DLSS, Frame generation 2x, Reflex on. Insert opens OptiScaler's menu.") }
-    if ($haveOpti -and $null -ne $found.Ini -and [bool]$found.Ini.PresetOverride) { $notes.Add("OptiScaler.ini forces a DLSS preset (RenderPresetOverride), which makes surfaces shimmer: Set up puts it back to auto.") }
+    if ($haveOpti -and [string]$found.Route -eq "streamline") { $notes.Add("In F10: Upscaler DLSS, Frame generator DLSS, Frame generation 2x, Reflex on. Press Insert in-game to open OptiScaler.") }
+    if ($haveOpti -and $null -ne $found.Ini -and [bool]$found.Ini.PresetOverride) { $notes.Add("OptiScaler is overriding the DLSS preset, which can cause surface shimmer. Click Configure OptiScaler to restore automatic selection.") }
     $e.FrameGenAddonsNote.Text = ($notes -join " ")
 }
 
@@ -1084,7 +1188,7 @@ function Invoke-UiMfgUnlockerBrowse($App, $Control, $Info) {
     $App.Settings.MfgUnlockerPath = $chosen
     Save-RebarSettings $App.Settings (Get-RebarPaths $App.Folders).SettingsPath
     Update-FrameGenAddonsPanel $App
-    Set-Status $App "Custom MFG-Unlocker set to $chosen (REBAR_MFG_UNLOCKER)." "ok"
+    Set-Status $App "Custom MFG-Unlocker selected." "ok"
 }
 
 function Invoke-UiMfgUnlockerClear($App, $Control, $Info) {
@@ -1099,13 +1203,13 @@ function Test-UiAddonsChangeAllowed($App, [string]$What) {
     $running = @()
     try { $running = @(Get-RunningRuntimeProcesses) } catch { }
     if ($running.Count -eq 0) { return $true }
-    [void](Show-RebarDialog -Title "Close the game first" -Kind "warn" -Buttons @("OK") -Message "rebar.exe is running. Close the game, then $What.")
+    [void](Show-RebarDialog -Title "Close the game first" -Kind "warn" -Buttons @("OK") -Message "The game is currently running. Close it first, then $What.")
     $false
 }
 
 function Invoke-UiOptiScalerInstall($App, $Control, $Info) {
     $dir = Get-UiRebarExeDir $App
-    if ($dir -eq "") { Set-Status $App "Select a rebar.exe first: OptiScaler goes beside it." "warn"; return }
+    if ($dir -eq "") { Set-Status $App "Select a build on Play first before installing OptiScaler." "warn"; return }
     if (-not (Test-UiAddonsChangeAllowed $App "install OptiScaler")) { return }
     $pick = Get-AppOverride $App "PickFolder"
     $source = ""
@@ -1314,8 +1418,8 @@ function Get-UiRecommendations($App, [switch]$All) {
     $profileId = Get-RecommendedProfile $ref $facts ([string]$s.Preset)
     if ($profileId -ne "" -and $profileId -cne [string]$s.Preset) {
         $label = (Get-ReferenceProfile $ref $profileId).Label
-        $out.Add([pscustomobject]@{ Id = "profile:$profileId"; Kind = "profile"; Title = "A profile for this PC"; ApplyText = "Use it"
-                Message = "This PC ($($facts.Gpu), $($facts.VramGb) GB VRAM) suits the '$label' profile (larp's own; Series X from 16 GB of VRAM, else Series S). You use '$(Get-PresetLabel ([string]$s.Preset))'.`r`n`r`nUsing it puts every game setting back to its recommendation: your own switch changes are dropped."
+        $out.Add([pscustomobject]@{ Id = "profile:$profileId"; Kind = "profile"; Title = "Recommended Profile"; ApplyText = "Use it"
+                Message = "This PC ($($facts.Gpu), $($facts.VramGb) GB VRAM) best matches the '$label' profile (Series X for 16 GB+ VRAM, otherwise Series S). You are currently using '$(Get-PresetLabel ([string]$s.Preset))'.`r`n`r`nSwitching resets custom game settings to this profile's defaults."
                 Details = ""; Data = $profileId })
     }
     if (Test-NvidiaGpu ([string]$facts.Gpu)) {
@@ -1323,7 +1427,7 @@ function Get-UiRecommendations($App, [switch]$All) {
         $now = Get-UiNvHeapMb $App $facts
         if ($null -ne $heap -and $now -ge 0 -and $now -lt [int]$heap.Mb) {
             $out.Add([pscustomobject]@{ Id = "heap:$($heap.Mb)"; Kind = "heap"; Title = "NVIDIA shader heap"; ApplyText = "Raise it"
-                    Message = "The NVIDIA driver gives rebar.exe a shader heap of $(Get-NvHeapText $now). This card needs $($heap.Mb) MiB: too small, and the game ends with 0x887A0005 (device removed).`r`n`r`nRaise it sets it in the driver; Windows asks for administrator rights once."
+                    Message = "Your NVIDIA driver shader heap is currently $(Get-NvHeapText $now), but this GPU needs $($heap.Mb) MiB to avoid out-of-memory device-removed crashes (0x887A0005).`r`n`r`nRaise it updates the driver profile automatically (Windows will ask for administrator approval once)."
                     Details = [string]$heap.Text; Data = [int]$heap.Mb })
         }
     }
@@ -1335,40 +1439,71 @@ function Get-UiRecommendations($App, [switch]$All) {
         $used = @{}
         $launchEnv = Get-GameEnvironment $s $App.Folders -NoRuntimes
         foreach ($w in @(Get-RuntimeLaunchWarnings $App.RuntimeSdks $launchEnv)) { $used[[string]$w.Item.Id] = [string]$w.Why }
-        $slRecommended = @($sysRecs | Where-Object { [string]$_.Key -eq "REBAR_FRAME_GENERATOR" -and [string]$_.Value -eq "dlss" }).Count -gt 0
         $nvidia = Test-NvidiaGpu ([string]$facts.Gpu)
+        $isRtx20or30 = ([string]$facts.Gpu) -imatch 'RTX\s*[23]\d{3}'
         $slItem = @($App.RuntimeSdks.Items | Where-Object { $null -ne $_ -and [string]$_.Id -eq "streamline" }) | Select-Object -First 1
         $slMissing = $null -ne $slItem -and -not $slItem.Present
-        $dlssAsked = $false
-        # A runtime sits beside its build: one skipped for one rebar.exe is asked again for another.
+        $dlssAdded = $false
+        $fetchableIds = @(Get-FetchableRuntimeIds)
+        $expIds = @(Get-ExperimentalRuntimeIds)
+        $seenNow = @(Get-SeenRecommendations $App)
+        # A runtime sits beside its build: one skipped for one build is asked again for another.
         $build = ([string]$s.Exe).Trim().ToLowerInvariant()
+        $missingRts = New-Object System.Collections.Generic.List[object]
         foreach ($item in @($App.RuntimeSdks.Items)) {
             if ($item.Present) { continue }
             $id = [string]$item.Id
-            if (-not $used.ContainsKey($id)) {
-                if ($id -eq "mfg") { continue }                                   # an optional mod for RTX 20/30 cards
-                if (($id -eq "dlss" -or $id -eq "streamline") -and -not $nvidia) { continue }
+            if ($fetchableIds -notcontains $id) { continue }
+            $inUse = $used.ContainsKey($id)
+            if (-not $inUse) {
+                if ($id -eq "mfg" -or $expIds -contains $id) { continue }        # opt-in / experimental only
+                if (@("dlss", "streamline", "dlss-rr", "dlss-latewarp", "dlss-int8") -contains $id -and -not $nvidia) { continue }
+                if ($id -eq "dlss-int8" -and -not $isRtx20or30) { continue }     # RTX 20/30 only
             }
-            if ($id -eq "streamline" -and $dlssAsked) { continue }               # fetched with DLSS: one question
+            if ($id -eq "streamline" -and $dlssAdded) { continue }               # fetched with DLSS
             $withSl = $id -eq "dlss" -and $slMissing -and ($nvidia -or $used.ContainsKey("streamline"))
-            if ($id -eq "dlss") { $dlssAsked = $true }
-            $q = Get-RuntimeQuestionText $id ([string]$item.Label) $withSl ($slRecommended -or $used.ContainsKey("streamline"))
-            $paras = New-Object System.Collections.Generic.List[string]
-            $paras.Add([string]$q.Body)
-            if ($used.ContainsKey($id)) { $paras.Add("Your settings use it now: $($used[$id]).") }
-            if (@("dlss", "streamline") -contains $id -and $null -ne $fgQuestion) {
-                $paras.Add("Frame generation also needs the right settings. Yours differ from what this PC needs, so the launcher recommends them after this question.")
+            if ($id -eq "dlss") { $dlssAdded = $true }
+            $req = $inUse -or ($withSl -and $used.ContainsKey("streamline"))
+            $seenKey = "runtime:$id@$build"
+            if (-not $All -and -not $req -and ($seenNow -contains $seenKey)) { continue }
+            $missingRts.Add([pscustomobject]@{ Id = $id; SeenKey = $seenKey; Required = $req; WithStreamline = $withSl })
+        }
+        if ($missingRts.Count -gt 0) {
+            $rtIds = @($missingRts | ForEach-Object { [string]$_.Id })
+            $reqIds = @($missingRts | Where-Object { $_.Required } | ForEach-Object { [string]$_.Id })
+            $optSeenKeys = @($missingRts | Where-Object { -not $_.Required } | ForEach-Object { [string]$_.SeenKey })
+            $anyReq = $reqIds.Count -gt 0
+            $bullets = New-Object System.Collections.Generic.List[string]
+            foreach ($mr in $missingRts) {
+                $lbl = Get-RuntimeShortLabel ([string]$mr.Id)
+                $desc = Get-RuntimeShortSummary ([string]$mr.Id)
+                $tag = if ($mr.Required) { " (required by your settings)" } else { "" }
+                if ($desc -ne "") { $bullets.Add("- ${lbl}${tag}: $desc") }
+                else { $bullets.Add("- ${lbl}${tag}") }
             }
-            $paras.Add("Fetch it downloads $($q.What) from the vendor. The launcher does the download itself and tells you when it is done; it starts as soon as the runtime questions are answered.")
-            if ($used.ContainsKey($id) -or ($withSl -and $used.ContainsKey("streamline"))) { $paras.Add("Your settings need it, so this is asked at every start until it is there.") }
-            $note = if ($null -ne $item.PSObject.Properties["Note"]) { [string]$item.Note } else { "" }
-            $cost = if ($null -ne $item.PSObject.Properties["Cost"]) { [string]$item.Cost } else { "" }
-            # Required: these settings use it (or DLSS, which brings the Streamline they use), so it is
-            # asked at every start while it is missing, even after a Skip.
-            $required = $used.ContainsKey($id) -or ($withSl -and $used.ContainsKey("streamline"))
-            $out.Add([pscustomobject]@{ Id = "runtime:$id@$build"; Kind = "runtime"; Title = [string]$q.Title; ApplyText = "Fetch it"; Required = $required
-                    Message = ($paras -join "`r`n`r`n")
-                    Details = (@($note, $(if ($cost -ne "") { "Without it: $cost" } else { "" })) | Where-Object { $_ -ne "" }) -join "`r`n"; Data = $id })
+            $intro = if ($rtIds.Count -eq 1) {
+                "1 runtime is missing for this build:"
+            } else {
+                "$($rtIds.Count) runtimes are missing for this build:"
+            }
+            $paras = New-Object System.Collections.Generic.List[string]
+            $paras.Add("$intro`r`n`r`n$($bullets -join "`r`n")")
+            if ($anyReq) {
+                $paras.Add("Runtimes marked as required are needed by your current settings and will be checked again until installed.")
+            }
+            $paras.Add("Download installs $(if ($rtIds.Count -eq 1) { 'it' } else { 'them' }) automatically in the background. You can keep using Rebar while the download finishes.")
+            $rtTitle = if ($rtIds.Count -eq 1) { "Missing Runtime" } else { "Missing Runtimes" }
+            $rtBtn = if ($rtIds.Count -eq 1) { "Download" } else { "Download All" }
+            $out.Add([pscustomobject]@{
+                Id = "runtimes:" + ($rtIds -join ",") + "@$build"
+                Kind = "runtimes"
+                Title = $rtTitle
+                ApplyText = $rtBtn
+                Required = $anyReq
+                Message = ($paras -join "`r`n`r`n")
+                Details = ""
+                Data = [pscustomobject]@{ Ids = $rtIds; OptSeenKeys = $optSeenKeys; RequiredIds = $reqIds }
+            })
         }
     } catch { }
     if ($null -ne $fgQuestion) { $out.Add($fgQuestion) }
@@ -1495,9 +1630,16 @@ function Invoke-UiRecommendationQueue($App, [switch]$All) {
         $answer = Show-RebarDialog -Title $title -Kind "question" -Buttons @([string]$r.ApplyText, "Skip", "Ask later") `
             -Message ([string]$r.Message + "`r`n`r`nSkip keeps it as it is and does not ask again; Ask later stops here until the next start.") -Details ([string]$r.Details)
         if ($answer -ne [string]$r.ApplyText -and $answer -ne "Skip") { Set-Status $App "Recommendations: the rest are asked next time." "info"; break }
-        $redo = ($answer -eq [string]$r.ApplyText -and @("runtime", "heap") -contains [string]$r.Kind) -or (& $isRequired $r)
-        if (-not $redo) { Add-SeenRecommendation $App ([string]$r.Id); $changed = $true }
-        if ($answer -ne [string]$r.ApplyText) { continue }
+        if ([string]$r.Kind -eq "runtimes") {
+            if ($answer -eq "Skip") {
+                foreach ($sk in @($r.Data.OptSeenKeys)) { Add-SeenRecommendation $App ([string]$sk); $changed = $true }
+                continue
+            }
+        } else {
+            $redo = ($answer -eq [string]$r.ApplyText -and @("runtime", "heap") -contains [string]$r.Kind) -or (& $isRequired $r)
+            if (-not $redo) { Add-SeenRecommendation $App ([string]$r.Id); $changed = $true }
+            if ($answer -ne [string]$r.ApplyText) { continue }
+        }
         $applied++
         try {
             switch ([string]$r.Kind) {
@@ -1505,6 +1647,10 @@ function Invoke-UiRecommendationQueue($App, [switch]$All) {
                 "profile" { Set-SettingsPreset $App.Settings ([string]$r.Data) }
                 "heap" { [void](Set-UiNvShaderHeap $App ([int]$r.Data)) }
                 "runtime" { $fetch.Add([string]$r.Data) }
+                "runtimes" {
+                    Start-RuntimeFetch $App @($r.Data.Ids)
+                    $fetchStarted = $true
+                }
                 "switch" { Set-SwitchValue $App.Settings ([string]$r.Data.Key) ([string]$r.Data.Value) }
                 "switches" {
                     foreach ($row in @($r.Data)) {
@@ -1807,7 +1953,7 @@ function New-RebarWindow {
         Builds = @(); Containment = $null; HeldLocks = @(); LockKey = $null; HashCache = [hashtable]::Synchronized(@{}); HashJob = $null; HashPending = $false
         Reference = $null; ReferenceError = ""; ReferenceDoc = $null; CheckCache = $null; CheckJob = $null; CheckResult = $null; CheckError = ""; PendingLaunch = $false
         D3d12 = $null; D3d12Notified = $false; D3d12Probe = $(if ($null -ne $D3d12Probe) { $D3d12Probe } else { { Test-Direct3D12 } })
-        RuntimeSdks = $null; RuntimeSdksNotified = $false; RuntimeFetch = $null; RuntimeFetchCommand = ""; RuntimeFetchNames = ""; RuntimeFetchLog = ""
+        RuntimeSdks = $null; RuntimeSdksNotified = $false; RuntimeFetch = $null; RuntimeFetchIds = @(); RuntimeFetchCommand = ""; RuntimeFetchNames = ""; RuntimeFetchLog = ""
         Run = $null; Memory = $null; Preload = $null; PreloadRunning = $false; PreloadTick = 0; Warmup = $null; LaunchAfterWarmup = $false; Compile = $null; Prereqs = $null
         Elevated = $null; ContainmentLog = ""; ContainmentCommand = ""; Jobs = (New-Object System.Collections.Generic.List[object])
         Loading = $false; Page = ""; PageBusy = $false; PagePending = ""; PageNavSync = $false
@@ -1830,7 +1976,24 @@ function New-RebarWindow {
         VramTrimUndo = $null; ProfilesStore = $null
         DefaultsReset = $false
         HostExe = ""
+        SettingsPath = ""
         UpdateInfo = $null; PcSetupChecks = @(); PcSetupSaveSources = @()
+        # Sub-tabs & catalog/async state (initialized up front for StrictMode safety)
+        ModsSubTab = "Installed"; SavesSubTab = "Backups"
+        PortwatchModsCatalog = @(); Gta6ModsCatalog = @(); UnifiedModsCatalog = @()
+        ModsCatalogLoading = $false; ModsCatalogLoaded = $false
+        ModsCatalogSource = "all"; ModsCatalogCategory = "all"; ModsCatalogLimit = 40
+        ModsIniMode = "visual"; ModsIniCurrentPath = ""; ModsIniOriginalText = ""; ModsIniControls = @()
+        DownloadsWatch = $null
+        PortwatchReport = $null; PortwatchLoading = $false
+        RemoteReleases = @(); ReleaseNotesLoading = $false; RelFilterKind = "All"
+        CuratedSaves = @(); CuratedSavesLoading = $false; CuratedSavesLoaded = $false
+        StorageScanLoading = $false; LastStorageSummary = $null
+        NavLabels = @{}; FrameGenAddons = $null; LastBundle = ""; MinimizedForRun = $false
+        RecommendationsShown = $false; ToolByLabel = @{}; CheckShown = $false
+        CreditIndex = 0; CreditNext = $null; CreditTimer = $null; Credits = @()
+        IntroVisual = $null; PageFadeOut = $null; PageFadeToken = ""
+        Monitors = @(); PhotoItems = @(); BenchRunA = $null; BenchRunB = $null
     }
     $script:RebarApp = $app
 
@@ -1957,11 +2120,11 @@ function New-RebarWindow {
         $app.BootStatusPending = $true
         $app.StartupUiPending = $true
         if ($app.El.ContainsKey("D3d12Text")) {
-            $app.El.D3d12Text.Text = "Direct3D 12: …"
+            $app.El.D3d12Text.Text = "Direct3D 12: ..."
             if ($app.El.ContainsKey("D3d12Dot")) { $app.El.D3d12Dot.Fill = Get-UiBrush $app "Muted" }
         }
         if ($app.El.ContainsKey("ShaderText")) {
-            $app.El.ShaderText.Text = "Preload: …"
+            $app.El.ShaderText.Text = "Preload: ..."
             if ($app.El.ContainsKey("ShaderDot")) { $app.El.ShaderDot.Fill = Get-UiBrush $app "Muted" }
         }
         Update-ReadyState $app
@@ -1982,6 +2145,7 @@ function Import-AppSettings($App) {
     # Reads rebar-launcher-settings.json from the work folder (or the old launcher-settings.json once).
     # The game choices are the live profile (larp's .bat file) plus the saved deltas.
     $paths = Get-RebarPaths $App.Folders
+    $App.SettingsPath = $paths.SettingsPath
     $s = Read-RebarSettings $paths.SettingsPath $paths.LegacySettingsPath
     $App.Settings = $s.Settings
     # The music panel starts at the volume last set on it (Request-IntroMusicVolumeSave).
@@ -2065,19 +2229,30 @@ function Connect-RebarHandlers($App) {
     if ($e.ContainsKey("ScanStorageBtn")) { Add-UiHandler $e.ScanStorageBtn "Click" "Invoke-UiScanStorage" }
     if ($e.ContainsKey("CoolStartResetBtn")) { Add-UiHandler $e.CoolStartResetBtn "Click" "Invoke-UiCoolStart" }
     if ($e.ContainsKey("LogsExportSanitized")) { Add-UiHandler $e.LogsExportSanitized "Click" "Invoke-UiExportSanitizedLog" }
-    foreach ($mt in "ModsTabBtnInstalled", "ModsTabBtnPortwatch", "ModsTabBtnCurated", "ModsTabBtnBrowser") {
+    foreach ($mt in "ModsTabBtnInstalled", "ModsTabBtnCatalog") {
         if ($e.ContainsKey($mt)) { Add-UiHandler $e[$mt] "Click" "Invoke-UiModsSubTab" }
     }
+    if ($e.ContainsKey("ModsViseInstallBtn")) { Add-UiHandler $e.ModsViseInstallBtn "Click" "Invoke-UiModsInstallVise" }
+    if ($e.ContainsKey("ModsViceHookInstallBtn")) { Add-UiHandler $e.ModsViceHookInstallBtn "Click" "Invoke-UiModsInstallViceHook" }
+    if ($e.ContainsKey("ModsWatchCancel")) { Add-UiHandler $e.ModsWatchCancel "Click" "Invoke-UiModsWatchCancel" }
     if ($e.ContainsKey("ModsInstallLocal")) { Add-UiHandler $e.ModsInstallLocal "Click" "Invoke-UiModsInstallLocal" }
     if ($e.ContainsKey("ModsIniPicker")) { Add-UiHandler $e.ModsIniPicker "SelectionChanged" "Invoke-UiModsIniPicked" }
+    if ($e.ContainsKey("ModsIniModeVisual")) { Add-UiHandler $e.ModsIniModeVisual "Click" "Invoke-UiModsIniMode" }
+    if ($e.ContainsKey("ModsIniModeRaw")) { Add-UiHandler $e.ModsIniModeRaw "Click" "Invoke-UiModsIniMode" }
+    if ($e.ContainsKey("ModsIniRevert")) { Add-UiHandler $e.ModsIniRevert "Click" "Invoke-UiModsIniRevert" }
+    if ($e.ContainsKey("ModsIniOpenFolder")) { Add-UiHandler $e.ModsIniOpenFolder "Click" "Invoke-UiModsIniOpenFolder" }
     if ($e.ContainsKey("ModsIniSave")) { Add-UiHandler $e.ModsIniSave "Click" "Invoke-UiModsIniSave" }
-    if ($e.ContainsKey("ModsPwRefresh")) { Add-UiHandler $e.ModsPwRefresh "Click" "Invoke-UiPortwatchModsRefresh" }
-    if ($e.ContainsKey("ModsPwSearch")) { Add-UiHandler $e.ModsPwSearch "TextChanged" "Invoke-UiPortwatchModFilter" }
-    if ($e.ContainsKey("ModsPwVodkaOnly")) {
-        foreach ($ev in "Checked", "Unchecked") { Add-UiHandler $e.ModsPwVodkaOnly $ev "Invoke-UiPortwatchModFilter" }
+    if ($e.ContainsKey("ModsCatalogRefresh")) { Add-UiHandler $e.ModsCatalogRefresh "Click" "Invoke-UiModsCatalogRefresh" }
+    if ($e.ContainsKey("ModsCatalogSearch")) { Add-UiHandler $e.ModsCatalogSearch "TextChanged" "Invoke-UiModsCatalogFilter" }
+    if ($e.ContainsKey("ModsCatalogVerifiedOnly")) {
+        foreach ($ev in "Checked", "Unchecked") { Add-UiHandler $e.ModsCatalogVerifiedOnly $ev "Invoke-UiModsCatalogFilter" }
     }
-    if ($e.ContainsKey("ModsBrowserLoad")) { Add-UiHandler $e.ModsBrowserLoad "Click" "Invoke-UiModsBrowserLoad" }
-    if ($e.ContainsKey("ModsBrowserExternal")) { Add-UiHandler $e.ModsBrowserExternal "Click" "Invoke-UiModsBrowserOpenExternal" }
+    foreach ($sp in "ModsSrcAll", "ModsSrcCurated", "ModsSrcPortwatch", "ModsSrcCommunity") {
+        if ($e.ContainsKey($sp)) { Add-UiHandler $e[$sp] "Click" "Invoke-UiModsCatalogSourceFilter" }
+    }
+    foreach ($cp in "ModsCatAll", "ModsCatMenus", "ModsCatGraphics", "ModsCatFun", "ModsCatFixes", "ModsCatMultiplayer", "ModsCatHooks", "ModsCatOther") {
+        if ($e.ContainsKey($cp)) { Add-UiHandler $e[$cp] "Click" "Invoke-UiModsCatalogCategoryFilter" }
+    }
     if ($e.ContainsKey("PortwatchRefresh")) { Add-UiHandler $e.PortwatchRefresh "Click" "Invoke-UiPortwatchRefresh" }
     if ($e.ContainsKey("PortwatchOpenSite")) { Add-UiHandler $e.PortwatchOpenSite "Click" "Invoke-UiPortwatchOpenUrl" }
     if ($e.ContainsKey("PortwatchReportTest")) { Add-UiHandler $e.PortwatchReportTest "Click" "Invoke-UiPortwatchOpenUrl" }
@@ -2868,13 +3043,22 @@ function Complete-PageLoad($App, [string]$Name) {
         "Photos" { Update-PhotosPage $App }
         "Dlc" { Update-DlcView $App }
         "Mods" { Update-ModsView $App; $sub = if ($App.ContainsKey("ModsSubTab") -and [string]$App["ModsSubTab"] -ne "") { [string]$App["ModsSubTab"] } else { "Installed" }; Show-ModsSubTab $App $sub }
-        "PortWatch" { Update-PortwatchPage $App }
+        "PortWatch" { Update-PortwatchPage $App; Start-UiPortwatchLoad $App }
         "Game" { Update-GameSettingsView $App; Update-DisplayHdrUi $App }
-        "GameFiles" { Set-CheckView $App }
+        "GameFiles" {
+            Set-CheckView $App
+            if (-not [bool]$App.Headless -and $null -eq $App.CheckResult -and $null -eq $App.CheckJob -and $null -ne $App.Reference) {
+                $gDir = [string]$App.Folders.GameDir
+                if ($gDir -ne "" -and [IO.File]::Exists((Get-RebarPaths $App.Folders).GameExe)) {
+                    $needCheck = Test-GameCheckNeeded $App.CheckCache $gDir $App.Reference
+                    if ($needCheck.Needed) { Start-UiGameCheck $App }
+                }
+            }
+        }
         "Tools" { Update-ToolsView $App; Update-RuntimeSdkStatus $App; Update-SegmentPill $App "Profile"; Update-BenchmarkUi $App }
         "Logs" { Update-LogsView $App; Update-LiveTelemetry $App }
-        "ReleaseNotes" { Update-ReleaseNotesPage $App }
-        "Settings" { Set-SettingsView $App }
+        "ReleaseNotes" { Update-ReleaseNotesPage $App; Start-UiReleaseNotesLoad $App }
+        "Settings" { Set-SettingsView $App; Start-UiStorageScan $App }
     }
 
     $page = $App.El["Page$Name"]
@@ -3066,9 +3250,9 @@ function Update-BuildDetails($App) {
     $exe = [string]$App.Settings.Exe
     $t = $App.El.BuildSha
     if ($exe -eq "") {
-        $msg = "Needs both: rebar.exe (Build & Tools) + game_scarlett_master.exe (Game folder)."
+        $msg = "Select a Rebar build and your game folder to launch."
         $t.Text = $msg
-        $t.ToolTip = "Source zips do not include rebar.exe. Compile one in Build & Tools (or Browse for a prebuilt exe) AND set Settings -> Game folder to the folder holding game_scarlett_master.exe."
+        $t.ToolTip = "Compile a build in Build & Tools (or browse to one) and set your game folder in Settings."
         return
     }
     $sha = Get-CachedSha256 $exe $App.HashCache
@@ -4701,17 +4885,18 @@ function Update-RunView($App) {
     if ($r.PrivateGB -gt 0) { $e.MemPrivate.Text = "{0:N1} GB" -f $r.PrivateGB }
     if ($r.PeakPrivate -gt 0) { $e.PeakMem.Text = "{0:N1} GB" -f $r.PeakPrivate }
     if ($r.AvailableGB -gt 0) { $e.MemFree.Text = "{0:N1} GB" -f $r.AvailableGB }
-    if (-not [bool]$r.Settings.KeepLogs) { $e.Fps.Text = "-"; $e.FpsNote.Text = $(if ($elapsed -ne "") { "$elapsed · needs Save run logs" } else { "needs Save run logs" }) }
-    elseif (-not (Test-FpsLogged $r.Settings)) { $e.Fps.Text = "-"; $e.FpsNote.Text = $(if ($elapsed -ne "") { "$elapsed · needs Log level info" } else { "needs Log level info" }) }
+    $dot = Get-Dot
+    if (-not [bool]$r.Settings.KeepLogs) { $e.Fps.Text = "-"; $e.FpsNote.Text = $(if ($elapsed -ne "") { "$elapsed $dot needs Save run logs" } else { "needs Save run logs" }) }
+    elseif (-not (Test-FpsLogged $r.Settings)) { $e.Fps.Text = "-"; $e.FpsNote.Text = $(if ($elapsed -ne "") { "$elapsed $dot needs Log level info" } else { "needs Log level info" }) }
     elseif ([string]$r.Fps -match '^([0-9.]+) fps, ([0-9.]+) ms/frame$') {
         # The title's frames; with frame generation, what is shown in brackets (as the F9 panel).
-        $e.Fps.Text = $Matches[1]; $e.FpsNote.Text = $(if ($elapsed -ne "") { "$elapsed · $($Matches[2]) ms/frame" } else { "$($Matches[2]) ms per frame" })
+        $e.Fps.Text = $Matches[1]; $e.FpsNote.Text = $(if ($elapsed -ne "") { "$elapsed $dot $($Matches[2]) ms/frame" } else { "$($Matches[2]) ms per frame" })
         if ([string]$r.ShownFps -match '^([0-9.]+) (.+)$') {
             $e.Fps.Text = "{0} ({1:N0})" -f $e.Fps.Text, [double]$Matches[1]
             $e.FpsNote.Text += "; {0:N0} shown with {1} frame generation" -f [double]$Matches[1], $Matches[2]
         }
     }
-    else { $e.Fps.Text = "-"; $e.FpsNote.Text = $(if ($elapsed -ne "") { "$elapsed · waiting for the log" } else { "waiting for the log" }) }
+    else { $e.Fps.Text = "-"; $e.FpsNote.Text = $(if ($elapsed -ne "") { "$elapsed $dot waiting for the log" } else { "waiting for the log" }) }
     Update-LiveTelemetry $App
 }
 
@@ -4813,6 +4998,7 @@ function Invoke-UiPollTick($App, $Control, $Info) {
             Update-CompileUse $App
             Complete-ContainmentBlock $App
             Complete-RuntimeFetch $App
+            Update-ModDownloadsWatch $App
         }
     } catch {
         Set-Status $App "Background update failed: $($_.Exception.Message)" "bad"
@@ -5978,8 +6164,13 @@ function Update-PcSetupSavePicker($App, [string]$Extra = "") {
         [void]$picker.Items.Add([pscustomobject]@{ Label = $label; DataDir = [string]$s.DataDir })
         $count++
     }
-    if ($count -gt 0) { $picker.SelectedIndex = 0 }
-    $status = if ($count -eq 0) { "No other installs with story saves were found." } else { "$count source(s) found." }
+    if ($count -gt 0) {
+        $picker.SelectedIndex = 0
+    } else {
+        [void]$picker.Items.Add([pscustomobject]@{ Label = "No other installs found"; DataDir = "" })
+        $picker.SelectedIndex = 0
+    }
+    $status = if ($count -eq 0) { "No other installs with story saves were found. Use Browse to pick a folder." } else { "$count save source(s) found." }
     if ([string]$Extra -ne "") {
         $resolved = Resolve-SaveDataDir $Extra
         $cur = ""
@@ -5988,10 +6179,10 @@ function Update-PcSetupSavePicker($App, [string]$Extra = "") {
             $res = $resolved
             try { $res = [IO.Path]::GetFullPath($resolved).TrimEnd('\') } catch { }
             if ($cur -ne "" -and [string]::Equals($res, $cur, [StringComparison]::OrdinalIgnoreCase)) {
-                $status = "That folder is this install's data folder. Pick another install (for example %LOCALAPPDATA%\larp\data), or Browse to its data / title / saves folder."
+                $status = "That folder is already this install's active data folder. Pick a different install folder to import from."
             }
         } elseif ($count -eq 0) {
-            $status = "No story saves under that folder. Browse the other install's data folder, the title id folder, or the saves folder."
+            $status = "No story saves found in that folder."
         }
     }
     if ($App.El.ContainsKey("SetupSaveStatus")) { $App.El.SetupSaveStatus.Text = $status }
@@ -6072,17 +6263,45 @@ function Invoke-UiDlcPackChanged($App, $Control, $Info) {
 
 function Get-ModsFolders($App) {
     $extra = if ($null -ne $App.Settings -and $App.Settings.Contains("ModsDir")) { [string]$App.Settings.ModsDir } else { "" }
-    Get-ModFolders ([string]$App.Settings.Exe) $extra
+    $base = @(Get-ModFolders ([string]$App.Settings.Exe) "" $extra)
+    # Also surface VISE plugins\ beside rebar.exe if it exists so VISE .asi mods appear in Installed.
+    $exe = [string]$App.Settings.Exe
+    if ($exe -ne "") {
+        $exeDir = [IO.Path]::GetDirectoryName($exe)
+        if ($exeDir) {
+            $plug = [IO.Path]::Combine($exeDir, "plugins")
+            if ([IO.Directory]::Exists($plug)) {
+                $hasPlug = @($base | Where-Object { [string]::Equals([string]$_.Path, $plug, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0
+                if (-not $hasPlug) {
+                    $base += [pscustomobject]@{ Path = $plug; Label = "VISE plugins"; Exists = $true }
+                }
+            }
+        }
+    }
+    $base
 }
 
 function Update-ModsView($App) {
-    # The mods page: the folders rebar.exe searches (including optional REBAR_MODS_DIR), every mod file
-    # in them with an on/off box, and the Skip mods switch (REBAR_NO_MODS, also on Game Settings > Startup).
     if (-not $App.El.ContainsKey("ModsRows")) { return }
     $folders = @(Get-ModsFolders $App)
     $entries = @(Get-ModEntries $folders)
     $noMods = Test-SwitchWordOn (Get-SwitchValue $App.Settings "REBAR_NO_MODS")
     $extraDir = if ($null -ne $App.Settings -and $App.Settings.Contains("ModsDir")) { [string]$App.Settings.ModsDir } else { "" }
+
+    # Map installed files back to manifest metadata (for friendly names, versions, and config buttons).
+    $manifestByFile = @{}
+    try {
+        $mDir = Get-PrimaryModsDir $App
+        $manifest = Read-ModsManifest $mDir
+        foreach ($mk in @($manifest.Keys)) {
+            $mm = $manifest[$mk]
+            foreach ($f in @($mm.Files)) {
+                $leaf = [IO.Path]::GetFileName([string]$f).ToLowerInvariant()
+                if ($leaf -ne "") { $manifestByFile[$leaf] = $mm }
+            }
+        }
+    } catch { }
+
     $App.Loading = $true
     try {
         if ($App.El.ContainsKey("ModsDisableAll")) { $App.El.ModsDisableAll.IsChecked = [bool]$noMods }
@@ -6090,46 +6309,111 @@ function Update-ModsView($App) {
         if ($App.El.ContainsKey("ModsExtraDirClear")) { $App.El.ModsExtraDirClear.IsEnabled = ($extraDir -ne "") }
         $App.El.ModsRows.Children.Clear()
         foreach ($m in $entries) {
-            $row = New-Object System.Windows.Controls.Border
-            $row.Padding = New-Object System.Windows.Thickness 0, 0, 0, 12
+            $leafLow = ([string]$m.Name).ToLowerInvariant()
+            $meta = if ($manifestByFile.ContainsKey($leafLow)) { $manifestByFile[$leafLow] } else { $null }
+            $displayName = if ($null -ne $meta -and [string]$meta.Name -ne "") { [string]$meta.Name } else { [string]$m.Name }
+
+            $card = New-Object System.Windows.Controls.Border
+            $card.Padding = New-Object System.Windows.Thickness 12, 9, 12, 9
+            $card.Margin = New-Object System.Windows.Thickness 0, 0, 0, 8
+            $card.BorderThickness = New-Object System.Windows.Thickness 1
+            $card.BorderBrush = Get-UiBrush $App "Line"
+            $card.Background = Get-UiBrush $App "Field"
+
             $grid = New-Object System.Windows.Controls.Grid
             $c0 = New-Object System.Windows.Controls.ColumnDefinition; $c0.Width = New-Object System.Windows.GridLength 1, ([System.Windows.GridUnitType]::Star)
             $c1 = New-Object System.Windows.Controls.ColumnDefinition; $c1.Width = [System.Windows.GridLength]::Auto
             [void]$grid.ColumnDefinitions.Add($c0); [void]$grid.ColumnDefinitions.Add($c1)
+
             $text = New-Object System.Windows.Controls.StackPanel
+            $head = New-Object System.Windows.Controls.WrapPanel
             $title = New-Object System.Windows.Controls.TextBlock
-            $title.Text = $m.Name; $title.FontWeight = "SemiBold"; $title.FontSize = 12
-            $note = "$((Format-ModSize $m.Size)) $(Get-Dot) $($m.Folder)"
-            if ($m.Shadowed) { $note += "  (hidden: a same-named file in an earlier folder loads instead)" }
-            if ($m.Duplicate) { $note += "  (a second copy of this name is in the same folder)" }
+            $title.Text = $displayName; $title.FontWeight = "SemiBold"; $title.FontSize = 12.5
+            $title.Margin = New-Object System.Windows.Thickness 0, 0, 8, 0
+            [void]$head.Children.Add($title)
+
+            $stateBadge = New-Object System.Windows.Controls.TextBlock
+            $stateBadge.FontSize = 10; $stateBadge.FontWeight = "SemiBold"; $stateBadge.VerticalAlignment = "Center"
+            $stateBadge.Margin = New-Object System.Windows.Thickness 0, 0, 8, 0
+            if ($noMods) {
+                $stateBadge.Text = "PAUSED"
+                $stateBadge.Foreground = Get-UiBrush $App "Muted"
+            } elseif ($m.Enabled) {
+                $stateBadge.Text = "ENABLED"
+                $stateBadge.Foreground = Get-UiBrush $App "Ok"
+            } else {
+                $stateBadge.Text = "DISABLED"
+                $stateBadge.Foreground = Get-UiBrush $App "Muted"
+            }
+            [void]$head.Children.Add($stateBadge)
+
+            if ($null -ne $meta -and [string]$meta.Version -ne "") {
+                $ver = New-Object System.Windows.Controls.TextBlock
+                $ver.Text = [string]$meta.Version; $ver.FontSize = 10.5; $ver.VerticalAlignment = "Center"
+                $ver.Foreground = Get-UiBrush $App "Muted"
+                [void]$head.Children.Add($ver)
+            }
+            [void]$text.Children.Add($head)
+
+            $note = "$($m.Name) $(Get-Dot) $((Format-ModSize $m.Size)) $(Get-Dot) $($m.Folder)"
+            if ($m.Shadowed) { $note += " (overridden by earlier folder)" }
+            if ($m.Duplicate) { $note += " (duplicate copy)" }
             $detail = New-Object System.Windows.Controls.TextBlock
             $detail.Text = $note; $detail.TextWrapping = "Wrap"; $detail.FontSize = 10.5
             $detail.Foreground = Get-UiBrush $App "Muted"; $detail.Margin = New-Object System.Windows.Thickness 0, 2, 0, 0
-            [void]$text.Children.Add($title); [void]$text.Children.Add($detail)
+            [void]$text.Children.Add($detail)
             [System.Windows.Controls.Grid]::SetColumn($text, 0)
+
+            $actions = New-Object System.Windows.Controls.StackPanel
+            $actions.Orientation = "Horizontal"
+            $actions.VerticalAlignment = "Center"
+            $actions.Margin = New-Object System.Windows.Thickness 10, 0, 0, 0
+
+            # Optional Config jump button if a matching .ini exists beside the mod
+            $modDir = [IO.Path]::GetDirectoryName([string]$m.Path)
+            $stem = [IO.Path]::GetFileNameWithoutExtension(([string]$m.Name) -replace '\.off$', '')
+            $iniCand = if ($modDir) { [IO.Path]::Combine($modDir, "$stem.ini") } else { "" }
+            if ($iniCand -ne "" -and [IO.File]::Exists($iniCand)) {
+                $cfgBtn = New-Object System.Windows.Controls.Button
+                $cfgBtn.Content = "Config"; $cfgBtn.Tag = $iniCand
+                $cfgBtn.MinHeight = 24; $cfgBtn.Height = 24; $cfgBtn.Padding = New-Object System.Windows.Thickness 9, 0, 9, 0; $cfgBtn.FontSize = 11
+                $cfgBtn.Margin = New-Object System.Windows.Thickness 0, 0, 8, 0
+                Add-UiHandler $cfgBtn "Click" "Invoke-UiModsJumpToIni"
+                [void]$actions.Children.Add($cfgBtn)
+            }
+
             $cb = New-Object System.Windows.Controls.CheckBox
             $cb.Tag = [string]$m.Path
-            $cb.VerticalAlignment = "Top"
-            $cb.Margin = New-Object System.Windows.Thickness 12, 2, 0, 0
+            $cb.VerticalAlignment = "Center"
+            $cb.Margin = New-Object System.Windows.Thickness 0, 0, 8, 0
             $cb.IsChecked = [bool]$m.Enabled
-            $cb.ToolTip = if ($m.Enabled) { "Loaded at start. Untick to park it as $($m.Name).off." } else { "Parked. Tick to load it again." }
+            $cb.ToolTip = if ($m.Enabled) { "Enabled. Uncheck to disable without uninstalling." } else { "Disabled. Check to re-enable." }
             Add-UiHandler $cb "Click" "Invoke-UiModToggled"
-            [System.Windows.Controls.Grid]::SetColumn($cb, 1)
-            [void]$grid.Children.Add($text); [void]$grid.Children.Add($cb)
-            $row.Child = $grid
-            [void]$App.El.ModsRows.Children.Add($row)
+            [void]$actions.Children.Add($cb)
+
+            $rmBtn = New-Object System.Windows.Controls.Button
+            $rmBtn.Content = "Uninstall"; $rmBtn.Tag = [string]$m.Path
+            $rmBtn.MinHeight = 24; $rmBtn.Height = 24; $rmBtn.Padding = New-Object System.Windows.Thickness 9, 0, 9, 0; $rmBtn.FontSize = 11
+            Add-UiHandler $rmBtn "Click" "Invoke-UiInstalledModRemoveFile"
+            [void]$actions.Children.Add($rmBtn)
+
+            [System.Windows.Controls.Grid]::SetColumn($actions, 1)
+            [void]$grid.Children.Add($text); [void]$grid.Children.Add($actions)
+            $card.Child = $grid
+            [void]$App.El.ModsRows.Children.Add($card)
         }
         if ($entries.Count -eq 0) {
             $none = New-Object System.Windows.Controls.TextBlock
-            $none.Text = "No .dll or .asi files in the folders below yet."; $none.FontSize = 11.5
-            $none.Foreground = Get-UiBrush $App "Muted"; $none.Margin = New-Object System.Windows.Thickness 0, 0, 0, 10
+            $none.Text = "No mods installed yet. Switch to the Catalog tab to browse 1-click community mods, or click Install Archive above."
+            $none.FontSize = 11.5; $none.TextWrapping = "Wrap"
+            $none.Foreground = Get-UiBrush $App "Muted"; $none.Margin = New-Object System.Windows.Thickness 0, 2, 0, 6
             [void]$App.El.ModsRows.Children.Add($none)
         }
         if ($App.El.ContainsKey("ModsFolderRows")) {
             $App.El.ModsFolderRows.Children.Clear()
             foreach ($f in $folders) {
                 $line = New-Object System.Windows.Controls.TextBlock
-                $line.Text = "$($f.Path)  ($($f.Label)$(if (-not $f.Exists) { ', not there yet' }))"
+                $line.Text = "$($f.Path)  ($($f.Label)$(if (-not $f.Exists) { ', not created yet' }))"
                 $line.FontSize = 11; $line.TextWrapping = "Wrap"; $line.Margin = New-Object System.Windows.Thickness 0, 0, 0, 4
                 $line.Foreground = Get-UiBrush $App "Muted"
                 [void]$App.El.ModsFolderRows.Children.Add($line)
@@ -6160,10 +6444,15 @@ function Invoke-UiModsDisableAll($App, $Control, $Info) {
     Set-SwitchValue $App.Settings "REBAR_NO_MODS" $(if ($on) { "1" } else { "0" })
     Save-RebarSettings $App.Settings (Get-RebarPaths $App.Folders).SettingsPath
     Update-ModsView $App
-    Set-Status $App $(if ($on) { "No native mods will load (REBAR_NO_MODS=1)." } else { "Native mods load again." }) "ok"
+    Set-Status $App $(if ($on) { "Mods disabled for the next launch." } else { "Mods enabled again." }) "ok"
 }
 
-function Invoke-UiModsRefresh($App, $Control, $Info) { Update-ModsView $App; Set-Status $App "Mods list refreshed." "ok" }
+function Invoke-UiModsRefresh($App, $Control, $Info) {
+    Update-ModsView $App
+    Update-ModsPrereqBanner $App
+    Update-ModsIniPicker $App
+    Set-Status $App "Mods list refreshed." "ok"
+}
 
 function Invoke-UiModsOpen($App, $Control, $Info) {
     $dir = [IO.Path]::Combine([Environment]::GetFolderPath("LocalApplicationData"), "rebar\mods")
@@ -6185,7 +6474,7 @@ function Invoke-UiModsExtraDirBrowse($App, $Control, $Info) {
     $App.Settings.ModsDir = $chosen
     Save-RebarSettings $App.Settings (Get-RebarPaths $App.Folders).SettingsPath
     Update-ModsView $App
-    Set-Status $App "Extra mods folder set to $chosen (REBAR_MODS_DIR)." "ok"
+    Set-Status $App "Extra mods folder updated." "ok"
 }
 
 function Invoke-UiModsExtraDirClear($App, $Control, $Info) {
@@ -6328,7 +6617,7 @@ function Invoke-UiSavesPageOpen($App, $Control, $Info) {
 
 function Invoke-UiSetupSaveImport($App, $Control, $Info) {
     $item = $App.El.SetupSavePicker.SelectedItem
-    if ($null -eq $item) { Set-Status $App "Choose a save source first." "warn"; return }
+    if ($null -eq $item -or [string]$item.DataDir -eq "") { Set-Status $App "Choose a save source first." "warn"; return }
     $src = [string]$item.DataDir
     $dest = [string]$App.Folders.DataDir
     $answer = Show-RebarDialog -Title "Import saves?" -Kind "question" -Buttons @("Import", "Cancel") `
@@ -6375,7 +6664,7 @@ function Update-UpdatePanel($App) {
     $App.El.UpdateCurrent.Text = "Installed: Rebar $ver"
     if ($null -eq $info) {
         $App.El.UpdateLatest.Text = "Not checked yet."
-        $App.El.UpdateNotes.Text = "Checks GitHub for UncleTyrone/Rebar releases tagged Rebar-v* (rebar.exe only)."
+        $App.El.UpdateNotes.Text = "Checks GitHub for the latest Rebar releases."
         return
     }
     if ([string]$info.Error -ne "") {
@@ -6917,19 +7206,26 @@ function Update-BackupPicker($App) {
     if (-not $App.El.ContainsKey("BackupPicker")) { return }
     $dir = (Get-RebarPaths $App.Folders).BackupsDir
     $items = @(Get-SaveBackups $dir | ForEach-Object { $_.Name })
-    $App.El.BackupPicker.ItemsSource = $items
-    if ($items.Count -gt 0) { $App.El.BackupPicker.SelectedIndex = 0 }
+    if ($items.Count -gt 0) {
+        $App.El.BackupPicker.ItemsSource = $items
+        $App.El.BackupPicker.SelectedIndex = 0
+        if ($App.El.ContainsKey("BackupRestore")) { $App.El.BackupRestore.IsEnabled = $true }
+    } else {
+        $App.El.BackupPicker.ItemsSource = @("No automatic backups yet")
+        $App.El.BackupPicker.SelectedIndex = 0
+        if ($App.El.ContainsKey("BackupRestore")) { $App.El.BackupRestore.IsEnabled = $false }
+    }
 }
 
 function Invoke-UiBackupRestore($App, $Control, $Info) {
     if (-not $App.El.ContainsKey("BackupPicker")) { return }
     $name = [string]$App.El.BackupPicker.SelectedItem
-    if ($name -eq "") {
+    if ($name -eq "" -or $name -eq "No automatic backups yet") {
         Update-BackupPicker $App
         $name = [string]$App.El.BackupPicker.SelectedItem
     }
-    if ($name -eq "") {
-        [void](Show-RebarDialog -Title "No backups" -Kind "warn" -Message "No save backups found yet. Launch once with Backup on, or copy a backup folder into save-backups.")
+    if ($name -eq "" -or $name -eq "No automatic backups yet") {
+        [void](Show-RebarDialog -Title "No backups" -Kind "warn" -Message "No automatic save backups found yet. Launch once with backups enabled to create one.")
         return
     }
     $backupDir = [IO.Path]::Combine((Get-RebarPaths $App.Folders).BackupsDir, $name)

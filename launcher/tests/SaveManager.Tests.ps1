@@ -51,8 +51,14 @@ Assert-True ([IO.File]::Exists($expZip)) "Export-SaveToLibrary created zip"
 
 $curJson = '[{"name":"100% Complete","percent":"100%","file":"100% Complete.zip"}]'
 $cur = @(ConvertFrom-CuratedSavesIndexJson $curJson)
-Assert-Equal 1 $cur.Count "curated index parsed"
+Assert-Equal 1 $cur.Count "curated index parsed (object array)"
 Assert-True ($cur[0].Url -match '100%25%20Complete\.zip$') "percent signs and spaces properly URI-escaped"
+
+$curLiveJson = '["%100 Story.zip","Chapter 1 - Jason House.zip"]'
+$curLive = @(ConvertFrom-CuratedSavesIndexJson $curLiveJson)
+Assert-Equal 2 $curLive.Count "curated index parsed (live string array)"
+Assert-Equal "100% Story" $curLive[0].Name "leading %100 normalized to 100% display label"
+Assert-True ($curLive[0].Url -match '%25100%20Story\.zip$') "live string array URL properly URI-escaped"
 
 # InstallSaveZipWithReSave creates saves.old once and Re-Save restores it
 [void](Install-SaveZipWithReSave $expZip $savesDir)

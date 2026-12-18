@@ -114,9 +114,9 @@ function Update-PhotosPage($App) {
     $e.PhotosList.ItemsSource = $photos
     if ($e.ContainsKey("PhotosSummary")) {
         $e.PhotosSummary.Text = if ($photos.Count -eq 0) {
-            "No in-game phone photos (GA*) or Photo Mode screenshots (photo-*.png) found yet in $($App.Folders.DataDir)."
+            "No in-game photos found yet."
         } else {
-            "Found $($photos.Count) photo(s). Select one to preview or export cleanly to PNG."
+            "$($photos.Count) photo(s) found. Select one to preview or export."
         }
     }
 }

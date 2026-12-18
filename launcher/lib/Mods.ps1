@@ -20,16 +20,16 @@ function Get-ModFolders([string]$Exe, [string]$LocalAppData = "", [string]$Extra
         $seen[$full.ToLowerInvariant()] = $true
         $list.Add([pscustomobject]@{ Path = $full; Label = $Label; Exists = [IO.Directory]::Exists($full) })
     }
-    if ($ExtraModsDir -ne "") { & $add $ExtraModsDir "extra mods folder (REBAR_MODS_DIR)" }
+    if ($ExtraModsDir -ne "") { & $add $ExtraModsDir "extra mods folder" }
     if ($Exe -ne "") {
         $exeDir = [IO.Path]::GetDirectoryName($Exe)
         if ($exeDir) {
             $parent = [IO.Path]::GetDirectoryName($exeDir)
-            if ($parent) { & $add ([IO.Path]::Combine($parent, "mods")) "beside the build's folder" }
-            & $add ([IO.Path]::Combine($exeDir, "mods")) "next to rebar.exe"
+            if ($parent) { & $add ([IO.Path]::Combine($parent, "mods")) "build folder" }
+            & $add ([IO.Path]::Combine($exeDir, "mods")) "beside rebar.exe"
         }
     }
-    if ($LocalAppData -ne "") { & $add ([IO.Path]::Combine($LocalAppData, "rebar\mods")) "your profile (%LOCALAPPDATA%\rebar\mods)" }
+    if ($LocalAppData -ne "") { & $add ([IO.Path]::Combine($LocalAppData, "rebar\mods")) "profile folder" }
     $list.ToArray()
 }
 
@@ -91,15 +91,15 @@ function Set-ModEnabled($Folders, [string]$Path, [bool]$Enabled) {
 }
 
 function Get-ModsSummary($Entries, [bool]$NoMods) {
-    # One line for the page: what rebar.exe will load.
+    # One line for the page: what Rebar will load.
     $all = @($Entries)
-    $skip = " Skip mods is on (REBAR_NO_MODS=1): none of them loads."
-    if ($all.Count -eq 0) { return $(if ($NoMods) { "No mods found." + $skip } else { "No mods found." }) }
+    $skip = " All mods are currently disabled."
+    if ($all.Count -eq 0) { return $(if ($NoMods) { "No mods installed." + $skip } else { "No mods installed." }) }
     $load = @($all | Where-Object { $_.Enabled -and -not $_.Shadowed }).Count
     $off = @($all | Where-Object { -not $_.Enabled }).Count
     $shadow = @($all | Where-Object { $_.Shadowed }).Count
-    $text = "$($all.Count) found: $load will load, $off off"
-    if ($shadow -gt 0) { $text += ", $shadow hidden by a same-named file in an earlier folder" }
+    $text = "$($all.Count) installed: $load active, $off disabled"
+    if ($shadow -gt 0) { $text += ", $shadow shadowed" }
     $text += "."
     if ($NoMods) { $text += $skip }
     $text

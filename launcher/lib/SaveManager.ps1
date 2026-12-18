@@ -2,7 +2,7 @@
 # - Exact 296-byte save slot binary header scanner (Unix timestamp @ 16, progress u32 / 2^32 @ 24, UTF-16LE title @ 36..296)
 # - 10-slot managed auto-backups (SHA-256 tree dedup, Lock/Unlock protection, CRC-32 verified atomic restore)
 # - Local Export/Import save library (%LOCALAPPDATA%\rebar\save-library\)
-# - Curated % story save downloader (AmericasLauncher saves/index.json) with saves.old Re-Save revert
+# - Curated % story save downloader (AmericasLauncher saves/index.json) with original-save revert
 # - NTFS junction Save Relocation & Shared Saves across builds.
 # Pure PowerShell 5.1, ASCII only.
 
@@ -157,7 +157,7 @@ function Get-ManagedSaveBackups([string]$BackupsDir = "") {
                     BestTitle    = [string]$m.BestTitle
                     BestProgress = [double]$m.BestProgress
                     CrcMap       = $m.CrcMap
-                    DisplayLabel = "$([string]$m.CreatedUtc)  [$($m.Reason)]$(if ($m.Locked) { ' [LOCKED]' } else { '' })  $($m.BestTitle) ($($m.BestProgress)%)"
+                    DisplayLabel = "$([string]$m.CreatedUtc)  [$($m.Reason)]$(if ($m.Locked) { ' [Locked]' } else { '' })  $($m.BestTitle) ($($m.BestProgress)%)"
                 })
             }
         } catch { }
@@ -236,7 +236,6 @@ function Restore-ManagedSaveBackup($Backup, [string]$ActiveSavesDir, [string]$Ba
     if ([string]::IsNullOrWhiteSpace($ActiveSavesDir)) { throw "Active saves directory is not set." }
     if ($BackupsDir -eq "") { $BackupsDir = Get-ManagedBackupsDir }
 
-    # Mandatory pre-restore safety snapshot
     if ([IO.Directory]::Exists($ActiveSavesDir)) {
         [void](New-ManagedSaveBackup $ActiveSavesDir "pre-restore" 10 $BackupsDir)
     }
@@ -247,7 +246,6 @@ function Restore-ManagedSaveBackup($Backup, [string]$ActiveSavesDir, [string]$Ba
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     try {
         [System.IO.Compression.ZipFile]::ExtractToDirectory([string]$Backup.ZipPath, $stage)
-        # Verify CRC-32 of every recorded file before swapping
         if ($null -ne $Backup.CrcMap) {
             foreach ($prop in $Backup.CrcMap.PSObject.Properties) {
                 $rel = ([string]$prop.Name).Replace('/', '\')
@@ -255,7 +253,7 @@ function Restore-ManagedSaveBackup($Backup, [string]$ActiveSavesDir, [string]$Ba
                 if (-not [IO.File]::Exists($fp)) { throw "Missing file in backup archive: $rel" }
                 $actual = Get-FileCrc32Hex $fp
                 if (-not $actual.Equals([string]$prop.Value, [StringComparison]::OrdinalIgnoreCase)) {
-                    throw "CRC-32 mismatch on '$rel' (expected $($prop.Value), got $actual). Restore aborted."
+                    throw "Backup integrity check failed on '$rel'. Restore aborted."
                 }
             }
         }
@@ -267,7 +265,7 @@ function Restore-ManagedSaveBackup($Backup, [string]$ActiveSavesDir, [string]$Ba
     $ActiveSavesDir
 }
 
-# ---------------------------------------------------------------- Local Library & Curated % Story Saves
+# ---------------------------------------------------------------- Local Library & Curated Story Saves
 
 function Get-LocalSaveLibraryDir {
     [IO.Path]::Combine((Get-RebarHomeDir), "save-library")
@@ -298,30 +296,57 @@ function Get-CuratedStorySavesIndexUrl {
     "https://raw.githubusercontent.com/isaac-btw/AmericasLauncher/main/saves/index.json"
 }
 
+function Format-CuratedSaveDisplayName([string]$FileName) {
+    $base = [IO.Path]::GetFileNameWithoutExtension($FileName).Trim()
+    # Turn "%100 Story" into "100% Story"
+    if ($base -match '^%(\d+)\s*(.*)$') {
+        $rest = $Matches[2].Trim()
+        return $(if ($rest -ne "") { "$($Matches[1])% $rest" } else { "$($Matches[1])%" })
+    }
+    $base
+}
+
 function ConvertFrom-CuratedSavesIndexJson([string]$Json) {
+    if ([string]::IsNullOrWhiteSpace($Json)) { return @() }
     $raw = $Json | ConvertFrom-Json
     $base = "https://raw.githubusercontent.com/isaac-btw/AmericasLauncher/main/saves/"
     $entries = if ($raw -is [Array]) { $raw } else { @(Get-CatalogProp $raw "saves" @()) }
     $out = New-Object System.Collections.Generic.List[object]
     foreach ($e in $entries) {
-        $file = [string](Get-CatalogProp $e "file" ([string](Get-CatalogProp $e "filename" "")))
-        if ($file -eq "") { continue }
-        $name = [string](Get-CatalogProp $e "name" ([string](Get-CatalogProp $e "title" $file)))
-        $pct = [string](Get-CatalogProp $e "percent" ([string](Get-CatalogProp $e "progress" "")))
+        if ($null -eq $e) { continue }
+        $file = ""
+        $name = ""
+        $pct = ""
+        if ($e -is [string]) {
+            $file = $e.Trim()
+            if ($file -eq "") { continue }
+            $name = Format-CuratedSaveDisplayName $file
+            if ($name -match '^(\d+%)') { $pct = $Matches[1] }
+        } else {
+            $file = [string](Get-CatalogProp $e "file" ([string](Get-CatalogProp $e "filename" "")))
+            if ($file -eq "") { continue }
+            $name = [string](Get-CatalogProp $e "name" ([string](Get-CatalogProp $e "title" (Format-CuratedSaveDisplayName $file))))
+            $pct = [string](Get-CatalogProp $e "percent" ([string](Get-CatalogProp $e "progress" "")))
+        }
         $esc = [Uri]::EscapeDataString($file)
+        $label = if ($pct -ne "" -and -not $name.StartsWith($pct)) { "$pct  -  $name" } else { $name }
         $out.Add([pscustomobject]@{
             Name    = $name
             File    = $file
             Percent = $pct
             Url     = $base + $esc
-            Label   = if ($pct -ne "") { "$pct  -  $name" } else { $name }
+            Label   = $label
         })
     }
     $out.ToArray()
 }
 
+function Get-CuratedStorySavesLive {
+    $resp = Invoke-WebRequest -Uri (Get-CuratedStorySavesIndexUrl) -Headers @{ "User-Agent" = (Get-RebarUpdateUserAgent) } -UseBasicParsing -TimeoutSec 15 -ErrorAction Stop
+    @(ConvertFrom-CuratedSavesIndexJson ([string]$resp.Content))
+}
+
 function Install-SaveZipWithReSave([string]$ZipPath, [string]$ActiveSavesDir) {
-    # Preserves saves.old ONCE before first switch so Re-Save can always restore original saves.
     if (-not [IO.File]::Exists($ZipPath)) { throw "Save zip not found: $ZipPath" }
     if ([string]::IsNullOrWhiteSpace($ActiveSavesDir)) { throw "Active saves directory is not set." }
     $parent = [IO.Path]::GetDirectoryName($ActiveSavesDir)
@@ -336,7 +361,6 @@ function Install-SaveZipWithReSave([string]$ZipPath, [string]$ActiveSavesDir) {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     try {
         [System.IO.Compression.ZipFile]::ExtractToDirectory($ZipPath, $stage)
-        # If zip wrapped a single top-level "saves" folder, unwrap it cleanly
         $innerSaves = [IO.Path]::Combine($stage, "saves")
         if ([IO.Directory]::Exists($innerSaves) -and @(Get-ChildItem -LiteralPath $stage).Count -eq 1) {
             $unwrapped = $stage + "-u"
@@ -355,7 +379,7 @@ function Install-SaveZipWithReSave([string]$ZipPath, [string]$ActiveSavesDir) {
 function Restore-OriginalSavesOld([string]$ActiveSavesDir) {
     $parent = [IO.Path]::GetDirectoryName($ActiveSavesDir)
     $savesOld = [IO.Path]::Combine($parent, "saves.old")
-    if (-not [IO.Directory]::Exists($savesOld)) { throw "No original saves.old backup exists to revert to." }
+    if (-not [IO.Directory]::Exists($savesOld)) { throw "No original save backup exists to restore." }
     $stage = [IO.Path]::Combine($parent, "saves-resave-stage-" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
     [void](Invoke-FolderTransfer $savesOld $stage $false)
     [void](Invoke-FolderSwap $ActiveSavesDir $stage)
@@ -368,19 +392,56 @@ function Resolve-ActiveSavesDirForApp($App) {
     Get-SavesDir ([string]$App.Folders.DataDir) (Get-TitleId ([string]$App.Folders.GameDir))
 }
 
+function Set-SavesTabButtonStyles($App, [string]$ActiveTab) {
+    $e = $App.El
+    foreach ($pair in @(
+        @{ Key = "SavesTabBtnBackups"; Tab = "Backups" },
+        @{ Key = "SavesTabBtnLibrary"; Tab = "Library" },
+        @{ Key = "SavesTabBtnFolders"; Tab = "Folders" }
+    )) {
+        if (-not $e.ContainsKey($pair.Key)) { continue }
+        if ($pair.Tab -eq $ActiveTab) { $e[$pair.Key].Style = $App.Root.FindResource("Primary") }
+        else { $e[$pair.Key].ClearValue([System.Windows.FrameworkElement]::StyleProperty) }
+    }
+}
+
 function Show-SavesSubTab($App, [string]$TabName) {
+    if ($TabName -ne "Backups" -and $TabName -ne "Library" -and $TabName -ne "Folders") { $TabName = "Backups" }
     $e = $App.El
     foreach ($t in "Backups", "Library", "Folders") {
         $k = "SavesTab$t"
         if ($e.ContainsKey($k)) { $e[$k].Visibility = if ($t -eq $TabName) { "Visible" } else { "Collapsed" } }
     }
-    $App["SavesSubTab"] = $TabName
+    $App.SavesSubTab = $TabName
+    Set-SavesTabButtonStyles $App $TabName
     Update-SaveManagerUi $App
+    if ($TabName -eq "Library" -and -not [bool]$App.CuratedSavesLoaded -and -not [bool]$App.CuratedSavesLoading -and -not [bool]$App.Headless) {
+        Start-UiCuratedSavesLoad $App
+    }
 }
 
 function Invoke-UiSavesSubTab($App, $Control, $Info) {
     $tab = if ($null -ne $Control -and [string]$Control.Tag -ne "") { [string]$Control.Tag } else { "Backups" }
     Show-SavesSubTab $App $tab
+}
+
+function Set-CuratedSavesPickerItems($App, $Items, [string]$EmptyLabel = "No curated saves available") {
+    $e = $App.El
+    if (-not $e.ContainsKey("CuratedSavesPicker")) { return }
+    $list = @($Items)
+    $e.CuratedSavesPicker.DisplayMemberPath = "Label"
+    $e.CuratedSavesPicker.SelectedValuePath = "Url"
+    if ($list.Count -eq 0) {
+        $e.CuratedSavesPicker.ItemsSource = @([pscustomobject]@{ Label = $EmptyLabel; Url = "" })
+        $e.CuratedSavesPicker.SelectedIndex = 0
+        $e.CuratedSavesPicker.IsEnabled = $false
+        if ($e.ContainsKey("CuratedSaveInstallBtn")) { $e.CuratedSaveInstallBtn.IsEnabled = $false }
+    } else {
+        $e.CuratedSavesPicker.ItemsSource = $list
+        $e.CuratedSavesPicker.SelectedIndex = 0
+        $e.CuratedSavesPicker.IsEnabled = $true
+        if ($e.ContainsKey("CuratedSaveInstallBtn")) { $e.CuratedSaveInstallBtn.IsEnabled = $true }
+    }
 }
 
 function Update-SaveManagerUi($App) {
@@ -389,10 +450,10 @@ function Update-SaveManagerUi($App) {
     if ($e.ContainsKey("SaveSlotsSummary")) {
         $slots = @(Get-VodkaSaveSlots $savesDir ([string]$App.Settings.SaveBackupPick))
         if ($slots.Count -eq 0) {
-            $e.SaveSlotsSummary.Text = "No 296-byte story save slots detected yet in $savesDir."
+            $e.SaveSlotsSummary.Text = "No story saves found yet."
         } else {
             $top = $slots[0]
-            $e.SaveSlotsSummary.Text = "Detected $($slots.Count) save slot(s). Best: $($top.Title) ($($top.Progress)%)"
+            $e.SaveSlotsSummary.Text = "$($slots.Count) save slot(s) found. Latest: $($top.Title) ($($top.Progress)%)"
         }
     }
     if ($e.ContainsKey("ManagedBackupsList")) {
@@ -407,13 +468,57 @@ function Update-SaveManagerUi($App) {
         $e.LocalSaveLibList.SelectedValuePath = "Path"
         $e.LocalSaveLibList.ItemsSource = $lib
     }
-    if ($e.ContainsKey("SavesJunctionStatus")) {
-        if (Test-NtfsJunction $savesDir) {
-            $e.SavesJunctionStatus.Text = "Linked via NTFS junction -> $(Get-NtfsJunctionTarget $savesDir)"
+    if ($e.ContainsKey("CuratedSavesPicker")) {
+        $cur = @($App.CuratedSaves)
+        if ($cur.Count -gt 0) {
+            Set-CuratedSavesPickerItems $App $cur
+        } elseif ([bool]$App.CuratedSavesLoading) {
+            Set-CuratedSavesPickerItems $App @() "Loading curated saves..."
         } else {
-            $e.SavesJunctionStatus.Text = "Standard local folder (not relocated). Use Relocate / Share Saves to link via non-admin NTFS junction."
+            Set-CuratedSavesPickerItems $App @() "Click Refresh to load curated saves"
         }
     }
+    if ($e.ContainsKey("SavesJunctionStatus")) {
+        if (Test-NtfsJunction $savesDir) {
+            $e.SavesJunctionStatus.Text = "Linked to: $(Get-NtfsJunctionTarget $savesDir)"
+        } else {
+            $e.SavesJunctionStatus.Text = "Stored locally. You can move or share your saves folder to another drive."
+        }
+    }
+}
+
+function Start-UiCuratedSavesLoad($App, [switch]$Force) {
+    if ([bool]$App.CuratedSavesLoading) { return }
+    if (-not $Force -and [bool]$App.CuratedSavesLoaded -and @($App.CuratedSaves).Count -gt 0) {
+        Set-CuratedSavesPickerItems $App $App.CuratedSaves
+        return
+    }
+    $App.CuratedSavesLoading = $true
+    Set-CuratedSavesPickerItems $App @() "Loading curated saves..."
+    if ($App.El.ContainsKey("CuratedSavesRefreshBtn")) { $App.El.CuratedSavesRefreshBtn.IsEnabled = $false }
+    if ([bool]$App.Headless) {
+        $App.CuratedSavesLoading = $false
+        $App.CuratedSavesLoaded = $true
+        if ($App.El.ContainsKey("CuratedSavesRefreshBtn")) { $App.El.CuratedSavesRefreshBtn.IsEnabled = $true }
+        return
+    }
+    Set-Status $App "Loading curated story saves..." "info"
+    [void](Start-UiJob $App "curated-saves" 'param() Get-CuratedStorySavesLive' @() "Complete-UiCuratedSavesLoad")
+}
+
+function Complete-UiCuratedSavesLoad($App, $Result, [string]$ErrorText) {
+    $App.CuratedSavesLoading = $false
+    $App.CuratedSavesLoaded = $true
+    if ($App.El.ContainsKey("CuratedSavesRefreshBtn")) { $App.El.CuratedSavesRefreshBtn.IsEnabled = $true }
+    if ($ErrorText -ne "") {
+        Set-CuratedSavesPickerItems $App @() "Could not load curated saves"
+        Set-Status $App "Could not load curated saves: $ErrorText" "bad"
+        return
+    }
+    $items = @($Result)
+    $App.CuratedSaves = $items
+    Set-CuratedSavesPickerItems $App $items
+    Set-Status $App "Loaded $($items.Count) curated story saves." "ok"
 }
 
 function Invoke-UiManagedBackupNow($App, $Control, $Info) {
@@ -422,27 +527,28 @@ function Invoke-UiManagedBackupNow($App, $Control, $Info) {
         $res = New-ManagedSaveBackup $savesDir "manual" 10
         Update-SaveManagerUi $App
         if ($null -eq $res) { Set-Status $App "No save files found to back up." "warn" }
-        elseif ([bool]$res.Skipped) { Set-Status $App "Saves unchanged since last backup (SHA-256 deduplicated)." "info" }
-        else { Set-Status $App "Created managed save backup ($($res.Backup.BestTitle) $($res.Backup.BestProgress)%)." "ok" }
+        elseif ([bool]$res.Skipped) { Set-Status $App "Saves have not changed since your last backup." "info" }
+        else { Set-Status $App "Backed up saves ($($res.Backup.BestTitle) $($res.Backup.BestProgress)%)." "ok" }
     } catch { Set-Status $App "Backup failed: $($_.Exception.Message)" "bad" }
 }
 
 function Invoke-UiManagedBackupToggleLock($App, $Control, $Info) {
     $sel = $App.El.ManagedBackupsList.SelectedItem
-    if ($null -eq $sel) { Set-Status $App "Select a managed backup first." "warn"; return }
-    [void](Set-ManagedBackupLocked $sel.MetaPath (-not [bool]$sel.Locked))
+    if ($null -eq $sel) { Set-Status $App "Select a backup first." "warn"; return }
+    $next = -not [bool]$sel.Locked
+    [void](Set-ManagedBackupLocked $sel.MetaPath $next)
     Update-SaveManagerUi $App
-    Set-Status $App "Toggled lock on backup $($sel.Id)." "ok"
+    Set-Status $App $(if ($next) { "Backup locked against automatic cleanup." } else { "Backup unlocked." }) "ok"
 }
 
 function Invoke-UiManagedBackupRestore($App, $Control, $Info) {
     $sel = $App.El.ManagedBackupsList.SelectedItem
-    if ($null -eq $sel) { Set-Status $App "Select a managed backup to restore." "warn"; return }
+    if ($null -eq $sel) { Set-Status $App "Select a backup to restore." "warn"; return }
     $savesDir = Resolve-ActiveSavesDirForApp $App
     try {
         [void](Restore-ManagedSaveBackup $sel $savesDir)
         Update-SaveManagerUi $App
-        Set-Status $App "Restored backup $($sel.Id) (CRC-32 verified, atomic swap)." "ok"
+        Set-Status $App "Backup restored." "ok"
     } catch { Set-Status $App "Restore failed: $($_.Exception.Message)" "bad" }
 }
 
@@ -452,49 +558,52 @@ function Invoke-UiSaveExportLibrary($App, $Control, $Info) {
     try {
         $zip = Export-SaveToLibrary $savesDir $label
         Update-SaveManagerUi $App
-        Set-Status $App "Exported save to $([IO.Path]::GetFileName($zip))." "ok"
+        Set-Status $App "Exported save to library." "ok"
     } catch { Set-Status $App "Export failed: $($_.Exception.Message)" "bad" }
 }
 
 function Invoke-UiSaveImportLibrary($App, $Control, $Info) {
     $sel = $App.El.LocalSaveLibList.SelectedItem
-    if ($null -eq $sel) { Set-Status $App "Select a library save first." "warn"; return }
+    if ($null -eq $sel) { Set-Status $App "Select a saved profile from the library first." "warn"; return }
     $savesDir = Resolve-ActiveSavesDirForApp $App
     try {
         [void](Install-SaveZipWithReSave $sel.Path $savesDir)
         Update-SaveManagerUi $App
-        Set-Status $App "Imported '$($sel.Name)' (original preserved in saves.old)." "ok"
+        Set-Status $App "Switched to '$($sel.Name)'. Your original saves were backed up." "ok"
     } catch { Set-Status $App "Import failed: $($_.Exception.Message)" "bad" }
 }
 
 function Invoke-UiCuratedSavesRefresh($App, $Control, $Info) {
-    Set-Status $App "Loading curated story saves index..." "info"
-    try {
-        $resp = Invoke-WebRequest -Uri (Get-CuratedStorySavesIndexUrl) -Headers @{ "User-Agent" = (Get-RebarUpdateUserAgent) } -UseBasicParsing -TimeoutSec 15 -ErrorAction Stop
-        $items = @(ConvertFrom-CuratedSavesIndexJson ([string]$resp.Content))
-        $App["CuratedSaves"] = $items
-        if ($App.El.ContainsKey("CuratedSavesPicker")) {
-            $App.El.CuratedSavesPicker.DisplayMemberPath = "Label"
-            $App.El.CuratedSavesPicker.SelectedValuePath = "Url"
-            $App.El.CuratedSavesPicker.ItemsSource = $items
-            if ($items.Count -gt 0) { $App.El.CuratedSavesPicker.SelectedIndex = 0 }
-        }
-        Set-Status $App "Loaded $($items.Count) curated story saves." "ok"
-    } catch { Set-Status $App "Curated saves load failed: $($_.Exception.Message)" "bad" }
+    Start-UiCuratedSavesLoad $App -Force
 }
 
 function Invoke-UiCuratedSaveInstall($App, $Control, $Info) {
     $sel = if ($App.El.ContainsKey("CuratedSavesPicker")) { $App.El.CuratedSavesPicker.SelectedItem } else { $null }
-    if ($null -eq $sel) { Set-Status $App "Refresh and pick a curated save first." "warn"; return }
+    if ($null -eq $sel -or [string]$sel.Url -eq "") { Set-Status $App "Select a curated save first." "warn"; return }
     $savesDir = Resolve-ActiveSavesDirForApp $App
-    $tmp = [IO.Path]::Combine([IO.Path]::GetTempPath(), "rebar-cursave-" + [Guid]::NewGuid().ToString("N") + ".zip")
-    try {
-        Invoke-WebRequest -Uri $sel.Url -OutFile $tmp -Headers @{ "User-Agent" = (Get-RebarUpdateUserAgent) } -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop
-        [void](Install-SaveZipWithReSave $tmp $savesDir)
-        Update-SaveManagerUi $App
-        Set-Status $App "Installed curated save '$($sel.Label)' (use Re-Save to restore original)." "ok"
-    } catch { Set-Status $App "Curated save install failed: $($_.Exception.Message)" "bad" }
-    finally { if ([IO.File]::Exists($tmp)) { try { [IO.File]::Delete($tmp) } catch { } } }
+    if ([string]::IsNullOrWhiteSpace($savesDir)) { Set-Status $App "Set your Game folder in Settings first." "warn"; return }
+    Set-Status $App "Downloading '$($sel.Label)'..." "info"
+    $script = @'
+param($Url, $Label, $SavesDir)
+$tmp = [IO.Path]::Combine([IO.Path]::GetTempPath(), "rebar-cursave-" + [Guid]::NewGuid().ToString("N") + ".zip")
+try {
+    Invoke-WebRequest -Uri $Url -OutFile $tmp -Headers @{ "User-Agent" = (Get-RebarUpdateUserAgent) } -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop
+    [void](Install-SaveZipWithReSave $tmp $SavesDir)
+    [pscustomobject]@{ Label = $Label }
+} finally {
+    if ([IO.File]::Exists($tmp)) { try { [IO.File]::Delete($tmp) } catch { } }
+}
+'@
+    [void](Start-UiJob $App "install-curated-save" $script @([string]$sel.Url, [string]$sel.Label, $savesDir) "Complete-UiCuratedSaveInstall")
+}
+
+function Complete-UiCuratedSaveInstall($App, $Result, [string]$ErrorText) {
+    if ($ErrorText -ne "") {
+        Set-Status $App "Could not install save: $ErrorText" "bad"
+        return
+    }
+    Update-SaveManagerUi $App
+    Set-Status $App "Installed '$($Result.Label)'. You can restore your original saves anytime." "ok"
 }
 
 function Invoke-UiReSaveOriginal($App, $Control, $Info) {
@@ -502,15 +611,15 @@ function Invoke-UiReSaveOriginal($App, $Control, $Info) {
     try {
         [void](Restore-OriginalSavesOld $savesDir)
         Update-SaveManagerUi $App
-        Set-Status $App "Restored your original saves from saves.old." "ok"
-    } catch { Set-Status $App "Re-Save failed: $($_.Exception.Message)" "bad" }
+        Set-Status $App "Restored your original saves." "ok"
+    } catch { Set-Status $App "Restore failed: $($_.Exception.Message)" "bad" }
 }
 
 function Invoke-UiRelocateSavesJunction($App, $Control, $Info) {
     $savesDir = Resolve-ActiveSavesDirForApp $App
-    if ([string]::IsNullOrWhiteSpace($savesDir)) { Set-Status $App "Set Game folder first so saves path is known." "warn"; return }
+    if ([string]::IsNullOrWhiteSpace($savesDir)) { Set-Status $App "Set your Game folder in Settings first." "warn"; return }
     $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
-    $dlg.Description = "Pick a destination folder to relocate/share your saves via NTFS junction"
+    $dlg.Description = "Choose a destination folder for your saves"
     if ($dlg.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { return }
     $dest = $dlg.SelectedPath
     try {
@@ -520,6 +629,6 @@ function Invoke-UiRelocateSavesJunction($App, $Control, $Info) {
         }
         [void](New-NtfsJunction $savesDir $dest)
         Update-SaveManagerUi $App
-        Set-Status $App "Relocated saves via NTFS junction -> $dest." "ok"
-    } catch { Set-Status $App "Save relocation failed: $($_.Exception.Message)" "bad" }
+        Set-Status $App "Saves folder linked to $dest." "ok"
+    } catch { Set-Status $App "Could not relocate saves: $($_.Exception.Message)" "bad" }
 }

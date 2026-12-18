@@ -184,7 +184,7 @@ function Show-BindingsEditorDialog($App) {
     $vals = $rec.Values
 
     $win = New-Object System.Windows.Window
-    $win.Title = "Visual Keybindings & MnK Editor (bindings.ini)"
+    $win.Title = "Visual Keybindings & Controls Editor"
     $win.Width = 760; $win.Height = 620
     $win.WindowStartupLocation = [System.Windows.WindowStartupLocation]::CenterOwner
     if ($null -ne $App.Window) { $win.Owner = $App.Window }
@@ -200,13 +200,13 @@ function Show-BindingsEditorDialog($App) {
     $footer.Margin = New-Object System.Windows.Thickness(0, 12, 0, 0)
     [System.Windows.Controls.DockPanel]::SetDock($footer, [System.Windows.Controls.Dock]::Bottom)
     $bReset = New-Object System.Windows.Controls.Button; $bReset.Content = "Reset Defaults"; $bReset.Height = 30; $bReset.Padding = New-Object System.Windows.Thickness(12, 0, 12, 0); $bReset.Margin = New-Object System.Windows.Thickness(0, 0, 8, 0)
-    $bSave = New-Object System.Windows.Controls.Button; $bSave.Content = "Save bindings.ini"; $bSave.Height = 30; $bSave.Padding = New-Object System.Windows.Thickness(14, 0, 14, 0); $bSave.Margin = New-Object System.Windows.Thickness(0, 0, 8, 0)
+    $bSave = New-Object System.Windows.Controls.Button; $bSave.Content = "Save Keybindings"; $bSave.Height = 30; $bSave.Padding = New-Object System.Windows.Thickness(14, 0, 14, 0); $bSave.Margin = New-Object System.Windows.Thickness(0, 0, 8, 0)
     $bClose = New-Object System.Windows.Controls.Button; $bClose.Content = "Close"; $bClose.Height = 30; $bClose.Padding = New-Object System.Windows.Thickness(12, 0, 12, 0)
     [void]$footer.Children.Add($bReset); [void]$footer.Children.Add($bSave); [void]$footer.Children.Add($bClose)
     [void]$dock.Children.Add($footer)
 
     $hdr = New-Object System.Windows.Controls.TextBlock
-    $hdr.Text = "File: $path  (Live-reloads in-game on save)"
+    $hdr.Text = "Changes apply immediately and live-reload in-game when saved."
     $hdr.Foreground = Get-UiBrush $App "Dim"
     $hdr.Margin = New-Object System.Windows.Thickness(0, 0, 0, 10)
     [System.Windows.Controls.DockPanel]::SetDock($hdr, [System.Windows.Controls.Dock]::Top)
@@ -277,7 +277,7 @@ function Show-BindingsEditorDialog($App) {
     })
     $bClose.add_Click({ param($s, $ev) $win.Close() })
     [void]$win.ShowDialog()
-    Set-Status $App "Updated bindings.ini ($path)." "ok"
+        Set-Status $App "Keybindings saved." "ok"
 }
 
 function Invoke-UiOpenBindingsEditor($App, $Control, $Info) {

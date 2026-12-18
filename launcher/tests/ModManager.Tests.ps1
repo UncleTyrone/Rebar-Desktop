@@ -89,6 +89,53 @@ $vOnly = @(Get-FilteredPortwatchMods $cat "" "all" $true)
 Assert-Equal 1 $vOnly.Count "Vodka-verified >=75% filter keeps only Demo Good"
 Assert-Equal "demo-good" $vOnly[0].Id "Demo Good selected"
 
+# gta6-mods.fr WP REST parser + unified catalog deduplication + filters
+$g6Json = @'
+[
+  {
+    "id": 901,
+    "slug": "demo-good",
+    "link": "https://gta6-mods.fr/mods/demo-good/",
+    "title": { "rendered": "Demo Good &amp; Enhanced" },
+    "excerpt": { "rendered": "<p>Community mirror of Demo Good.</p>" },
+    "content": { "rendered": "<a href=\"https://github.com/author/demo-good\">GitHub</a>" },
+    "class_list": ["mod_category-menus"]
+  },
+  {
+    "id": 902,
+    "slug": "vice-neon",
+    "link": "https://gta6-mods.fr/mods/vice-neon/",
+    "title": { "rendered": "Vice Neon Shaders" },
+    "excerpt": { "rendered": "<p>Bright neon reshade pack.</p>" },
+    "content": { "rendered": "<p>Turnstile zip</p>" },
+    "class_list": ["mod_category-graphics"]
+  }
+]
+'@
+$g6 = @(ConvertFrom-Gta6ModsJson $g6Json)
+Assert-Equal 2 $g6.Count "2 gta6-mods.fr mods parsed"
+Assert-Equal "author/demo-good" $g6[0].Repo "GitHub repo extracted from post content"
+Assert-Equal "github" $g6[0].InstallMode "GitHub-backed gta6-mods post uses 1-click github install"
+Assert-Equal "browser-watch" $g6[1].InstallMode "Turnstile-gated gta6-mods post uses browser-watch auto-install"
+
+$unified = Build-UnifiedModsCatalog $cat $g6
+$demoMatches = @($unified.Mods | Where-Object { $_.Repo -eq "author/demo-good" })
+Assert-Equal 1 $demoMatches.Count "duplicate author/demo-good across PortWatch and gta6-mods.fr deduplicated"
+$gfx = @(Get-FilteredUnifiedMods $unified "" "community" "Graphics" $false)
+Assert-Equal 1 $gfx.Count "source=community + category=Graphics filters down to Vice Neon Shaders"
+Assert-Equal "Vice Neon Shaders" $gfx[0].Name "Vice Neon Shaders matched"
+
+# Visual INI structured parser & round-trip writer
+$iniRaw = "; Top comment`r`n[General]`r`nEnabled = true`r`nHotKey = F4 ; toggle menu`r`n"
+$parsedIni = ConvertFrom-IniStructure $iniRaw
+$pairs = @($parsedIni.Lines | Where-Object { $_.Kind -eq "pair" })
+Assert-Equal 2 $pairs.Count "2 key/value settings parsed from INI"
+Assert-True (Test-IniBooleanSetting "Enabled" "true").IsBool "boolean INI setting detected"
+$pairs[0].Value = "false"
+$rebuiltIni = ConvertTo-IniText $parsedIni
+Assert-True ($rebuiltIni -match 'Enabled = false') "edited value written cleanly"
+Assert-True ($rebuiltIni -match '; toggle menu') "inline comment preserved on save"
+
 # Inline .ini save helper
 $iniPath = [IO.Path]::Combine($tmp, "test.ini")
 [void](Save-ModIniFile $iniPath "[Settings]`r`nKey=Val`r`n")

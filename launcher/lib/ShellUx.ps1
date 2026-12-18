@@ -49,6 +49,7 @@ function Sync-UiShellPreferences($App) {
                 $e.ThemePicker.ItemsSource = $modes
             }
             $e.ThemePicker.SelectedValue = [string]$s.Theme
+            if ($null -eq $e.ThemePicker.SelectedItem -and $modes.Count -gt 0) { $e.ThemePicker.SelectedIndex = 0 }
         }
         if ($e.ContainsKey("LanguagePicker")) {
             $langs = @(Get-SupportedLanguages)
@@ -58,6 +59,7 @@ function Sync-UiShellPreferences($App) {
                 $e.LanguagePicker.ItemsSource = $langs
             }
             $e.LanguagePicker.SelectedValue = Resolve-LanguageCode ([string]$s.Language)
+            if ($null -eq $e.LanguagePicker.SelectedItem -and $langs.Count -gt 0) { $e.LanguagePicker.SelectedIndex = 0 }
         }
         if ($e.ContainsKey("UiScaleSlider")) {
             $sc = [Math]::Max(50, [Math]::Min(100, [int]$s.UiScale))
@@ -69,9 +71,9 @@ function Sync-UiShellPreferences($App) {
         }
         if ($e.ContainsKey("PortableModeStatus")) {
             if (Test-RebarPortableMode ([string]$App.Settings.Exe) ([string]$App.AppRoot)) {
-                $e.PortableModeStatus.Text = "Portable mode active (portable.txt): data stored in $(Get-RebarHomeDir)"
+                $e.PortableModeStatus.Text = "Portable mode active - storing data in $(Get-RebarHomeDir)"
             } else {
-                $e.PortableModeStatus.Text = "Standard mode: place an empty portable.txt beside rebar.exe for portable storage."
+                $e.PortableModeStatus.Text = "Standard mode - storing data in AppData."
             }
         }
     } finally { $App.Loading = $false }
@@ -153,7 +155,7 @@ function Update-UiOutdatedBanner($App) {
     $cur = [string]$info.CurrentVersion
     $lat = [string]$info.LatestVersion
     if (Test-RebarVersionVeryOld $cur $lat) {
-        $e.OutdatedBannerText.Text = "Your Rebar launcher ($cur) is several versions behind $lat. Update for the latest vodka fixes and mods support."
+        $e.OutdatedBannerText.Text = "A newer version of Rebar ($lat) is available (current: $cur). Update for the latest fixes and mod compatibility."
         $e.OutdatedBanner.Visibility = "Visible"
     } else {
         $e.OutdatedBanner.Visibility = "Collapsed"
@@ -172,7 +174,7 @@ function Update-ReleaseNotesPage($App, [string]$FilterKind = "") {
     $panel.Children.Clear()
     if ($notes.Count -eq 0) {
         $tb = New-Object System.Windows.Controls.TextBlock
-        $tb.Text = "No release notes bundled yet. Click Refresh from GitHub to load UncleTyrone/rebar-main releases."
+        $tb.Text = if ([bool]$App.ReleaseNotesLoading) { "Loading release notes..." } else { "No release notes loaded yet. Click Refresh to check for updates." }
         $tb.Foreground = Get-UiBrush $App "Dim"
         [void]$panel.Children.Add($tb)
         return
@@ -264,30 +266,53 @@ function Invoke-UiRelFilter($App, $Control, $Info) {
     Update-ReleaseNotesPage $App $kind
 }
 
-function Invoke-UiRelRefresh($App, $Control, $Info) {
-    Set-Status $App "Loading release notes from GitHub..." "info"
-    try {
-        $uri = "https://api.github.com/repos/$(Get-RebarUpdateRepo)/releases?per_page=15"
-        $headers = @{ "User-Agent" = (Get-RebarUpdateUserAgent); "Accept" = "application/vnd.github+json" }
-        $App.RemoteReleases = @(Invoke-RestMethod -Uri $uri -Headers $headers -TimeoutSec 12 -ErrorAction Stop)
-        Update-ReleaseNotesPage $App
-        Set-Status $App "Loaded $($App.RemoteReleases.Count) releases from GitHub." "ok"
-    } catch {
-        Update-ReleaseNotesPage $App
-        Set-Status $App "Showing bundled release notes (GitHub unreachable: $($_.Exception.Message))." "warn"
+function Start-UiReleaseNotesLoad($App, [switch]$Force) {
+    if ([bool]$App.ReleaseNotesLoading) { return }
+    if (-not $Force -and $null -ne $App.RemoteReleases) { return }
+    $App.ReleaseNotesLoading = $true
+    if ($App.El.ContainsKey("RelRefresh")) { $App.El.RelRefresh.IsEnabled = $false }
+    if ([bool]$App.Headless) {
+        $App.ReleaseNotesLoading = $false
+        if ($App.El.ContainsKey("RelRefresh")) { $App.El.RelRefresh.IsEnabled = $true }
+        return
     }
+    Set-Status $App "Loading latest release notes..." "info"
+    $script = @'
+param()
+$uri = "https://api.github.com/repos/$(Get-RebarUpdateRepo)/releases?per_page=15"
+$headers = @{ "User-Agent" = (Get-RebarUpdateUserAgent); "Accept" = "application/vnd.github+json" }
+@(Invoke-RestMethod -Uri $uri -Headers $headers -TimeoutSec 12 -ErrorAction Stop)
+'@
+    [void](Start-UiJob $App "release-notes" $script @() "Complete-UiReleaseNotesLoad")
+}
+
+function Complete-UiReleaseNotesLoad($App, $Result, [string]$ErrorText) {
+    $App.ReleaseNotesLoading = $false
+    if ($App.El.ContainsKey("RelRefresh")) { $App.El.RelRefresh.IsEnabled = $true }
+    if ($ErrorText -ne "") {
+        Update-ReleaseNotesPage $App
+        Set-Status $App "Showing local release notes." "info"
+        return
+    }
+    $App.RemoteReleases = @($Result)
+    Update-ReleaseNotesPage $App
+    Set-Status $App "Loaded $($App.RemoteReleases.Count) release(s)." "ok"
+}
+
+function Invoke-UiRelRefresh($App, $Control, $Info) {
+    Start-UiReleaseNotesLoad $App -Force
 }
 
 function Show-RebarWelcomeWizard($App) {
     $body = @(
-        "Step 1 - Appearance & Language: Pick Vice-Sunset Dark, Clean Light, or Follow Windows, plus any of 19 languages (including Arabic & Persian RTL) under Settings -> Appearance.",
+        "Step 1 - Appearance & Language: Choose Dark, Light, or System theme and your preferred language under Settings.",
         "",
-        "Step 2 - Game & Runtimes: Set your GTA6.Xbox.v1.0.2.1 folder on Play or Settings, then open PC Setup to verify D3D12 Agility, DLSS/Streamline, XeSS, and MFG-Unlocker.",
+        "Step 2 - Game & Runtimes: Select your game folder on Play or Settings, then check PC Setup for automatic crash fixes and runtimes.",
         "",
-        "Step 3 - Ready to Play: Your saves are backed up automatically before launch, and you can browse mods, keybindings, saves, and photos from the sidebar."
+        "Step 3 - Ready to Play: Your saves back up automatically before each launch. Browse mods, keybindings, saves, and photos from the sidebar."
     ) -join "`r`n"
     $ans = Show-RebarDialog -Owner $App.Window -Title "Welcome to Rebar" -Kind "info" `
-        -Message "Quick 3-step setup guide for running GTA6.Xbox.v1.0.2.1 on pure vodka." `
+        -Message "Quick 3-step setup guide to get started." `
         -Details $body `
         -Buttons @("Go to PC Setup", "Start on Play")
     $App.Settings.WelcomeSetupDone = $true

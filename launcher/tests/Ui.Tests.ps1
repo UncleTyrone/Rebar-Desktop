@@ -245,14 +245,18 @@ Assert-True (Test-ShouldPromptRecommended $app) "with a build selected, the reco
     $ids = @($recs | ForEach-Object { $_.Id })
     Assert-True ($ids[0] -like "profile:*SeriesS*") "first: an 8 GB card is offered a Series S profile ($($ids -join ', '))"
     Assert-True ($ids -contains "heap:1024") "then the NVIDIA shader heap, below the size for this card"
-    Assert-True (@($ids -like "runtime:fsr@*").Count -eq 1 -and @($ids -like "runtime:mfg@*").Count -eq 0) "then each missing runtime (not the optional MFG Unlocker)"
-    Assert-True (@($ids -like "runtime:fsr@*")[0] -ceq ("runtime:fsr@" + ([string]$app.Settings.Exe).Trim().ToLowerInvariant())) "a runtime's question is the selected build's"
+    $rtRecs = @($recs | Where-Object { [string]$_.Kind -eq "runtimes" })
+    Assert-Equal 1 $rtRecs.Count "all missing runtimes are consolidated into one single prompt"
+    Assert-True ((@($rtRecs[0].Data.Ids) -contains "fsr") -and (@($rtRecs[0].Data.Ids) -notcontains "mfg") -and (@($rtRecs[0].Data.Ids) -notcontains "dlss-nr") -and (@($rtRecs[0].Data.Ids) -notcontains "dlss-nr-compat")) "missing runtimes prompt includes FSR and excludes optional MFG and experimental DLSS 5 weights"
+    $rtIdStr = [string]$rtRecs[0].Id
+    $rtExeLow = ([string]$app.Settings.Exe).Trim().ToLowerInvariant()
+    Assert-True ($rtIdStr.StartsWith("runtimes:") -and $rtIdStr.EndsWith("@" + $rtExeLow)) "the consolidated runtime prompt is scoped to the selected build"
     Assert-True ($ids -contains "switch:REBAR_PRELOAD_THREADS=full") "and a setting held otherwise than this PC's recommendation"
     Assert-False ($ids -contains "switch:REBAR_FRAME_RATE=1000") "a recommendation already in effect is not asked"
     $log = $app.DialogLog.Count
     $app.DialogAnswers.Enqueue("Skip")        # the profile
     $app.DialogAnswers.Enqueue("Raise it")    # the heap
-    $app.DialogAnswers.Enqueue("Ask later")   # stops at the first runtime
+    $app.DialogAnswers.Enqueue("Ask later")   # stops at the consolidated runtime prompt
     $app.Opened.Clear()
     Show-RecommendedSettings $app
     $shown = @($app.DialogLog | Select-Object -Skip $log)
@@ -266,11 +270,11 @@ Assert-True (Test-ShouldPromptRecommended $app) "with a build selected, the reco
     Assert-True ($seen -contains $ids[0] -and @($seen -like "runtime:fsr@*").Count -eq 0) "Skip is remembered; Ask later's are not"
     Assert-False ($seen -contains "heap:1024") "a raised heap is not marked: still too small at the next start, it is asked again"
     $log = $app.DialogLog.Count
-    $app.DialogAnswers.Enqueue("Fetch it")
+    $app.DialogAnswers.Enqueue([string]$rtRecs[0].ApplyText)
     $app.DialogAnswers.Enqueue("Apply")
     Show-RecommendedSettings $app
     $shown = @($app.DialogLog | Select-Object -Skip $log)
-    Assert-True ($shown.Count -ge 2 -and $shown[0].Title -match '^AMD FSR is missing' -and $shown[1].Message -match 'REBAR_PRELOAD_THREADS=full' -and @($shown | Where-Object { $_.Title -match 'shader heap|profile' }).Count -eq 0) "the next start asks only what is left, where it stopped"
+    Assert-True ($shown.Count -ge 2 -and $shown[0].Title -match '^Missing Runtime' -and $shown[0].Message -match 'AMD FidelityFX \(FSR\)' -and $shown[1].Message -match 'REBAR_PRELOAD_THREADS=full' -and @($shown | Where-Object { $_.Title -match 'shader heap|profile' }).Count -eq 0) "the next start asks only what is left, with one consolidated Missing Runtimes prompt"
     Assert-True (@($app.Opened | Where-Object { $_ -like "fetch: *" }).Count -eq 1) "the runtimes accepted are fetched together, once"
     Assert-True ((Get-Command Start-RuntimeFetch).Definition -match 'RedirectStandardOutput' -and (Get-RuntimeFetchCommand "C:\s.ps1" "C:\r.exe" @([pscustomobject]@{ Fetch = "dlss"; To = "" })) -match 'exit \$rc') "the launcher runs the download itself, its output in a log, its result as the exit code"
     Assert-Equal "DLSS and Streamline, the D3D12 Agility SDK" (Get-RuntimeFetchText @("dlss", "d3d12")) "what a fetch downloads, in words"
@@ -316,14 +320,14 @@ Assert-True (Test-ShouldPromptRecommended $app) "with a build selected, the reco
     foreach ($k in (Get-FrameGenerationKeys)) { Set-SwitchValue $app.Settings $k "" }
     # A runtime the settings use is asked at every start while it is missing, even after a Skip.
     Set-SwitchValue $app.Settings "REBAR_UPSCALER" "fsr"
-    $fsrQ = @(Get-UiRecommendations $app | Where-Object { $_.Id -like "runtime:fsr@*" })
-    Assert-True ($fsrQ.Count -eq 1 -and $fsrQ[0].Required -and $fsrQ[0].Message -match 'every start') "a missing runtime the settings use is required"
-    Add-SeenRecommendation $app ([string]$fsrQ[0].Id)
+    $fsrQ = @(Get-UiRecommendations $app | Where-Object { $_.Kind -eq "runtimes" })
+    Assert-True ($fsrQ.Count -eq 1 -and $fsrQ[0].Required -and (@($fsrQ[0].Data.RequiredIds) -contains "fsr") -and $fsrQ[0].Message -match 'required') "a missing runtime the settings use is required"
+    Add-SeenRecommendation $app ("runtime:fsr@" + ([string]$app.Settings.Exe).Trim().ToLowerInvariant())
     $log = $app.DialogLog.Count
     $app.DialogAnswers.Clear(); $app.DialogAnswers.Enqueue("Ask later")
     [void](Invoke-UiRecommendationQueue $app)
     $app.DialogAnswers.Clear()
-    Assert-True (@($app.DialogLog | Select-Object -Skip $log | Where-Object { $_.Title -match 'FSR is missing' }).Count -eq 1) "and asked again although it was skipped before"
+    Assert-True (@($app.DialogLog | Select-Object -Skip $log | Where-Object { $_.Title -match '^Missing Runtime' -and $_.Message -match 'AMD FidelityFX \(FSR\)' }).Count -eq 1) "and asked again although it was skipped before"
     Set-SwitchValue $app.Settings "REBAR_UPSCALER" ""
     $q = Get-RuntimeQuestionText "dlss" "NVIDIA DLSS" $true $true
     Assert-True ($q.Title -eq "NVIDIA DLSS and Streamline are missing" -and $q.Body -match 'frame generation will not work' -and $q.Body -notmatch 'REBAR_') "DLSS with Streamline missing: one plainly worded question"
@@ -592,7 +596,7 @@ try {
     Assert-True ([string]$e.RuntimeSdkLede.Text -ne "") "with a line saying what is read and that nothing is downloaded"
     $toolNames = @(Get-ToolCommandRows | ForEach-Object { [string]$_.name })
     Assert-True (@($toolNames | Where-Object { $_ -match '^get-' -or $_ -in @("play", "rig", "launcher-catalog", "shaders", "warm") }).Count -eq 0) "no fetch or removed command is offered as a tool ($($toolNames -join ', '))"
-    Assert-True (@($e.RuntimeSdkRefresh).Count -eq 1 -and [string]$e.RuntimeSdkRefresh.Content -eq "Re-check") "the panel has Re-check"
+    Assert-True (@($e.RuntimeSdkRefresh).Count -eq 1 -and [string]$e.RuntimeSdkRefresh.Content -eq "Refresh") "the panel has Refresh"
     Assert-Equal "Collapsed" ([string]$e.RuntimeSdkFetch.Visibility) "without get-runtimes.ps1 there is no Fetch button"
 } finally { $env:REBAR_LAUNCHER_RUNTIMES_SCRIPT = $oldRtScript }
 # ---------------------------------------------------------------- Tools page: Runtimes fetch
@@ -891,7 +895,7 @@ Set-SwitchValue $app.Settings "REBAR_NO_MODS" "0"
 $e.ModsDisableAll.IsChecked = $true
 Invoke-UiModsDisableAll $app $e.ModsDisableAll $null
 Assert-equal "1" (Get-SwitchValue $app.Settings "REBAR_NO_MODS") "Disable all native mods sets REBAR_NO_MODS=1"
-Assert-True ($e.ModsSummary.Text -match 'REBAR_NO_MODS=1') "and the page says so"
+Assert-True ($e.ModsSummary.Text -match 'All mods are currently disabled') "and the page says so"
 $e.ModsDisableAll.IsChecked = $false
 Invoke-UiModsDisableAll $app $e.ModsDisableAll $null
 Assert-equal "0" (Get-SwitchValue $app.Settings "REBAR_NO_MODS") "turning it off sets it back"

@@ -15,7 +15,7 @@ Assert-equal ([IO.Path]::Combine($exeDir, "mods")) $folders[1].Path "second: <ex
 Assert-equal ([IO.Path]::Combine($localApp, "rebar\mods")) $folders[2].Path "third: %LOCALAPPDATA%\rebar\mods"
 Assert-True (-not $folders[0].Exists -and -not $folders[1].Exists -and -not $folders[2].Exists) "none exists yet"
 Assert-equal 0 @(Get-ModEntries $folders).Count "nothing to list"
-Assert-equal "No mods found." (Get-ModsSummary @() $false) "the summary says so"
+Assert-equal "No mods installed." (Get-ModsSummary @() $false) "the summary says so"
 Assert-equal 1 @(Get-ModFolders "" $localApp).Count "with no exe only the profile folder is known"
 
 # ---- entries
@@ -38,8 +38,8 @@ Assert-True (-not $beta.Enabled -and $beta.Kind -eq "asi") "beta.asi.off is a pa
 Assert-equal 2 $beta.Size "size is the file's"
 $gamma = @($entries | Where-Object { $_.Name -ieq "gamma.asi" })[0]
 Assert-True ($gamma.Enabled -and $gamma.Kind -eq "asi") "an upper-case extension counts"
-Assert-equal "4 found: 2 will load, 1 off, 1 hidden by a same-named file in an earlier folder." (Get-ModsSummary $entries $false) "the summary counts what loads"
-Assert-True ((Get-ModsSummary $entries $true) -match 'REBAR_NO_MODS=1') "and says when Skip mods is on"
+Assert-equal "4 installed: 2 active, 1 disabled, 1 shadowed." (Get-ModsSummary $entries $false) "the summary counts what loads"
+Assert-True ((Get-ModsSummary $entries $true) -match 'All mods are currently disabled') "and says when mods are disabled"
 
 # ---- turning one off and on
 $alpha = @($entries | Where-Object { $_.Name -eq "alpha.dll" -and -not $_.Shadowed })[0]

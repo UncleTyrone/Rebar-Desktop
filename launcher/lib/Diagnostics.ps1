@@ -11,7 +11,7 @@ function Get-RunCrashDiagnosis([int]$ExitCode, [string]$LogTail = "") {
         $hits.Add([pscustomobject]@{ Title = "Missing Visual C++ Runtime"; Advice = "Install Microsoft Visual C++ 2015-2022 x64 Redistributable (PC Setup -> Fixes)." })
     }
     if ($t -imatch 'D3D12Core\.dll|Agility\s+SDK|D3D12SDKVersion') {
-        $hits.Add([pscustomobject]@{ Title = "Missing D3D12 Agility SDK"; Advice = "Run PC Setup -> Fetch D3D12 Agility SDK so D3D12Core.dll sits beside rebar.exe." })
+        $hits.Add([pscustomobject]@{ Title = "Missing D3D12 Agility SDK"; Advice = "Open Build & Tools -> Runtimes and download the Direct3D 12 Agility SDK." })
     }
     if ($t -imatch 'DXGI_ERROR_DEVICE_HUNG|DXGI_ERROR_DEVICE_REMOVED|0x887A0005|0x887A0006') {
         $hits.Add([pscustomobject]@{ Title = "GPU Device Removed / Hung"; Advice = "Lower VRAM budget (Game Settings -> Trim to Fit), disable unstable RT/FG combos, or update your GPU driver." })
@@ -20,7 +20,7 @@ function Get-RunCrashDiagnosis([int]$ExitCode, [string]$LogTail = "") {
         $hits.Add([pscustomobject]@{ Title = "Out of VRAM / System Memory"; Advice = "Use Game Settings -> VRAM Fit -> Trim to Fit or close background browsers before launch." })
     }
     if ($t -imatch 'game_scarlett_master\.exe.*not found|cannot find the path') {
-        $hits.Add([pscustomobject]@{ Title = "Game Executable Not Found"; Advice = "Point Settings -> Game folder at your GTA6.Xbox.v1.0.2.1 folder containing game_scarlett_master.exe." })
+        $hits.Add([pscustomobject]@{ Title = "Game Executable Not Found"; Advice = "Set Settings -> Game folder to your installed Xbox game folder." })
     }
     if ($t -imatch 'shader cache|corrupt.*cache|pipeline.*cache') {
         $hits.Add([pscustomobject]@{ Title = "Stale or Corrupt Shader Cache"; Advice = "Run Settings -> Storage -> Cool Start (Safe Reset) to clear shader cache without touching your saves." })
@@ -110,7 +110,7 @@ function Get-RebarStorageBreakdown([string]$HomeDir = "", [string]$CacheDir = ""
         @{ Name = "Shader Cache";  Path = if ($CacheDir -ne "") { $CacheDir } else { [IO.Path]::Combine($HomeDir, "cache") }; SafeToClear = $true }
         @{ Name = "Logs";          Path = [IO.Path]::Combine($HomeDir, "logs");          SafeToClear = $true }
         @{ Name = "Staging";       Path = [IO.Path]::Combine($HomeDir, "staging");       SafeToClear = $true }
-        @{ Name = "WebView2";      Path = [IO.Path]::Combine($HomeDir, "webview2");      SafeToClear = $true }
+        @{ Name = "Browser Cache"; Path = [IO.Path]::Combine($HomeDir, "webview2");      SafeToClear = $true }
         @{ Name = "Save Backups";  Path = [IO.Path]::Combine($HomeDir, "save-backups");  SafeToClear = $false }
         @{ Name = "Save Library";  Path = [IO.Path]::Combine($HomeDir, "save-library");  SafeToClear = $false }
         @{ Name = "Mods";          Path = [IO.Path]::Combine($HomeDir, "mods");          SafeToClear = $false }
@@ -204,21 +204,46 @@ function Update-SocialAndStorageUi($App, [bool]$RunStorageScan = $false) {
             $bd = Get-RebarStorageBreakdown "" ([string]$App.Folders.CacheDir)
             $parts = @($bd.Buckets | Where-Object { $_.Bytes -gt 0 } | ForEach-Object { "$($_.Name): $($_.SizeMB) MB" })
             $summary = if ($parts.Count -gt 0) { "Total: $($bd.TotalMB) MB  (" + ($parts -join " | ") + ")" } else { "Total launcher storage: 0 MB" }
-            $App["LastStorageSummary"] = $summary
+            $App.LastStorageSummary = $summary
             $e.StorageSummaryText.Text = $summary
-        } elseif ($App.ContainsKey("LastStorageSummary") -and [string]$App["LastStorageSummary"] -ne "") {
-            $e.StorageSummaryText.Text = [string]$App["LastStorageSummary"]
+        } elseif ([string]$App.LastStorageSummary -ne "") {
+            $e.StorageSummaryText.Text = [string]$App.LastStorageSummary
+        } elseif ([bool]$App.StorageScanLoading) {
+            $e.StorageSummaryText.Text = "Calculating storage usage..."
         } else {
-            $e.StorageSummaryText.Text = "Click 'Scan Storage' to calculate shader cache, logs, backups, and mods size."
+            $e.StorageSummaryText.Text = "Storage usage will load automatically."
         }
     }
     Update-PlaytimeUi $App
 }
 
+function Start-UiStorageScan($App, [switch]$Force) {
+    if ([bool]$App.StorageScanLoading) { return }
+    if (-not $Force -and [string]$App.LastStorageSummary -ne "") { return }
+    if ([bool]$App.Headless) { return }
+    $App.StorageScanLoading = $true
+    if ($App.El.ContainsKey("StorageSummaryText")) { $App.El.StorageSummaryText.Text = "Calculating storage usage..." }
+    if ($App.El.ContainsKey("ScanStorageBtn")) { $App.El.ScanStorageBtn.IsEnabled = $false }
+    $cacheDir = [string]$App.Folders.CacheDir
+    [void](Start-UiJob $App "storage-scan" 'param($cd) Get-RebarStorageBreakdown "" $cd' @($cacheDir) "Complete-UiStorageScan")
+}
+
+function Complete-UiStorageScan($App, $Result, [string]$ErrorText) {
+    $App.StorageScanLoading = $false
+    if ($App.El.ContainsKey("ScanStorageBtn")) { $App.El.ScanStorageBtn.IsEnabled = $true }
+    if ($ErrorText -ne "" -or $null -eq $Result) {
+        if ($App.El.ContainsKey("StorageSummaryText")) { $App.El.StorageSummaryText.Text = "Could not calculate storage usage." }
+        return
+    }
+    $parts = @($Result.Buckets | Where-Object { $_.Bytes -gt 0 } | ForEach-Object { "$($_.Name): $($_.SizeMB) MB" })
+    $summary = if ($parts.Count -gt 0) { "Total: $($Result.TotalMB) MB  (" + ($parts -join " | ") + ")" } else { "Total launcher storage: 0 MB" }
+    $App.LastStorageSummary = $summary
+    if ($App.El.ContainsKey("StorageSummaryText")) { $App.El.StorageSummaryText.Text = $summary }
+}
+
 function Invoke-UiScanStorage($App, $Control, $Info) {
-    Set-Status $App "Scanning launcher storage and shader cache..." "info"
-    Update-SocialAndStorageUi $App $true
-    Set-Status $App "Storage scan complete." "ok"
+    Set-Status $App "Refreshing storage usage..." "info"
+    Start-UiStorageScan $App -Force
 }
 
 function Invoke-UiSocialSettingsChanged($App, $Control, $Info) {
@@ -237,7 +262,7 @@ function Invoke-UiSocialSettingsChanged($App, $Control, $Info) {
 
 function Invoke-UiCreateDesktopShortcut($App, $Control, $Info) {
     $exe = [string]$App.Settings.Exe
-    if ($exe -eq "" -or -not [IO.File]::Exists($exe)) { Set-Status $App "Select a rebar.exe build first." "warn"; return }
+    if ($exe -eq "" -or -not [IO.File]::Exists($exe)) { Set-Status $App "Select a build on Play first." "warn"; return }
     try {
         $desk = [Environment]::GetFolderPath("Desktop")
         $lnk = [IO.Path]::Combine($desk, "GTA VI (Rebar).lnk")
@@ -264,9 +289,9 @@ function Invoke-UiCoolStart($App, $Control, $Info) {
 }
 
 function Invoke-UiAutoFindGame($App, $Control, $Info) {
-    Set-Status $App "Scanning drives for game_scarlett_master.exe (PE64 verified)..." "info"
+    Set-Status $App "Scanning drives for your game installation..." "info"
     $hits = @(Find-GameDumpFolders @() 3)
-    if ($hits.Count -eq 0) { Set-Status $App "No game_scarlett_master.exe found automatically. Use Browse." "warn"; return }
+    if ($hits.Count -eq 0) { Set-Status $App "No game installation found automatically. Use Browse to pick it." "warn"; return }
     $App.Folders.GameDir = $hits[0]
     Save-RebarFolders $App.Folders $App.FoldersPath
     Set-SettingsView $App

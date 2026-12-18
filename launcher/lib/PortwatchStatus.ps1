@@ -108,16 +108,49 @@ function Get-PortwatchCommunityReport {
         } catch { $lastErr = $_ }
     }
     if ($null -ne $lastErr) { throw $lastErr }
-    throw "Could not fetch PortWatch VI community data."
+    throw "Could not fetch PortWatch community data."
+}
+
+function Start-UiPortwatchLoad($App, [switch]$Force) {
+    if ([bool]$App.PortwatchLoading) { return }
+    if (-not $Force -and $null -ne $App.PortwatchReport) {
+        Update-PortwatchPage $App
+        return
+    }
+    $App.PortwatchLoading = $true
+    if ($App.El.ContainsKey("PortwatchSummary")) { $App.El.PortwatchSummary.Text = "Loading live community standings..." }
+    if ($App.El.ContainsKey("PortwatchRefresh")) { $App.El.PortwatchRefresh.IsEnabled = $false }
+    if ([bool]$App.Headless) {
+        $App.PortwatchLoading = $false
+        if ($App.El.ContainsKey("PortwatchRefresh")) { $App.El.PortwatchRefresh.IsEnabled = $true }
+        return
+    }
+    Set-Status $App "Loading PortWatch standings..." "info"
+    [void](Start-UiJob $App "portwatch-race" 'param() Get-PortwatchCommunityReport' @() "Complete-UiPortwatchLoad")
+}
+
+function Complete-UiPortwatchLoad($App, $Result, [string]$ErrorText) {
+    $App.PortwatchLoading = $false
+    if ($App.El.ContainsKey("PortwatchRefresh")) { $App.El.PortwatchRefresh.IsEnabled = $true }
+    if ($ErrorText -ne "" -or $null -eq $Result) {
+        if ($App.El.ContainsKey("PortwatchSummary")) {
+            $App.El.PortwatchSummary.Text = "Could not load live standings. Click Refresh to try again."
+        }
+        Set-Status $App "PortWatch fetch failed: $ErrorText" "bad"
+        return
+    }
+    $App.PortwatchReport = $Result
+    Update-PortwatchPage $App
+    Set-Status $App "Updated PortWatch standings ($($Result.Race.Count) builds)." "ok"
 }
 
 function Update-PortwatchPage($App) {
     $e = $App.El
     if (-not $e.ContainsKey("PortwatchRaceRows")) { return }
-    $report = if ($App.ContainsKey("PortwatchReport")) { $App["PortwatchReport"] } else { $null }
+    $report = $App.PortwatchReport
     if ($null -eq $report) {
         if ($e.ContainsKey("PortwatchSummary")) {
-            $e.PortwatchSummary.Text = "Click Refresh Race to fetch live PortWatch VI community scores (portwatch-vi.xyz)."
+            $e.PortwatchSummary.Text = if ([bool]$App.PortwatchLoading) { "Loading live community standings..." } else { "Standings not loaded yet." }
         }
         return
     }
@@ -152,13 +185,13 @@ function Update-PortwatchPage($App) {
 
         $info = New-Object System.Windows.Controls.StackPanel
         $nm = New-Object System.Windows.Controls.TextBlock
-        $tag = if ($row.IsVodka) { "  [Rebar Upstream]" } else { "" }
+        $tag = if ($row.IsVodka) { "  (Rebar Upstream)" } else { "" }
         $nm.Text = "$($row.Name)$tag"
         $nm.FontWeight = [System.Windows.FontWeights]::SemiBold
         $nm.Foreground = Get-UiBrush $App ($(if ($row.IsVodka) { "Teal" } else { "Text" }))
         [void]$info.Children.Add($nm)
         $sub = New-Object System.Windows.Controls.TextBlock
-        $sub.Text = "Reached: $($row.Reached)  |  Testers: $($row.Testers)  |  Evidence: $($row.Evidence)"
+        $sub.Text = "Reached: $($row.Reached)  |  Testers: $($row.Testers)  |  Reports: $($row.Evidence)"
         $sub.FontSize = 11
         $sub.Foreground = Get-UiBrush $App "Dim"
         [void]$info.Children.Add($sub)
@@ -193,14 +226,7 @@ function Update-PortwatchPage($App) {
 }
 
 function Invoke-UiPortwatchRefresh($App, $Control, $Info) {
-    Set-Status $App "Fetching PortWatch VI community race..." "info"
-    try {
-        $App.PortwatchReport = Get-PortwatchCommunityReport
-        Update-PortwatchPage $App
-        Set-Status $App "PortWatch VI race refreshed ($($App.PortwatchReport.Race.Count) builds)." "ok"
-    } catch {
-        Set-Status $App "PortWatch fetch failed: $($_.Exception.Message)" "bad"
-    }
+    Start-UiPortwatchLoad $App -Force
 }
 
 function Invoke-UiPortwatchOpenUrl($App, $Control, $Info) {

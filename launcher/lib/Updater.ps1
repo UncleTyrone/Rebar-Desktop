@@ -169,10 +169,11 @@ function Get-RebarUpdateInfo {
             $json = $reader.ReadToEnd()
             $reader.Close()
         } finally { $resp.Close() }
-        $all = @($json | ConvertFrom-Json)
+        $parsed = $json | ConvertFrom-Json
+        $all = @($parsed)
         $rel = Select-RebarProductRelease $all
         if ($null -eq $rel) {
-            $result.Error = "No Rebar-v* release found on GitHub (larp sync tags alone do not count)."
+            $result.Error = "No Rebar release found on GitHub yet."
             return $result
         }
         $tag = [string]$rel.tag_name
@@ -230,7 +231,7 @@ function Get-RebarCommunityLinks {
             Url = "https://github.com/UncleTyrone/rebar-main/issues"
         },
         [pscustomobject]@{
-            Id = "releases"; Title = "Releases"; Detail = "Download rebar.exe (Rebar-v* tags)"
+            Id = "releases"; Title = "Releases"; Detail = "Download the latest Rebar release"
             Url = "https://github.com/UncleTyrone/rebar-main/releases"
         }
     )
