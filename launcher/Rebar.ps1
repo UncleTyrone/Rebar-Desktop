@@ -13,7 +13,14 @@
 #
 # Every lib\*.ps1 is dot-sourced here, in name order; they hold functions only.
 [CmdletBinding()]
-param([switch]$SelfTest, [string]$Shots = "", [string]$RebarExe = "")
+param(
+    [switch]$SelfTest,
+    [string]$Shots = "",
+    [string]$RebarExe = "",
+    [switch]$Play,
+    [string]$Console = "",
+    [switch]$ExitOnClose
+)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
@@ -35,6 +42,9 @@ if ($SelfTest) {
 if (Get-Command -Name Show-RebarWindow -CommandType Function -ErrorAction SilentlyContinue) {
     $windowArgs = @{ AppRoot = $PSScriptRoot }
     if ($Shots -ne "") { $windowArgs.Shots = $Shots }
+    if ($Play) { $env:REBAR_AUTO_PLAY = "1" }
+    if ($Console -ne "") { $env:REBAR_CLI_CONSOLE = $Console }
+    if ($ExitOnClose) { $env:REBAR_EXIT_ON_CLOSE = "1" }
     try {
         Show-RebarWindow @windowArgs
     } catch {

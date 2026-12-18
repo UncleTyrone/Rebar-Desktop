@@ -11,14 +11,14 @@ use std::path::{Path, PathBuf};
 
 include!(concat!(env!("OUT_DIR"), "/launcher_files.rs"));
 
-/// True when the program was started to open the launcher: no arguments, or `launcher` first.
+/// True when the program was started to open the launcher: no arguments, `launcher`, or `--play`.
 pub(crate) fn wanted() -> bool {
     let mut args = std::env::args_os().skip(1);
     match args.next() {
         None => true,
-        Some(first) => first
-            .to_str()
-            .is_some_and(|f| f.eq_ignore_ascii_case("launcher")),
+        Some(first) => first.to_str().is_some_and(|f| {
+            f.eq_ignore_ascii_case("launcher") || f.eq_ignore_ascii_case("--play")
+        }),
     }
 }
 
@@ -198,8 +198,27 @@ pub(crate) fn run() -> anyhow::Result<()> {
         "Hidden",
         "-File",
     ])
-    .arg(&script)
-    .env("REBAR_LAUNCHER_EXE", &program)
+    .arg(&script);
+    // Forward optional launcher shortcut flags (--play, --console <id>, --exit-on-close) to Rebar.ps1.
+    let mut cli_args = std::env::args().skip(1).peekable();
+    if cli_args
+        .peek()
+        .is_some_and(|a| a.eq_ignore_ascii_case("launcher"))
+    {
+        let _ = cli_args.next();
+    }
+    while let Some(arg) = cli_args.next() {
+        if arg.eq_ignore_ascii_case("--play") {
+            cmd.arg("-Play");
+        } else if arg.eq_ignore_ascii_case("--exit-on-close") {
+            cmd.arg("-ExitOnClose");
+        } else if arg.eq_ignore_ascii_case("--console") {
+            if let Some(val) = cli_args.next() {
+                cmd.args(["-Console", &val]);
+            }
+        }
+    }
+    cmd.env("REBAR_LAUNCHER_EXE", &program)
     .env("REBAR_BUILD_EXE", &program)
     .env("REBAR_EMBEDDED_LAUNCHER", "1")
     .stdin(std::process::Stdio::null())

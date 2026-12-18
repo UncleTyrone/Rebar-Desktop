@@ -144,6 +144,7 @@
               <RadioButton x:Name="NavPlay" Style="{StaticResource NavItem}" GroupName="Nav" Tag="&#xE768;" Content="Play" IsChecked="True"/>
               <RadioButton x:Name="NavSetup" Style="{StaticResource NavItem}" GroupName="Nav" Tag="&#xE7B8;" Content="PC Setup"/>
               <RadioButton x:Name="NavSaves" Style="{StaticResource NavItem}" GroupName="Nav" Tag="&#xE8B7;" Content="Saves"/>
+              <RadioButton x:Name="NavPhotos" Style="{StaticResource NavItem}" GroupName="Nav" Tag="&#xEB9F;" Content="Photos"/>
               <RadioButton x:Name="NavDlc" Style="{StaticResource NavItem}" GroupName="Nav" Tag="&#xE785;" Content="DLC Unlocker"/>
               <RadioButton x:Name="NavMods" Style="{StaticResource NavItem}" GroupName="Nav" Tag="&#xE74C;" Content="Mods"/>
               <RadioButton x:Name="NavPortWatch" Style="{StaticResource NavItem}" GroupName="Nav" Tag="&#xE9D2;" Content="Port Status"/>
@@ -193,7 +194,10 @@
             <RowDefinition Height="*"/>
           </Grid.RowDefinitions>
           <StackPanel Margin="2,0,0,16">
-            <TextBlock Style="{StaticResource PageTitle}" Text="Play"/>
+            <DockPanel>
+              <TextBlock x:Name="PlaytimeBadge" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{DynamicResource Teal}" FontWeight="SemiBold" FontSize="12" Text=""/>
+              <TextBlock Style="{StaticResource PageTitle}" Text="Play"/>
+            </DockPanel>
             <TextBlock Style="{StaticResource PageLede}" Text="Choose a build, set your game folder, and launch. Picture and display options are under Game Settings. PC Setup checks the usual crash causes."/>
           </StackPanel>
           <ScrollViewer x:Name="PagePlayScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,0,-18,0" Padding="0,0,10,0"
@@ -1533,6 +1537,9 @@
                 <Button x:Name="LogsDirSave" Grid.Column="3" Style="{StaticResource SaveButton}" Content="Save" Padding="16,0" Margin="6,0,0,0" VerticalAlignment="Center"/>
               </Grid>
               <TextBlock x:Name="LogsDirStatus" Style="{StaticResource Caption}" FontSize="11.5" Foreground="{StaticResource Dim}" Margin="185,6,0,0" Visibility="Collapsed"/>
+              <StackPanel Orientation="Horizontal" Margin="185,8,0,0">
+                <Button x:Name="LogsExportSanitized" Content="Export Sanitized Log (PII Scrubbed)..." MinHeight="28" Height="28" Padding="12,0" FontSize="11"/>
+              </StackPanel>
             </StackPanel>
           </Border>
           <HeaderedContentControl Grid.Row="2" Style="{StaticResource Card}">
@@ -1646,6 +1653,26 @@
                     <Button x:Name="OpenWelcomeWizardBtn" Content="Welcome Setup Wizard" MinHeight="28" Height="28" Padding="12,0" FontSize="12" Margin="18,0,0,0"/>
                   </StackPanel>
                   <TextBlock x:Name="PortableModeStatus" Style="{StaticResource Caption}" FontSize="11" Margin="0,8,0,0" Text=""/>
+                </StackPanel>
+              </HeaderedContentControl>
+              <HeaderedContentControl Style="{StaticResource Card}" Header="Social, Shortcuts, Gamepad &amp; Storage" Margin="0,0,0,16">
+                <StackPanel>
+                  <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto"/>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <CheckBox x:Name="DiscordRpcCheck" Content="Discord Rich Presence (App ID):" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <TextBox x:Name="DiscordAppIdBox" Grid.Column="1" Height="28" VerticalContentAlignment="Center" ToolTip="Enter your Discord Application ID (17-20 digits) to enable RPC over local IPC pipe"/>
+                    <CheckBox x:Name="GamepadNavCheck" Grid.Column="2" Content="XInput Gamepad UI Nav" VerticalAlignment="Center" Margin="14,0,0,0"/>
+                  </Grid>
+                  <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                    <Button x:Name="CreateDesktopShortcutBtn" Content="Create Desktop Shortcut (.lnk)" MinHeight="28" Height="28" Padding="12,0" FontSize="11" Margin="0,0,8,0"/>
+                    <Button x:Name="AutoFindGameBtn" Content="Auto-Find Game Dump" MinHeight="28" Height="28" Padding="12,0" FontSize="11" Margin="0,0,8,0"/>
+                    <Button x:Name="CoolStartResetBtn" Content="Cool Start (Clear Caches Only)" MinHeight="28" Height="28" Padding="12,0" FontSize="11"/>
+                  </StackPanel>
+                  <TextBlock x:Name="StorageSummaryText" Style="{StaticResource Caption}" FontSize="11" TextWrapping="Wrap" Text=""/>
                 </StackPanel>
               </HeaderedContentControl>
               <Grid Margin="0,0,0,16">
@@ -1883,6 +1910,39 @@
               </Grid>
             </StackPanel>
           </ScrollViewer>
+        </Grid>
+
+        <!-- ======================================================== Photos -->
+        <Grid x:Name="PagePhotos" Visibility="Collapsed">
+          <Grid.RenderTransform><TranslateTransform/></Grid.RenderTransform>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+          </Grid.RowDefinitions>
+          <StackPanel Margin="2,0,0,12">
+            <TextBlock Style="{StaticResource PageTitle}" Text="Photos"/>
+            <TextBlock Style="{StaticResource PageLede}" Text="In-game phone camera JPEGs (GA411/412/811/812) and pure-vodka Photo Mode PNGs with clean PNG export."/>
+          </StackPanel>
+          <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,12">
+            <Button x:Name="PhotosRefresh" Content="Refresh Gallery" MinHeight="28" Height="28" Padding="12,0" FontSize="11" Margin="0,0,8,0"/>
+            <Button x:Name="PhotosExportOne" Style="{StaticResource Primary}" Content="Export Selected PNG..." MinHeight="28" Height="28" Padding="12,0" FontSize="11" Margin="0,0,8,0"/>
+            <Button x:Name="PhotosExportAll" Content="Export All PNGs..." MinHeight="28" Height="28" Padding="12,0" FontSize="11"/>
+          </StackPanel>
+          <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="320"/>
+              <ColumnDefinition Width="16"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <DockPanel Grid.Column="0">
+              <TextBlock x:Name="PhotosSummary" DockPanel.Dock="Top" Style="{StaticResource Caption}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,8" Text=""/>
+              <ListBox x:Name="PhotosList" Background="{DynamicResource Field}" BorderBrush="{StaticResource Line}" BorderThickness="1"/>
+            </DockPanel>
+            <Border Grid.Column="2" Background="{DynamicResource Field}" BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="8">
+              <Image x:Name="PhotoPreviewImage" Stretch="Uniform"/>
+            </Border>
+          </Grid>
         </Grid>
 
         <!-- ======================================================== Release Notes -->

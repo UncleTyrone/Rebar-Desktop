@@ -2046,9 +2046,24 @@ function Connect-RebarHandlers($App) {
     if ($e.ContainsKey("D3d12Status")) { Add-UiHandler $e.D3d12Status "Click" "Invoke-UiD3d12Click" }
     if ($e.ContainsKey("ShaderStatus")) { Add-UiHandler $e.ShaderStatus "Click" "Invoke-UiShaderStatusClick" }
     if ($e.ContainsKey("WarmupCancel")) { Add-UiHandler $e.WarmupCancel "Click" "Invoke-UiWarmupCancel" }
-    foreach ($nav in "NavPlay", "NavSetup", "NavSaves", "NavDlc", "NavMods", "NavPortWatch", "NavGame", "NavGameFiles", "NavTools", "NavLogs", "NavReleaseNotes", "NavSettings") {
+    foreach ($nav in "NavPlay", "NavSetup", "NavSaves", "NavPhotos", "NavDlc", "NavMods", "NavPortWatch", "NavGame", "NavGameFiles", "NavTools", "NavLogs", "NavReleaseNotes", "NavSettings") {
         if ($e.ContainsKey($nav)) { Add-UiHandler $e[$nav] "Checked" "Invoke-UiNavChecked" }
     }
+    if ($e.ContainsKey("PhotosRefresh")) { Add-UiHandler $e.PhotosRefresh "Click" "Update-PhotosPage" }
+    if ($e.ContainsKey("PhotosList")) { Add-UiHandler $e.PhotosList "SelectionChanged" "Invoke-UiPhotoSelected" }
+    if ($e.ContainsKey("PhotosExportOne")) { Add-UiHandler $e.PhotosExportOne "Click" "Invoke-UiPhotoExportOne" }
+    if ($e.ContainsKey("PhotosExportAll")) { Add-UiHandler $e.PhotosExportAll "Click" "Invoke-UiPhotoExportAll" }
+    if ($e.ContainsKey("DiscordRpcCheck")) {
+        foreach ($ev in "Checked", "Unchecked") { Add-UiHandler $e.DiscordRpcCheck $ev "Invoke-UiSocialSettingsChanged" }
+    }
+    if ($e.ContainsKey("DiscordAppIdBox")) { Add-UiHandler $e.DiscordAppIdBox "LostFocus" "Invoke-UiSocialSettingsChanged" }
+    if ($e.ContainsKey("GamepadNavCheck")) {
+        foreach ($ev in "Checked", "Unchecked") { Add-UiHandler $e.GamepadNavCheck $ev "Invoke-UiSocialSettingsChanged" }
+    }
+    if ($e.ContainsKey("CreateDesktopShortcutBtn")) { Add-UiHandler $e.CreateDesktopShortcutBtn "Click" "Invoke-UiCreateDesktopShortcut" }
+    if ($e.ContainsKey("AutoFindGameBtn")) { Add-UiHandler $e.AutoFindGameBtn "Click" "Invoke-UiAutoFindGame" }
+    if ($e.ContainsKey("CoolStartResetBtn")) { Add-UiHandler $e.CoolStartResetBtn "Click" "Invoke-UiCoolStart" }
+    if ($e.ContainsKey("LogsExportSanitized")) { Add-UiHandler $e.LogsExportSanitized "Click" "Invoke-UiExportSanitizedLog" }
     foreach ($mt in "ModsTabBtnInstalled", "ModsTabBtnPortwatch", "ModsTabBtnCurated", "ModsTabBtnBrowser") {
         if ($e.ContainsKey($mt)) { Add-UiHandler $e[$mt] "Click" "Invoke-UiModsSubTab" }
     }
@@ -2287,6 +2302,8 @@ function Invoke-UiWindowLoaded($App, $Control, $Info) {
     $App.RunTimer.Start()
     $App.PollTimer.Start()
     Apply-UiShellPreferences $App
+    Start-RebarGamepadNavigation $App
+    Update-PlaytimeUi $App
     if ($App.OfferLegacyRoot -ne "") { Request-LegacyRoot $App }
     if ($App.Notes.Count -gt 0) {
         [void](Show-RebarDialog -Title "Saved settings reset" -Kind "warn" -Message "Some saved values were invalid and reset to defaults. Review them in Settings." -Details ($App.Notes -join "`r`n"))
@@ -2737,6 +2754,7 @@ function Get-PageNames {
         Play = "NavPlay"
         Setup = "NavSetup"
         Saves = "NavSaves"
+        Photos = "NavPhotos"
         Dlc = "NavDlc"
         Mods = "NavMods"
         PortWatch = "NavPortWatch"
@@ -2836,9 +2854,10 @@ function Complete-PageLoad($App, [string]$Name) {
     }
 
     switch ($Name) {
-        "Play" { Update-SegmentPill $App "Console" }
+        "Play" { Update-SegmentPill $App "Console"; Update-PlaytimeUi $App }
         "Setup" { Update-PcSetupView $App }
         "Saves" { Update-SavesView $App; $st = if ($App.ContainsKey("SavesSubTab") -and [string]$App["SavesSubTab"] -ne "") { [string]$App["SavesSubTab"] } else { "Backups" }; Show-SavesSubTab $App $st }
+        "Photos" { Update-PhotosPage $App }
         "Dlc" { Update-DlcView $App }
         "Mods" { Update-ModsView $App; $sub = if ($App.ContainsKey("ModsSubTab") -and [string]$App["ModsSubTab"] -ne "") { [string]$App["ModsSubTab"] } else { "Installed" }; Show-ModsSubTab $App $sub }
         "PortWatch" { Update-PortwatchPage $App }
@@ -6428,6 +6447,7 @@ function Set-SettingsView($App) {
     Update-CommunityLinks $App
     Update-UpdatePanel $App
     Sync-UiShellPreferences $App
+    Update-SocialAndStorageUi $App
 }
 
 function Invoke-UiSafetyChanged($App, $Control, $Info) {
