@@ -66,3 +66,18 @@ $savesOld = [IO.Path]::Combine($tmp, "7952987A\saves.old")
 Assert-True ([IO.Directory]::Exists($savesOld)) "saves.old preserved before switch"
 [void](Restore-OriginalSavesOld $savesDir)
 Assert-True ([IO.File]::Exists($blob)) "Re-Save restored original saves from saves.old"
+
+# Regression: Start-UiJob wraps multi-item curated saves list in @{ Items = @(...) } so Update-UiJobs preserves all entries
+Add-Type -AssemblyName PresentationFramework
+$mockPicker = New-Object System.Windows.Controls.ComboBox
+$mockBtn = New-Object System.Windows.Controls.Button
+$mockApp = @{
+    CuratedSaves = @(); CuratedSavesLoading = $true; CuratedSavesLoaded = $false; Headless = $true
+    StatusLog = (New-Object System.Collections.Generic.List[string])
+    El = @{ CuratedSavesPicker = $mockPicker; CuratedSavesRefreshBtn = $mockBtn; CuratedSaveInstallBtn = $mockBtn }
+}
+Complete-UiCuratedSavesLoad $mockApp ([pscustomobject]@{ Items = $curLive }) ""
+Assert-Equal 2 @($mockApp.CuratedSaves).Count "Complete-UiCuratedSavesLoad preserves every wrapped save item"
+Assert-Equal 2 $mockPicker.Items.Count "CuratedSavesPicker populated with all curated saves"
+Assert-Equal "100% Story" ([string]$mockPicker.Items[0].Content) "first curated save label rendered cleanly"
+Assert-Equal "Chapter 1 - Jason House" ([string]$mockPicker.Items[1].Content) "second curated save label rendered cleanly"

@@ -513,7 +513,7 @@ function Start-UiCuratedSavesLoad($App, [switch]$Force) {
         return
     }
     Set-Status $App "Loading curated story saves..." "info"
-    [void](Start-UiJob $App "curated-saves" 'param() Get-CuratedStorySavesLive' @() "Complete-UiCuratedSavesLoad")
+    [void](Start-UiJob $App "curated-saves" 'param() [pscustomobject]@{ Items = @(Get-CuratedStorySavesLive) }' @() "Complete-UiCuratedSavesLoad")
 }
 
 function Complete-UiCuratedSavesLoad($App, $Result, [string]$ErrorText) {
@@ -525,7 +525,7 @@ function Complete-UiCuratedSavesLoad($App, $Result, [string]$ErrorText) {
         Set-Status $App "Could not load curated saves: $ErrorText" "bad"
         return
     }
-    $items = @($Result)
+    $items = if ($null -ne $Result -and $null -ne $Result.PSObject.Properties["Items"]) { @($Result.Items) } elseif ($null -ne $Result) { @($Result) } else { @() }
     $App.CuratedSaves = $items
     Set-CuratedSavesPickerItems $App $items
     Set-Status $App "Loaded $($items.Count) curated story saves." "ok"

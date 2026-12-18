@@ -303,7 +303,7 @@ function Start-UiReleaseNotesLoad($App, [switch]$Force) {
 param()
 $uri = "https://api.github.com/repos/$(Get-RebarUpdateRepo)/releases?per_page=15"
 $headers = @{ "User-Agent" = (Get-RebarUpdateUserAgent); "Accept" = "application/vnd.github+json" }
-@(Invoke-RestMethod -Uri $uri -Headers $headers -TimeoutSec 12 -ErrorAction Stop)
+[pscustomobject]@{ Releases = @(Invoke-RestMethod -Uri $uri -Headers $headers -TimeoutSec 12 -ErrorAction Stop) }
 '@
     [void](Start-UiJob $App "release-notes" $script @() "Complete-UiReleaseNotesLoad")
 }
@@ -316,7 +316,7 @@ function Complete-UiReleaseNotesLoad($App, $Result, [string]$ErrorText) {
         Set-Status $App "Showing local release notes." "info"
         return
     }
-    $App.RemoteReleases = @($Result)
+    $App.RemoteReleases = if ($null -ne $Result -and $null -ne $Result.PSObject.Properties["Releases"]) { @($Result.Releases) } elseif ($null -ne $Result) { @($Result) } else { @() }
     Update-ReleaseNotesPage $App
     Set-Status $App "Loaded $($App.RemoteReleases.Count) release(s)." "ok"
 }
