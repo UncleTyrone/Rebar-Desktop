@@ -1,15 +1,15 @@
-# Rebar's own: mirror the branches and tags to a second git host (MIRROR2_URL, e.g. a Codeberg repository).
-# It replaces larp's mirror.yml, which pushes to larp's Codeberg repository with larp's CODEBERG_TOKEN and is
-# left out of Rebar by sync/larp-sync.py (DROP). Secrets: MIRROR2_URL (https://host/owner/repo.git) and
-# MIRROR2_TOKEN (a token that may push there); without both, the jobs say so and do nothing.
-# Published GitHub releases (notes and assets) are copied too, through the host's Gitea/Forgejo API
-# (https://host/api/v1, as on Codeberg). To copy an older release again, run the workflow by hand with its tag.
+# Mirror UncleTyrone/rebar-main to git.gtahub.st on every push.
+# Destination: https://git.gtahub.st/UncleTyrone/rebar-main.git
+# Secret: GTAHUB_TOKEN (Forgejo token with repository read/write). MIRROR2_TOKEN is accepted as a fallback.
+# Without a token the jobs say so and do nothing.
+# The GTAHub repository currently holds a different history, so main and tags are force-pushed.
+# Published GitHub releases (notes and assets) are copied through the Forgejo API.
+# To copy an older release again, run the workflow by hand with its tag.
 name: Mirror
 
 on:
   push:
     branches: [main, amd-test, linux-test]
-    # v* = larp sync mirrors; Rebar-v* = published Rebar product releases (rebar.exe).
     tags: ['v*', 'Rebar-v*']
   release:
     types: [published]
@@ -27,73 +27,77 @@ concurrency:
   group: ${{ github.event_name == 'release' && format('mirror-release-{0}', github.event.release.tag_name) || 'mirror' }}
   cancel-in-progress: false
 
+env:
+  MIRROR_URL: https://git.gtahub.st/UncleTyrone/rebar-main.git
+  MIRROR_API: https://git.gtahub.st/api/v1/repos/UncleTyrone/rebar-main
+
 jobs:
   mirror-git:
-    name: Mirror branches & tags (MIRROR2)
-    if: github.repository == 'UncleTyrone/Rebar'
+    name: Mirror branches and tags to GTAHub
+    if: github.repository == 'UncleTyrone/rebar-main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Push branches & tags to MIRROR2_URL (skips if MIRROR2_URL / MIRROR2_TOKEN are not set)
+      - name: Force-push branches and tags to git.gtahub.st
         env:
-          MIRROR2_URL: ${{ secrets.MIRROR2_URL }}
+          GTAHUB_TOKEN: ${{ secrets.GTAHUB_TOKEN }}
           MIRROR2_TOKEN: ${{ secrets.MIRROR2_TOKEN }}
         run: |
           set -euo pipefail
-          if [ -z "$MIRROR2_URL" ] || [ -z "$MIRROR2_TOKEN" ]; then
-            echo "MIRROR2_URL / MIRROR2_TOKEN secrets not configured; skipping the mirror."
+          TOKEN="${GTAHUB_TOKEN:-$MIRROR2_TOKEN}"
+          if [ -z "$TOKEN" ]; then
+            echo "GTAHUB_TOKEN is not set; skipping the GTAHub mirror."
             exit 0
           fi
           git fetch origin --tags '+refs/heads/*:refs/remotes/origin/*'
-          CLEAN_URL="${MIRROR2_URL#https://}"
-          git remote add mirror2 "https://oauth2:${MIRROR2_TOKEN}@${CLEAN_URL}"
+          auth=( -c "http.extraHeader=Authorization: token ${TOKEN}" )
           for b in main amd-test linux-test; do
             if git show-ref --verify --quiet "refs/remotes/origin/$b"; then
-              git push mirror2 "refs/remotes/origin/${b}:refs/heads/${b}"
+              git "${auth[@]}" push --force "$MIRROR_URL" "refs/remotes/origin/${b}:refs/heads/${b}"
             fi
           done
-          git push mirror2 --tags
+          git "${auth[@]}" push --force "$MIRROR_URL" --tags
+          curl -fsS -X PATCH \
+            -H "Authorization: token ${TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d '{"description":"Mirror of github.com/UncleTyrone/rebar-main"}' \
+            "$MIRROR_API" >/dev/null || echo "Could not update the GTAHub repository description."
 
   mirror-release:
-    name: Mirror GitHub release (MIRROR2)
+    name: Mirror GitHub release to GTAHub
     needs: mirror-git
-    if: github.repository == 'UncleTyrone/Rebar' && (github.event_name == 'release' || inputs.tag != '')
+    if: github.repository == 'UncleTyrone/rebar-main' && (github.event_name == 'release' || inputs.tag != '')
     runs-on: ubuntu-latest
     steps:
-      - name: Copy release notes & assets to MIRROR2_URL (skips if MIRROR2_URL / MIRROR2_TOKEN are not set)
+      - name: Copy release notes and assets to git.gtahub.st
         env:
-          MIRROR2_URL: ${{ secrets.MIRROR2_URL }}
+          GTAHUB_TOKEN: ${{ secrets.GTAHUB_TOKEN }}
           MIRROR2_TOKEN: ${{ secrets.MIRROR2_TOKEN }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           TAG: ${{ github.event.release.tag_name || inputs.tag }}
         run: |
           set -euo pipefail
-          if [ -z "$MIRROR2_URL" ] || [ -z "$MIRROR2_TOKEN" ]; then
-            echo "MIRROR2_URL / MIRROR2_TOKEN secrets not configured; skipping the release mirror."
+          TOKEN="${GTAHUB_TOKEN:-$MIRROR2_TOKEN}"
+          if [ -z "$TOKEN" ]; then
+            echo "GTAHUB_TOKEN is not set; skipping the GTAHub release mirror."
             exit 0
           fi
-          CLEAN_URL="${MIRROR2_URL#https://}"
-          HOST="${CLEAN_URL%%/*}"
-          MREPO="${CLEAN_URL#*/}"
-          MREPO="${MREPO%/}"
-          MREPO="${MREPO%.git}"
-          API="https://${HOST}/api/v1/repos/${MREPO}/releases"
-          AUTH="Authorization: token ${MIRROR2_TOKEN}"
+          API="${MIRROR_API}/releases"
+          AUTH="Authorization: token ${TOKEN}"
 
           REL=$(gh release view "$TAG" -R "$REPO" --json tagName,name,body,isPrerelease)
           PAYLOAD=$(jq '{tag_name: .tagName, name: .name, body: .body, prerelease: .isPrerelease, draft: false}' <<<"$REL")
 
-          # Create the release, or reuse the one already there for this tag.
           REL_ID=$(curl -sS -X POST -H "$AUTH" -H "Content-Type: application/json" -d "$PAYLOAD" "$API" | jq -r '.id // empty')
           if [ -z "$REL_ID" ]; then
             REL_ID=$(curl -sS -H "$AUTH" "${API}/tags/${TAG}" | jq -r '.id // empty')
           fi
           if [ -z "$REL_ID" ]; then
-            echo "::error::Could not create or find release $TAG at $HOST/$MREPO"
+            echo "::error::Could not create or find release $TAG at git.gtahub.st/UncleTyrone/rebar-main"
             exit 1
           fi
 
