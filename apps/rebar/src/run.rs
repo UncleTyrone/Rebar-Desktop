@@ -191,25 +191,16 @@ pub fn run(
     {
         use rebar_game::prompts::Style;
         use rebar_hle::modules::gameinput::mnk::{self, PromptMode};
-        let env_style = std::env::var("REBAR_PROMPTS")
-            .ok()
-            .map(|s| s.trim().to_ascii_lowercase());
         enum SelectedPrompts {
             Auto,
             Fixed(Style),
             Off,
         }
-        let selected = match env_style.as_deref() {
-            Some("0" | "off" | "xbox" | "none") => SelectedPrompts::Off,
-            Some("playstation" | "ps" | "dualsense") => SelectedPrompts::Fixed(Style::PlayStation),
-            Some("keys" | "keycaps" | "keyboard" | "kb") => SelectedPrompts::Fixed(Style::KeyCaps),
-            Some("auto") => SelectedPrompts::Auto,
-            _ => match mnk::prompt_mode() {
-                PromptMode::Auto => SelectedPrompts::Auto,
-                PromptMode::Keys => SelectedPrompts::Fixed(Style::KeyCaps),
-                PromptMode::PlayStation => SelectedPrompts::Fixed(Style::PlayStation),
-                PromptMode::Xbox => SelectedPrompts::Off,
-            },
+        let selected = match PromptMode::from_env().unwrap_or_else(mnk::prompt_mode) {
+            PromptMode::Auto => SelectedPrompts::Auto,
+            PromptMode::Keys => SelectedPrompts::Fixed(Style::KeyCaps),
+            PromptMode::PlayStation => SelectedPrompts::Fixed(Style::PlayStation),
+            PromptMode::Xbox => SelectedPrompts::Off,
         };
         if mnk::enabled() {
             rebar_game::prompts::use_bound_keys(mnk::bound_keys());
@@ -280,7 +271,9 @@ pub fn run(
     // Which processors title threads run on, before anything starts one.
     rebar_hle::modules::placement::start();
     // The settings file before the hooks that read it.
-    rebar_hle::settings::load(rebar_hle::runtime::title().settings_file());
+    let settings = rebar_hle::runtime::title().settings_file();
+    let evidence = crate::evidence::begin(&settings, false)?;
+    rebar_hle::settings::load(settings);
     rebar_loader::report_crashes();
     if std::env::var_os("REBAR_PARACHUTE_GUARD").is_some_and(|value| value == "1") {
         if rebar_loader::enable_parachute_guard(&hash, image.base()) {
@@ -326,6 +319,9 @@ pub fn run(
     // textures, including the first water readback. Stop before spawn_main
     // with the original initialization error instead of aborting there.
     rebar_gpu::require_gameplay_device().map_err(anyhow::Error::msg)?;
+    if let Some(launch) = evidence {
+        launch.device_ready()?;
+    }
     crate::translate::activate_startup_journal(temp.with_file_name("crashes.log"))?;
     apply_denoiser_patches(&hash, image.base(), rr_at_start);
     crate::hooks::view_pool_free(&hash, image.base());
@@ -337,6 +333,7 @@ pub fn run(
     crate::hooks::aim_vignette(&hash, image.base());
     crate::hooks::rain_height_range(&hash, image.base());
     crate::hooks::install_instance_list_guard(&hash, image.base(), image.info().size_of_image as usize);
+    crate::record_room::install(&hash, image.base());
     crate::weather::install(&hash, image.base());
     crate::rain::install(&hash, image.base(), image.info().size_of_image as usize, crate::weather::installed());
     crate::copyback::install(&hash, image.base()).map_err(anyhow::Error::msg)?;
@@ -365,6 +362,9 @@ pub fn run(
     // the loader's atexit handler ends the other threads.
     rebar_hle::modules::lifecycle::drain_saves();
     rebar_gpu::dlss::nr::clean_exit(code);
+    if code == 0 {
+        crate::evidence::end();
+    }
     println!("title exited with {code}");
     Ok(())
 }

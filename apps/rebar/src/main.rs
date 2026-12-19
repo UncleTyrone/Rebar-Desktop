@@ -9,6 +9,7 @@
 mod agility;
 mod census;
 mod copyback;
+mod evidence;
 mod first_person_fov;
 mod heap_events;
 mod hooks;
@@ -18,6 +19,7 @@ mod mips;
 mod mods;
 mod pieces;
 mod rain;
+mod record_room;
 mod run;
 mod shader;
 mod subrender;
@@ -85,7 +87,7 @@ static BUILD_ID: &str = concat!("REBAR-BUILD-ID:", env!("REBAR_BUILD_ID"), ";");
 #[command(
     name = "rebar",
     version,
-    about = "REBAR — Run an Xbox Series title natively on Windows"
+    about = "REBAR - Run an Xbox Series title natively on Windows"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -173,6 +175,10 @@ enum Command {
         digests: Option<PathBuf>,
         #[arg(long, requires = "digests", conflicts_with_all = ["pipelines", "list"])]
         profile: Option<String>,
+        #[arg(long, hide = true, requires = "digests")]
+        promoted_only: bool,
+        #[arg(long, hide = true, requires = "digests")]
+        reverse: bool,
         /// Check emitted DXIL with dxil.dll's validator (`REBAR_DXIL`,
         /// else the newest Windows SDK's).
         #[arg(long)]
@@ -197,8 +203,14 @@ enum Command {
         check: bool,
         #[arg(long)]
         jobs: Option<usize>,
+        /// Reuse successful DXIL checks across runs in a trusted local file
+        /// (defaults to REBAR_DXIL_VALIDATE_CACHE, otherwise this run only).
+        #[arg(long, value_name = "PATH", conflicts_with = "worker")]
+        validation_cache: Option<PathBuf>,
         #[arg(long, hide = true)]
         worker: Option<String>,
+        #[arg(long, hide = true, requires = "worker")]
+        validated_cache: Option<PathBuf>,
     },
     /// Verify the embedded translation manifest and optionally compare a prior set.
     ShaderKey {
@@ -211,6 +223,9 @@ enum Command {
     /// using the exact same host device limits and cache key as `rebar run`.
     PrepareShaders {
         paths: Vec<PathBuf>,
+        /// Match the console selected for gameplay.
+        #[arg(long, value_enum, default_value_t = Console::SeriesX)]
+        console: Console,
         /// Also warm host D3D12 pipelines for each translated shader (alias for full).
         #[arg(long, conflicts_with = "prepare_mode")]
         pipelines: bool,
@@ -256,9 +271,9 @@ enum Command {
     /// Show the paths the environment gives (`REBAR_GAME_DIR`,
     /// `REBAR_CACHE_DIR`, `REBAR_DATA_DIR`) and check them.
     Config,
-    /// Put NVIDIA's shader heap setting into this program's driver profile
-    /// (`rebar-gpu` `nvprofile.rs`). Exit code 0 set, 1 failed, 2 needs
-    /// administrator rights, 3 nothing to do here.
+    /// Configure the NVIDIA shader heap for REBAR.
+    /// Returns 0 on success, 1 on failure, 2 if administrator rights are
+    /// required, or 3 if no NVIDIA driver settings are available.
     // VILauncher reports the hyphenated spelling (#668).
     #[command(visible_alias = "nv-profile")]
     Nvprofile,
@@ -286,6 +301,7 @@ fn main() -> Result<()> {
 
     #[cfg(windows)]
     tune_allocator();
+    rebar_gpu::overlay::set_version(env!("CARGO_PKG_VERSION"));
     rebar_core::logging::init();
     struct LogFlushGuard;
     impl Drop for LogFlushGuard {
@@ -353,13 +369,24 @@ fn main() -> Result<()> {
             paths,
             digests,
             profile,
+            promoted_only,
+            reverse,
             validate,
             pipelines,
             list,
             jobs,
         } => {
             if let (Some(out), Some(profile)) = (digests, profile) {
-                return translate::digests::run(paths, &out, &profile, validate, jobs);
+                let options = translate::digests::CollectOptions {
+                    validated_cache: None,
+                    validate,
+                    jobs: jobs.unwrap_or_else(|| {
+                        std::thread::available_parallelism().map_or(4, usize::from)
+                    }),
+                    promoted_only,
+                    reverse,
+                };
+                return translate::digests::run(paths, &out, &profile, options);
             }
             // `REBAR_VIEW_LIMIT=<null slot>`: translate as on a host whose view heap is capped
             // there, with the end of the title's slots that follows from it.
@@ -371,16 +398,29 @@ fn main() -> Result<()> {
             }
             translate::run(paths, validate, pipelines, list, jobs)
         }
-        Command::ShaderManifest { paths, out, check, jobs, worker } => {
+        Command::ShaderManifest { paths, out, check, jobs, validation_cache, worker, validated_cache } => {
             if let Some(profile) = worker {
                 anyhow::ensure!(check, "worker requires --check");
-                return shader_manifest::check_profile(&paths, &profile, jobs.unwrap_or(2), &out).map(|_| ());
+                return shader_manifest::check_profile(
+                    &paths,
+                    &profile,
+                    jobs.unwrap_or(2),
+                    &out,
+                    validated_cache.as_deref(),
+                )
+                .map(|_| ());
             }
-            shader_manifest::run(paths, out, check, jobs)
+            let validation_cache = validation_cache.or_else(|| {
+                std::env::var_os("REBAR_DXIL_VALIDATE_CACHE")
+                    .filter(|path| !path.is_empty())
+                    .map(PathBuf::from)
+            });
+            shader_manifest::run(paths, out, check, jobs, validation_cache)
         }
         Command::ShaderKey { diff, require_equal } => shader_manifest::key(diff, require_equal),
         Command::PrepareShaders {
             paths,
+            console,
             pipelines,
             prepare_mode,
             jobs,
@@ -389,6 +429,9 @@ fn main() -> Result<()> {
             // Include the faulting module in the launcher's current-run diagnostics.
             rebar_loader::report_unhandled_crashes();
             let mode = prepare_mode.unwrap_or(if pipelines { PrepareMode::Full } else { PrepareMode::Fast });
+            if matches!(console, Console::SeriesS) {
+                rebar_gpu::console::set(rebar_gpu::console::Console::SeriesS);
+            }
             translate::prepare_shaders(paths, mode, jobs)
         }
         Command::Run {
@@ -454,6 +497,8 @@ mod tests {
     fn digest_flags_are_paired() {
         for args in [
             vec!["rebar", "translate", "--profile", "amd"],
+            vec!["rebar", "translate", "--promoted-only"],
+            vec!["rebar", "translate", "--reverse"],
             vec!["rebar", "translate", "--digests", "out"],
             vec!["rebar", "translate", "--digests", "out", "--profile", "amd", "--list"],
             vec!["rebar", "translate", "--digests", "out", "--profile", "amd", "--pipelines"],
@@ -461,7 +506,14 @@ mod tests {
         ] {
             assert!(Cli::try_parse_from(args).is_err());
         }
-        assert!(Cli::try_parse_from(["rebar", "translate", "--digests", "out", "--profile", "amd"]).is_ok());
+        let args = ["rebar", "translate", "--digests", "out", "--profile", "amd"];
+        assert!(matches!(Cli::try_parse_from(args).unwrap().command, Command::Translate {
+            promoted_only: false, reverse: false, ..
+        }));
+        let child = Cli::try_parse_from(args.into_iter().chain(["--promoted-only", "--reverse"])).unwrap();
+        assert!(matches!(child.command, Command::Translate {
+            promoted_only: true, reverse: true, validate: false, ..
+        }));
     }
 
     #[test]
@@ -479,6 +531,7 @@ mod tests {
             assert!(matches!(cli.command, Command::Nvprofile), "{name}");
             let help = Cli::try_parse_from(["rebar", name, "--help"]).err().expect("subcommand help");
             assert_eq!(help.kind(), ErrorKind::DisplayHelp, "{name}");
+            assert!(help.to_string().contains("REBAR"), "{help}");
         }
         assert!(Cli::try_parse_from(["rebar", "nv_profile"]).is_err());
     }
