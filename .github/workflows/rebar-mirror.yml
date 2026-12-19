@@ -60,11 +60,6 @@ jobs:
             fi
           done
           git "${auth[@]}" push --force "$MIRROR_URL" --tags
-          curl -fsS -X PATCH \
-            -H "Authorization: token ${TOKEN}" \
-            -H "Content-Type: application/json" \
-            -d '{"description":"Mirror of github.com/UncleTyrone/rebar-main"}' \
-            "$MIRROR_API" >/dev/null || echo "Could not update the GTAHub repository description."
 
   mirror-release:
     name: Mirror GitHub release to GTAHub
