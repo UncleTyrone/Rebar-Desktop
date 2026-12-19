@@ -300,6 +300,19 @@ if (-not $NoRepin) {
     }
 }
 
+# 5b. What's New must name this version. Missing notes are generated from the upstream changelog;
+# existing hand-written pages are left as they are.
+Write-Host '>> updating launcher What''s New notes' -ForegroundColor Cyan
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'update-relnotes.ps1') -Repo $Repo -Changelog (Join-Path $VodkaSource 'CHANGELOG.md')
+if ($LASTEXITCODE -ne 0) {
+    throw "update-relnotes.ps1 failed ($LASTEXITCODE)"
+}
+$noteDirty = @(& git -C $Repo status --porcelain -- 'launcher/relnotes')
+if ($noteDirty.Count -gt 0) {
+    Invoke-Git $Repo @('add', '--', 'launcher/relnotes') | Out-Null
+    Invoke-Git $Repo @('commit', '-m', "Update What's New notes for vodka $shortSha", '--', 'launcher/relnotes') | Out-Null
+}
+
 # 6. Verify 0 commits behind upstream.
 $post = (Invoke-Git $Repo @('rev-list', '--left-right', '--count', "$targetSha...HEAD") | Out-String).Trim()
 if ($post -notmatch '^0\s+\d+$') {

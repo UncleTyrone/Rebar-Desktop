@@ -28,8 +28,10 @@ Assert-Equal "Security" $parsed.Items[1].Kind "inline Area: Kind: override recog
 Assert-Equal "Fixed" $parsed.Items[2].Kind "Fixed heading recognized"
 Assert-Equal 1 @(Get-FilteredReleaseItems $parsed "Fixed").Count "kind filter returns Fixed items only"
 
-# Bundled notes load cleanly from launcher\relnotes
+# Bundled notes load cleanly from launcher\relnotes, and the current version is always present.
 $appRoot = Split-Path -Parent $PSScriptRoot
 $bundled = @(Get-BundledReleaseNotes $appRoot)
 Assert-True ($bundled.Count -ge 1) "at least one bundled release note exists"
-Assert-Equal "v0.7.7" $bundled[0].Version "bundled v0.7.7 is top entry"
+$current = "v" + (Get-RebarVersion)
+Assert-Equal $current $bundled[0].Version "bundled What's New starts with the current Rebar version"
+Assert-True ([IO.File]::Exists([IO.Path]::Combine($appRoot, "relnotes", "$current.md"))) "relnotes\$current.md exists for this build"
