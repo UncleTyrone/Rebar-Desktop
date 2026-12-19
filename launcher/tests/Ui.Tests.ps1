@@ -96,7 +96,16 @@ Assert-Equal ([TimeSpan]::FromMilliseconds(280)) $main.Names.Root.FindResource("
 $still = ConvertFrom-RebarXaml -Path ([IO.Path]::Combine($appRoot, "ui\Main.xaml")) -ThemePath $theme -Animate $false
 Assert-Equal ([TimeSpan]::Zero) $still.Names.Root.FindResource("DurMed").TimeSpan "with animations off every transition is zero length"
 $source = [IO.File]::ReadAllText([IO.Path]::Combine($appRoot, "lib\Ui.ps1"))
+$fetchFn = [regex]::Match($source, '(?s)function Complete-RuntimeFetch\b.*?(?=\r?\nfunction )').Value
+Assert-True ($fetchFn -ne "" -and $fetchFn -notmatch '-WithScript') "finishing a runtime download does not wait on get-runtimes.ps1 -Status"
+$bootFn = [regex]::Match($source, '(?s)function New-RebarWindow\b.*?(?=\r?\nfunction )').Value
+Assert-True ($bootFn -match 'Complete-UiStartupUi \$app' -and $bootFn -match 'Enter-IntroHold \$app') "the dusk intro is built before the window's first paint"
+Assert-False ($bootFn -match 'after ContentRendered') "interactive boot does not wait to build the intro until ContentRendered"
 Assert-False ($source -match 'Invoke-WebRequest|Invoke-RestMethod|Net\.WebClient|HttpClient|DownloadString') "the UI makes no network calls"
+Assert-True ($main.Names.CuratedSavesPicker.MinHeight -ge 32 -and $main.Names.CuratedSavesPicker.Height -ge 32) "Curated Story Saves picker is tall enough for its text"
+Assert-True ($main.Names.SaveExportNameBox.MinHeight -ge 32 -and $main.Names.SaveExportNameBox.Height -ge 32) "the save name box is tall enough for its text"
+Assert-True ($main.Names.ProfilePicker.MinHeight -ge 32) "the profile picker is not forced down to a clipped 28 px"
+Assert-True ($themeRaw.Contains('MinHeight" Value="32"')) "text fields keep a minimum height that shows the full line"
 
 # ---------------------------------------------------------------- a synthetic work folder
 

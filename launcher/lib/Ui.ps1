@@ -865,7 +865,8 @@ function Complete-RuntimeFetch($App) {
     $errLines = New-Object System.Collections.Generic.List[string]
     foreach ($f in @([string]$App.RuntimeFetchLog, ([string]$App.RuntimeFetchLog + ".err"))) {
         if ($f -ne "" -and [IO.File]::Exists($f)) {
-            $allLines = @(Get-Content -LiteralPath $f -ErrorAction SilentlyContinue)
+            # Tail only: a full fetch log on the UI thread stalls the window before the dialog.
+            $allLines = @(Get-Content -LiteralPath $f -Tail 40 -ErrorAction SilentlyContinue)
             foreach ($ln in $allLines) {
                 if ($ln -match 'ERROR|exited with [^0]|failed verification|Could not download|not writable|Not enough disk') {
                     $errLines.Add($ln.Trim())
@@ -874,7 +875,9 @@ function Complete-RuntimeFetch($App) {
             $tail += (($allLines | Select-Object -Last 20) -join "`r`n") + "`r`n"
         }
     }
-    Update-RuntimeSdkStatus $App -WithScript
+    # File presence is enough to decide Ready / Failed. get-runtimes.ps1 -Status is a child
+    # PowerShell of a few seconds and used to freeze the whole window before this dialog.
+    Update-RuntimeSdkStatus $App
     $byId = @{}
     foreach ($it in @($App.RuntimeSdks.Items)) { $byId[[string]$it.Id] = $it }
     $installed = New-Object System.Collections.Generic.List[string]
@@ -2065,23 +2068,7 @@ function New-RebarWindow {
         $app.El.BuildBrowse.Visibility = "Collapsed"
     }
 
-    $playBgPath = [IO.Path]::Combine($AppRoot, "ui\play-background.jpg")
-    if ([IO.File]::Exists($playBgPath) -and $app.El.ContainsKey("PlayBgRect")) {
-        try {
-            $bmp = New-Object System.Windows.Media.Imaging.BitmapImage
-            $bmp.BeginInit()
-            $bmp.UriSource = New-Object System.Uri $playBgPath, ([System.UriKind]::Absolute)
-            $bmp.CacheOption = [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
-            $bmp.EndInit()
-            $bmp.Freeze()
-            $bgBrush = New-Object System.Windows.Media.ImageBrush $bmp
-            $bgBrush.Stretch = [System.Windows.Media.Stretch]::UniformToFill
-            $bgBrush.AlignmentX = [System.Windows.Media.AlignmentX]::Center
-            $bgBrush.AlignmentY = [System.Windows.Media.AlignmentY]::Top
-            $bgBrush.Freeze()
-            $app.El.PlayBgRect.Fill = $bgBrush
-        } catch { }
-    }
+    if ($Headless) { Set-PlayBackground $app }
 
     Connect-RebarHandlers $app
     Set-PlayView $app
@@ -2106,7 +2093,8 @@ function New-RebarWindow {
     Update-SegmentPill $app "Console"
     Update-SegmentPill $app "Profile"
 
-    # Heavy work (builds list, game check, D3D12, runtimes, dusk intro) after the first paint.
+    # Heavy work (builds list, game check, D3D12, runtimes) after the first paint. The dusk intro
+    # is the first thing on screen.
     if ($Headless) {
         Update-BuildList $app
         Set-CheckView $app
@@ -2134,20 +2122,50 @@ function New-RebarWindow {
             if ($app.El.ContainsKey("ShaderDot")) { $app.El.ShaderDot.Fill = Get-UiBrush $app "Muted" }
         }
         Update-ReadyState $app
-        # The intro's backdrop goes up before the first paint, so the launcher is not seen first.
-        [void](Enter-IntroHold $app)
+        # The intro is the first visible UI: cover the launcher, build the dusk scene, then show.
+        $held = [bool](Enter-IntroHold $app)
+        if ($held) {
+            Complete-UiStartupUi $app
+        }
         try {
             $app.Window.Show()
+            try { $app.Window.UpdateLayout() } catch { }
+            if ($null -ne $app.Intro -and [bool]$app.Intro.Running) {
+                try { Update-IntroFrame $app } catch { }
+            }
             Invoke-BringWindowToFrontOnce $app.Window
         } catch { }
-        # Finish the Play page fill while the window is already visible (message pump via Show).
-        Update-BuildList $app
-        Set-CheckView $app
-        Update-GameFilesStatus $app
-        Update-ShaderStatus $app
+        if (-not $held) {
+            Complete-UiStartupUi $app
+        }
+        # Decode the Play backdrop after the window is on screen.
+        Set-PlayBackground $app
+        # Leave the build list, game check and shader status to Complete-UiBootStatus so the
+        # window can paint and take input as soon as Show returns.
         Update-ReadyState $app
     }
     $app
+}
+
+function Set-PlayBackground($App) {
+    # Play page photograph. Decode after Show on a live start so the window is not held for it.
+    if ($null -eq $App -or -not $App.El.ContainsKey("PlayBgRect")) { return }
+    $playBgPath = [IO.Path]::Combine([string]$App.AppRoot, "ui\play-background.jpg")
+    if (-not [IO.File]::Exists($playBgPath)) { return }
+    try {
+        $bmp = New-Object System.Windows.Media.Imaging.BitmapImage
+        $bmp.BeginInit()
+        $bmp.UriSource = New-Object System.Uri $playBgPath, ([System.UriKind]::Absolute)
+        $bmp.CacheOption = [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
+        $bmp.EndInit()
+        $bmp.Freeze()
+        $bgBrush = New-Object System.Windows.Media.ImageBrush $bmp
+        $bgBrush.Stretch = [System.Windows.Media.Stretch]::UniformToFill
+        $bgBrush.AlignmentX = [System.Windows.Media.AlignmentX]::Center
+        $bgBrush.AlignmentY = [System.Windows.Media.AlignmentY]::Top
+        $bgBrush.Freeze()
+        $App.El.PlayBgRect.Fill = $bgBrush
+    } catch { }
 }
 
 function Import-AppSettings($App) {
@@ -2513,9 +2531,10 @@ public static class ForegroundNative {
 function Invoke-UiWindowLoaded($App, $Control, $Info) {
     if (-not [bool]$App.Headless) { Invoke-BringWindowToFrontOnce $App.Window }
     if ($App.Animate) {
-        # With the intro held over the window, the intro is the entrance: the launcher's own
+        # With the intro covering the window, the intro is the entrance: the launcher's own
         # fade and slide would only move the intro's backdrop.
-        if (-not [bool]$App.IntroHeld) {
+        $introUp = [bool]$App.IntroHeld -or ($null -ne $App.Intro -and [bool]$App.Intro.Running)
+        if (-not $introUp) {
             Set-UiAnimation -Target $App.Root -Property ([System.Windows.UIElement]::OpacityProperty) -From 0 -To 1 -Ms 480
             Set-UiAnimation -Target $App.Root.RenderTransform -Property ([System.Windows.Media.TranslateTransform]::YProperty) -From 22 -To 0 -Ms 560 -Ease
         }
@@ -2848,6 +2867,10 @@ function Complete-UiBootStatus($App) {
         Set-CheckView $App
         Update-GameFilesStatus $App
         Update-ShaderStatus $App
+    } else {
+        Set-CheckView $App
+        Update-GameFilesStatus $App
+        Update-ShaderStatus $App
     }
     Update-D3d12Status $App
     Update-RuntimeSdkStatus $App
@@ -2858,8 +2881,8 @@ function Complete-UiBootStatus($App) {
 }
 
 function Complete-UiStartupUi($App) {
-    # Dusk intro + first-run cards: after the window is on screen so Build-IntroScene is not on the
-    # critical path to the first paint.
+    # Dusk intro + first-run cards. Interactive starts call this before the window is shown so
+    # the intro is the first paint; ContentRendered may call it again as a no-op.
     if ($null -eq $App -or -not $App.StartupUiPending) { return }
     $App.StartupUiPending = $false
     $shown = $false
@@ -2877,7 +2900,7 @@ function Complete-UiStartupUi($App) {
 function Invoke-UiWindowContentRendered($App, $Control, $Info) {
     # Layout sizes are final here - accent strips need ActualWidth for the 2x slide.
     if ($App.Animate) { Start-UiAmbientMotion $App }
-    # Intro first (visible), then status probes on a later tick so they do not stall the dusk scene.
+    # Intro already started with the first paint; status probes on a later tick so they do not stall the dusk scene.
     if ($App.StartupUiPending -or $App.BootStatusPending) {
         $kick = New-Object System.Windows.Threading.DispatcherTimer
         $kick.Interval = [TimeSpan]::FromMilliseconds(1)

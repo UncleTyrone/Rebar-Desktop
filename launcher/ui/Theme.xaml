@@ -998,9 +998,11 @@
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="CaretBrush" Value="{StaticResource Teal}"/>
     <Setter Property="SelectionBrush" Value="{StaticResource Pink}"/>
+    <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
     <Setter Property="FontSize" Value="13"/>
     <Setter Property="Height" Value="36"/>
-    <Setter Property="Padding" Value="10,0"/>
+    <Setter Property="MinHeight" Value="32"/>
+    <Setter Property="Padding" Value="10,4"/>
     <Setter Property="VerticalContentAlignment" Value="Center"/>
     <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
     <Setter Property="Template">
@@ -1024,7 +1026,7 @@
                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                          Foreground="{StaticResource Dim}" Opacity="0.72"
                          IsHitTestVisible="False" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
-              <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+              <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Stretch"
                             Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
             </Grid>
           </Border>
@@ -1089,8 +1091,11 @@
 
   <Style TargetType="ComboBox">
     <Setter Property="Foreground" Value="{StaticResource Text}"/>
+    <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
     <Setter Property="FontSize" Value="13"/>
-    <Setter Property="MinHeight" Value="36"/>
+    <Setter Property="MinHeight" Value="32"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
     <Setter Property="ScrollViewer.CanContentScroll" Value="False"/>
@@ -1100,7 +1105,8 @@
           <Grid>
             <ToggleButton Style="{StaticResource ComboToggle}"
                           IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"/>
-            <ContentPresenter Margin="10,2,28,2" IsHitTestVisible="False" VerticalAlignment="Center" HorizontalAlignment="Left"
+            <ContentPresenter Margin="10,4,28,4" IsHitTestVisible="False" VerticalAlignment="Center" HorizontalAlignment="Left"
+                              ClipToBounds="False"
                               Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"/>
             <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True"
                    Focusable="False" PopupAnimation="Slide" VerticalOffset="6">

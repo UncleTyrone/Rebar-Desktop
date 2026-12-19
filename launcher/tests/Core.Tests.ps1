@@ -173,6 +173,8 @@ Assert-Equal "0.4" ($imported | Where-Object { $_.Name -eq "REBAR_AMBIENT" }).Va
 
 Assert-True ((Get-ToolCommandLine "Q:\b\rebar.exe" "zip-logs" "") -match 'zip-logs') "the tool command line names the command"
 Assert-True ((Get-ToolCommandLine "Q:\b\rebar.exe" "nv-profile" "--mb 2048") -match 'nv-profile --mb 2048') "and carries its arguments"
+$cap = Invoke-RebarToolCapture ([IO.Path]::Combine($env:SystemRoot, "System32\cmd.exe")) "/c echo rebar-capture-ok" "" 8000
+Assert-True ((-not $cap.TimedOut) -and $cap.ExitCode -eq 0 -and $cap.StdOut -match "rebar-capture-ok") "tool capture reads a child process without hanging"
 Assert-Equal '""' (Format-PlayArg "") "an empty argument is quoted"
 Assert-Equal 'a"b' ((Format-PlayArg 'a"b') -replace '^"|"$', '' -replace '\\"', '"') "an argument with a quote is quoted and escaped"
 

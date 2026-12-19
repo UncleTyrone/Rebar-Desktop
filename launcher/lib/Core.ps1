@@ -207,6 +207,22 @@ function Get-ToolCommandLine([string]$Exe, [string]$Command, [string]$ExtraArgs 
     ($parts -join " ")
 }
 
+function Wait-RebarProcess($Process, [int]$TimeoutMs) {
+    # Wait for a child without freezing the WPF window: pump the dispatcher while it runs.
+    # Returns $true when the process exited, $false on timeout.
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $disp = $null
+    try { $disp = [System.Windows.Threading.Dispatcher]::FromThread([Threading.Thread]::CurrentThread) } catch { }
+    while (-not $Process.HasExited) {
+        if ($sw.ElapsedMilliseconds -ge $TimeoutMs) { return $false }
+        if ($null -ne $disp) {
+            try { $disp.Invoke([Action] {}, [System.Windows.Threading.DispatcherPriority]::Background) } catch { }
+        }
+        Start-Sleep -Milliseconds 15
+    }
+    $true
+}
+
 function Invoke-RebarToolCapture([string]$Exe, [string]$Command, [string]$ExtraArgs = "", [int]$TimeoutMs = 120000, $Environment = $null, [string]$WorkingDir = "") {
     # Run one rebar tool command and capture stdout/stderr + exit code (no new console window).
     # $Environment (name -> value) is set for the child (the game folders, so `config` shows them);
@@ -227,10 +243,20 @@ function Invoke-RebarToolCapture([string]$Exe, [string]$Command, [string]$ExtraA
         foreach ($k in @($Environment.Keys)) { $psi.EnvironmentVariables[[string]$k] = [string]$Environment[$k] }
     }
     $p = [Diagnostics.Process]::Start($psi)
-    $out = $p.StandardOutput.ReadToEnd()
-    $err = $p.StandardError.ReadToEnd()
-    if (-not $p.WaitForExit($TimeoutMs)) {
+    # Read both pipes asynchronously so a full stderr buffer cannot deadlock the wait, and
+    # keep the window responsive until the child exits.
+    $outTask = $p.StandardOutput.ReadToEndAsync()
+    $errTask = $p.StandardError.ReadToEndAsync()
+    $timedOut = -not (Wait-RebarProcess $p $TimeoutMs)
+    if ($timedOut) {
         try { $p.Kill() } catch { }
+        try { [void]$p.WaitForExit(2000) } catch { }
+    }
+    $out = ""
+    $err = ""
+    try { $out = [string]$outTask.Result } catch { }
+    try { $err = [string]$errTask.Result } catch { }
+    if ($timedOut) {
         return [pscustomobject]@{ ExitCode = -1; StdOut = $out; StdErr = $err; TimedOut = $true; Argv = (Get-ToolCommandLine $Exe $Command $ExtraArgs) }
     }
     [pscustomobject]@{ ExitCode = $p.ExitCode; StdOut = $out; StdErr = $err; TimedOut = $false; Argv = (Get-ToolCommandLine $Exe $Command $ExtraArgs) }

@@ -714,7 +714,7 @@ function Ensure-IntroHandlers($App) {
 function Enter-IntroHold($App) {
     # Before the window's first paint: when the intro will play, the intro's own backdrop covers
     # the launcher from the first frame, so the launcher is never seen before the intro. The scene
-    # itself is built later (Show-Intro, after ContentRendered), into the host already on screen.
+    # is then built with Show-Intro before the window is shown.
     if (-not (Test-ShouldShowIntro $App)) { return $false }
     $e = $App.El
     $e.IntroHost.Visibility = "Visible"
