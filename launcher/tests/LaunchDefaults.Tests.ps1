@@ -46,6 +46,17 @@ Assert-equal "off" ([string]$env2["REBAR_RT"]) "ray tracing can be turned off"
 Assert-equal "5" ([string]$env2["REBAR_SUBRENDER_WORKERS"]) "workers can go back to the title's 5"
 Assert-equal "1" ([string]$env2["REBAR_LAZY_PIPELINES"]) "lazy pipelines can be turned on"
 Assert-equal "1" ([string]$env2["REBAR_ULTRAWIDE"]) "ultrawide can be turned on"
+$nativeUw = [string](Get-PrimaryDisplaySize)
+if ($nativeUw -ne "") {
+    Assert-equal $nativeUw ([string]$env2["REBAR_RESOLUTION"]) "Auto with Ultrawide keeps the primary display's native size"
+}
+$sUwExplicit = New-RebarSettings
+Set-SwitchValue $sUwExplicit "REBAR_ULTRAWIDE" "1"
+Set-SwitchValue $sUwExplicit "REBAR_RESOLUTION" "3440x1440"
+Assert-equal "3440x1440" ([string](Get-GameEnvironment $sUwExplicit $folders)["REBAR_RESOLUTION"]) "an explicit ultrawide size is kept"
+$sPro = New-RebarSettings
+$sPro.Console = "ps5-pro"
+Assert-True ((Get-GameArguments $sPro $folders) -match '--console series-x') "PS5 Pro still launches with --console series-x"
 $s3 = New-RebarSettings; $s3.FpsOverlay = $true
 Assert-equal "mini" ([string](Get-GameEnvironment $s3 $folders)["REBAR_PERF_OVERLAY"]) "the FPS overlay still says mini"
 $s3.ShowPanel = $true

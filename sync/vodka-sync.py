@@ -77,10 +77,25 @@ DROP_PREFIXES = (
     "crates/larp-shader/translation/",
 )
 
+# Engine crates include these vodka launcher files at compile time. Keep them even
+# though Rebar replaces the rest of vodka's launcher.
+KEEP_FILES = {
+    "launcher/src/theme.css",
+    "launcher/src/vram-model.json",
+}
+
+# Engine tests import vodka's evidence helpers. Keep that folder; Rebar's own
+# scripts live under scripts/build and scripts/get.
+KEEP_PREFIXES = (
+    "scripts/evidence/",
+)
+
 PATCHES = pathlib.Path(__file__).resolve().parent / "patches"
 
 
 def is_dropped(rel: str) -> bool:
+    if rel in KEEP_FILES or any(rel.startswith(p) for p in KEEP_PREFIXES):
+        return False
     if rel in DROP_FILES:
         return True
     return any(rel.startswith(p) for p in DROP_PREFIXES)

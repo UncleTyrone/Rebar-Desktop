@@ -300,3 +300,7 @@ Assert-True ($null -ne $pInit -and $pInit.Kind -eq "pipelines-init" -and $pInit.
 $pWarm = Get-WarmupProgressFromLine "$([char]27)[32m200 of 410, 5 s$([char]27)[0m"
 Assert-True ($null -ne $pWarm -and $pWarm.Kind -eq "pipelines" -and $pWarm.Done -eq 200 -and $pWarm.Total -eq 410) "parses warm count/total line and strips ANSI"
 Assert-True ($null -eq (Get-WarmupProgressFromLine "   ")) "blank warm-up line gives null"
+
+Assert-Equal 'prepare-shaders "D:\Game Files" --prepare-mode balanced --console series-s' (Get-PrepareShadersArguments "D:\Game Files" "balanced" "series-s") "prepare-shaders passes the Series S console"
+Assert-Equal 'prepare-shaders "D:\Game Files" --prepare-mode full --console series-x' (Get-PrepareShadersArguments "D:\Game Files" "full" "series-x") "prepare-shaders passes the Series X console"
+Assert-True ((Get-PrepareShadersArguments "D:\Game Files") -match '--console series-s') "prepare-shaders defaults to Series S"

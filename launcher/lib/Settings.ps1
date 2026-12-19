@@ -251,6 +251,99 @@ function Get-Consoles {
     @(Get-ConsoleChoices (Get-Reference))
 }
 
+function Get-LauncherConsoles {
+    # Play-page console quality: Series S, Series X, and PS5 Pro (Series X plus the Pro detail set).
+    @(@(Get-Consoles) + @("ps5-pro") | Select-Object -Unique)
+}
+
+function Get-EngineConsole([string]$Console) {
+    # rebar.exe --console accepts series-s and series-x only. PS5 Pro launches as Series X.
+    $c = ([string]$Console).Trim().ToLowerInvariant()
+    if ($c -eq "ps5-pro") { return "series-x" }
+    if ($c -eq "") { return "series-s" }
+    $c
+}
+
+function Get-ProDetailIni {
+    # vodka 0.8 PS5 Pro detail overrides, stored as Series X plus these settings.ini keys.
+    [ordered]@{
+        bvh_quality = "ultra"
+        rt_directional_shadows = "low"
+        rt_lod_light_shadows = "on"
+        rt_dynamic_shadows = "on"
+        global_illumination_quality = "high"
+        reflection_quality = "high"
+        mirror_quality = "high"
+        directional_shadow_quality = "high"
+        local_shadow_quality = "high"
+        shadow_soft_shadows = "high"
+        directional_screen_space_shadow_quality = "2"
+        lighting_quality = "high"
+        particle_quality = "high"
+        subsurface_scatter_quality = "high"
+        tessellation = "high"
+        texture_quality = "high"
+        volumetrics_quality = "medium"
+        water_quality = "high"
+        async_compute_enabled = "on"
+        damage_models_enabled = "on"
+        decal_quality = "high"
+        decoration_resolution_shift = "0"
+        deepsurface_quality = "high"
+        fur_display_quality = "high"
+        hair_gpu_memory_budget = "high"
+        hair_simulation_quality = "high"
+        texture_streaming_quality = "medium"
+        ped_max_texture_quality = "high"
+        ped_prop_max_texture_quality = "high"
+        pom_quality = "high"
+        shadow_alpha_shadow_quality = "high"
+        shadow_alpha_tinted_shadows = "on"
+        shadow_grass_shadows = "high"
+        shadow_long_shadows = "on"
+        shadow_particle_shadows = "on"
+        tree_tessellation_enabled = "off"
+        vehicle_max_texture_quality = "ultra"
+        vehicle_hd_count = "2"
+        volumetrics_lighting_quality = "medium"
+        volumetrics_raymarch_resolution_unclamped = "on"
+        water_lighting_quality = "high"
+        water_simulation_quality = "high"
+        water_surface_wave_sim_quality = "high"
+        weapon_max_texture_quality = "medium"
+        map_msaa = "on"
+        vrs_enabled = "on"
+        timecycle_quality = "medium"
+    }
+}
+
+function Get-ConsoleQualityIniChanges([string]$Previous, [string]$Now, $IniValues, [bool]$Nvidia) {
+    # Ini keys to write when the Play console chip changes to or from PS5 Pro.
+    $prev = ([string]$Previous).Trim().ToLowerInvariant()
+    $now = ([string]$Now).Trim().ToLowerInvariant()
+    $changes = [ordered]@{}
+    if ($prev -eq $now) { return $changes }
+    $detail = Get-ProDetailIni
+    if ($now -eq "ps5-pro") {
+        foreach ($k in @($detail.Keys)) { $changes[$k] = [string]$detail[$k] }
+        $changes["ray_reconstruction"] = $(if ($Nvidia) { "on" } else { "default" })
+        $changes["reflex"] = $(if ($Nvidia) { "boost" } else { "default" })
+        return $changes
+    }
+    if ($prev -eq "ps5-pro") {
+        foreach ($k in @($detail.Keys)) {
+            $cur = if ($null -ne $IniValues -and $IniValues.ContainsKey($k)) { ([string]$IniValues[$k]).Trim().ToLowerInvariant() } else { "" }
+            if ($cur -eq ([string]$detail[$k]).ToLowerInvariant()) { $changes[$k] = "default" }
+        }
+        foreach ($pair in @(@("ray_reconstruction", $(if ($Nvidia) { "on" } else { "default" })), @("reflex", $(if ($Nvidia) { "boost" } else { "default" })))) {
+            $k = [string]$pair[0]; $want = [string]$pair[1]
+            $cur = if ($null -ne $IniValues -and $IniValues.ContainsKey($k)) { ([string]$IniValues[$k]).Trim().ToLowerInvariant() } else { "" }
+            if ($cur -eq $want) { $changes[$k] = "default" }
+        }
+    }
+    $changes
+}
+
 function Get-Players { @("1", "2", "3", "4") }
 
 function Get-LogLevels { @("warn", "info") }
@@ -708,7 +801,7 @@ function Get-SettingsProblems($Settings) {
     }
     if (@($ref.Profiles).Count -eq 0) { $problems.Add("No profile was found in the reference files (docs\launchers\*.bat), so there is no recommended command line.") }
     elseif (-not (Get-RebarPresets).Contains([string]$Settings.Preset)) { $problems.Add("Profile '$($Settings.Preset)' is not one of the reference profiles.") }
-    $consoles = @(Get-Consoles)
+    $consoles = @(Get-LauncherConsoles)
     if ($consoles.Count -gt 0 -and $consoles -notcontains [string]$Settings.Console) { $problems.Add("Console '$($Settings.Console)' is not one of: $($consoles -join ', ').") }
     if ((Get-Players) -notcontains [string]$Settings.Player) { $problems.Add("Player '$($Settings.Player)' is not one of: $((Get-Players) -join ', ').") }
     if ((Get-LogLevels) -notcontains $Settings.LogLevel) { $problems.Add("Log level '$($Settings.LogLevel)' is not one of: $((Get-LogLevels) -join ', ').") }
@@ -853,7 +946,7 @@ function Read-RebarSettings([string]$Path, [string]$LegacyPath = "") {
                 Set-SettingsPreset $settings $id
                 if ($null -ne $props["Console"] -and $props["Console"].Value -is [string] -and [string]$props["Console"].Value -ne "") {
                     $c = [string]$props["Console"].Value
-                    if ((Get-Consoles) -contains $c) { $settings.Console = $c } else { $fellBack.Add("Console '$c' is not one of: $((Get-Consoles) -join ', '); the profile's is used.") }
+                    if ((Get-LauncherConsoles) -contains $c) { $settings.Console = $c } else { $fellBack.Add("Console '$c' is not one of: $((Get-LauncherConsoles) -join ', '); the profile's is used.") }
                 }
                 $table = ConvertTo-RowTable $settings.Switches
                 if ($null -ne $props["Unset"]) {
@@ -1019,6 +1112,17 @@ function Get-GameEnvironment($Settings, $Folders, [switch]$NoRuntimes) {
     # A vendor runtime folder that exists where rebar.exe does not look (%LOCALAPPDATA%\rebar\dlss,
     # <Rebar folder>\bin\fsr, ...) gets its documented switch for this launch; a switch the profile,
     # the grid or the process already sets is left alone. Nothing is copied or downloaded.
+    # Auto + Ultrawide: keep the primary display's native size instead of forcing 3440x1440.
+    $uwOn = $envs.Contains("REBAR_ULTRAWIDE") -and -not (Test-SwitchWordOff ([string]$envs["REBAR_ULTRAWIDE"]))
+    $resNow = if ($envs.Contains("REBAR_RESOLUTION")) { ([string]$envs["REBAR_RESOLUTION"]).Trim().ToLowerInvariant() } else { "" }
+    if ($uwOn -and ($resNow -eq "" -or $resNow -eq "auto" -or $resNow -eq "default" -or $resNow -eq "the game's own")) {
+        $native = ""
+        if (Get-Command -Name Get-PrimaryDisplaySize -CommandType Function -ErrorAction SilentlyContinue) {
+            $native = [string](Get-PrimaryDisplaySize)
+        }
+        if ($native -ne "") { $envs["REBAR_RESOLUTION"] = $native }
+    }
+
     if ($NoRuntimes) { return $envs }   # the status panel asks for the switches before this step
     $status = Get-RuntimeSdkStatus -ExePath ([string]$Settings.Exe) -LaunchEnv $envs -Root ([string]$Folders.Root) -FidelityFxDir ([string]$Folders.FidelityFxDir)
     $auto = Get-RuntimeAutoEnvironment $status
@@ -1052,7 +1156,7 @@ function Get-GameArgumentList($Settings, $Folders) {
             [void]$list.Add($t)
             $c = [string]$Settings.Console
             if ($c -eq "") { $c = [string]$a[$i + 1] }
-            [void]$list.Add($c)
+            [void]$list.Add((Get-EngineConsole $c))
             $i++
         } elseif ($flags.ContainsKey($t) -and $flags[$t].takesValue -and $i + 1 -lt $a.Count) {
             $used[$t] = $true
@@ -1174,8 +1278,9 @@ function Get-SwitchChoiceSpec {
     $s = { param([string]$help, [string]$default, $choices) [pscustomobject]@{ Help = $help; Default = $default; Choices = @($choices) } }
     [ordered]@{
         # Display
-        REBAR_RESOLUTION = & $s "The size the game renders its window and picture at. Lower sizes use less video memory." "the game's own" @(
-            (& $c "2160p" "3840x2160 (4K)" "4k"), (& $c "1440p" "2560x1440"), (& $c "1080p" "1920x1080"), (& $c "936p" "1664x936"), (& $c "720p" "1280x720"))
+        REBAR_RESOLUTION = & $s "The size the game renders its window and picture at. Lower sizes use less video memory. With Ultrawide on and this left at the game's own, Play uses the primary display's native size." "the game's own" @(
+            (& $c "2160p" "3840x2160 (4K)" "4k"), (& $c "1440p" "2560x1440"), (& $c "1080p" "1920x1080"), (& $c "936p" "1664x936"), (& $c "720p" "1280x720"),
+            (& $c "3440x1440" "3440x1440"), (& $c "3840x1600" "3840x1600"), (& $c "5120x1440" "5120x1440"), (& $c "5120x2160" "5120x2160"))
         REBAR_DISPLAY_MODE = & $s "Windowed, or a borderless window that covers the whole monitor. There is no separate exclusive full screen: it is the same as borderless." "windowed" @(
             (& $c "windowed" "Windowed"), (& $c "borderless" "Borderless full screen" "fullscreen,exclusive,borderless-fullscreen"))
         REBAR_FRAME_RATE = & $s "The most frames a second the game renders. Frame generation multiplies it: 60 with 3x shows 180." "the game's own (30)" @(
@@ -1207,8 +1312,8 @@ function Get-SwitchChoiceSpec {
             (& $c "0" "Off" "off,false,no"))
         REBAR_SHARPENING = & $s "Sharpening of the upscaled picture: FSR's own under FSR, NVIDIA Image Scaling under DLSS, none with the game's own upscaler. F10 changes it while playing." "0.2" @(
             (& $c "0" "Off" "off"), (& $c "0.1" "10%"), (& $c "0.2" "20%"), (& $c "0.3" "30%"), (& $c "0.4" "40%"), (& $c "0.5" "50%"), (& $c "0.6" "60%"), (& $c "0.7" "70%"), (& $c "0.8" "80%"), (& $c "0.9" "90%"), (& $c "1" "100%" "1.0"))
-        REBAR_SHARPENER = & $s "Which sharpening filter runs after DLSS: RCAS avoids halos and damps RT grain (default); CAS adds extra micro-contrast." "RCAS" @(
-            (& $c "rcas" "RCAS"), (& $c "cas" "CAS"))
+        REBAR_SHARPENER = & $s "Which sharpening filter runs after upscaling: RCAS avoids halos and damps RT grain (default); NIS is NVIDIA Image Scaling in linear HDR; CAS adds extra micro-contrast and needs DLSS." "RCAS" @(
+            (& $c "rcas" "RCAS"), (& $c "nis" "NIS"), (& $c "cas" "CAS"))
         REBAR_RR = & $s "NVIDIA DLSS Ray Reconstruction in place of the title's spatial RT denoisers. Needs nvngx_dlssd.dll in the runtimes." "off" @($off, $on)
         REBAR_RR_PRESET = & $s "DLSS Ray Reconstruction quality preset when Ray Reconstruction is on." "quality" @(
             (& $c "quality" "Quality"), (& $c "balanced" "Balanced"), (& $c "performance" "Performance"), (& $c "ultra performance" "Ultra performance"))
@@ -1271,8 +1376,8 @@ function Get-SwitchChoiceSpec {
         REBAR_HEAT_HAZE = & $s "Heat shimmer distortion in early composite and scattering. Off skips it while keeping sky/atmosphere." "on" @(
             (& $c "0" "Off" "off,false,no"), (& $c "1" "On" "on,true,yes"))
         REBAR_OVERLAY_THEME = & $s "Colour theme of the in-game F9 / F10 overlay." "ember" @(
-            (& $c "ember" "Ember"), (& $c "cobalt" "Cobalt"), (& $c "emerald" "Emerald"), (& $c "violet" "Violet"), (& $c "amber" "Amber"), (& $c "rose" "Rose"), (& $c "slate" "Slate"),
-            (& $c "obsidian" "Obsidian"), (& $c "paper" "Paper"), (& $c "zinc" "Zinc"), (& $c "chalk" "Chalk"))
+            (& $c "ember" "Ember"), (& $c "obsidian" "Obsidian"), (& $c "paper" "Paper"), (& $c "vice" "Vice"),
+            (& $c "ocean" "Ocean"), (& $c "leonida" "Leonida"), (& $c "zinc" "Zinc"), (& $c "chalk" "Chalk"), (& $c "ink" "Ink"))
         REBAR_DRAW_SCALE = & $s "World draw distance multiplier (higher draws farther objects at higher CPU/GPU cost)." "1.0" @(
             (& $c "0.6" "0.6x"), (& $c "0.8" "0.8x"), (& $c "1.0" "1.0x (default)"), (& $c "1.25" "1.25x"), (& $c "1.5" "1.5x"), (& $c "2.0" "2.0x"))
         REBAR_CROWD_DENSITY = & $s "Pedestrian crowd density multiplier." "1.0" @(

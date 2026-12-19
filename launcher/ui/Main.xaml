@@ -494,6 +494,7 @@
                           </Border>
                           <StackPanel Orientation="Horizontal">
                             <RadioButton x:Name="ConsoleX" Style="{StaticResource Segment}" GroupName="Console" Content="Series X" FontSize="12" Padding="10,5" ToolTip="The team's target (default)"/>
+                            <RadioButton x:Name="ConsolePro" Style="{StaticResource Segment}" GroupName="Console" Content="PS5 Pro" FontSize="12" Padding="10,5" ToolTip="Series X plus the PS5 Pro detail set. Needs 12 GB VRAM."/>
                             <RadioButton x:Name="ConsoleS" Style="{StaticResource Segment}" GroupName="Console" Content="Series S" FontSize="12" Padding="10,5" ToolTip="Low memory. Not the team's target."/>
                           </StackPanel>
                         </Grid>

@@ -1,4 +1,4 @@
-﻿# lib/Ui.ps1: the Rebar window (WPF). Loads ui\*.xaml, binds the view to the settings, wires
+# lib/Ui.ps1: the Rebar window (WPF). Loads ui\*.xaml, binds the view to the settings, wires
 # every handler and runs the long work (hashing, the game check, the logs bundle, Use this build)
 # in background runspaces that a DispatcherTimer polls, so the window never freezes.
 # Functions only; Rebar.ps1 calls Show-RebarWindow. New-RebarWindow builds everything
@@ -2362,6 +2362,7 @@ function Connect-RebarHandlers($App) {
     }
     Add-UiHandler $e.ConsoleX "Checked" "Invoke-UiPlayOptionChanged"
     Add-UiHandler $e.ConsoleS "Checked" "Invoke-UiPlayOptionChanged"
+    if ($e.ContainsKey("ConsolePro")) { Add-UiHandler $e.ConsolePro "Checked" "Invoke-UiPlayOptionChanged" }
     if ($e.ContainsKey("ConsoleSegmentHost")) { Add-UiHandler $e.ConsoleSegmentHost "SizeChanged" "Invoke-UiConsoleSegmentSized" }
     if ($e.ContainsKey("ProfileSegmentHost")) { Add-UiHandler $e.ProfileSegmentHost "SizeChanged" "Invoke-UiProfileSegmentSized" }
     if ($e.ContainsKey("PlayerPicker")) { Add-UiHandler $e.PlayerPicker "SelectionChanged" "Invoke-UiPlayOptionChanged" }
@@ -3596,7 +3597,9 @@ function Set-PlayView($App) {
     $App.Loading = $true
     try {
         Update-PlayFolderBoxes $App
-        if ($s.Console -eq "series-s") { $e.ConsoleS.IsChecked = $true } else { $e.ConsoleX.IsChecked = $true }
+        if ($s.Console -eq "series-s") { $e.ConsoleS.IsChecked = $true }
+        elseif ($s.Console -eq "ps5-pro" -and $e.ContainsKey("ConsolePro")) { $e.ConsolePro.IsChecked = $true }
+        else { $e.ConsoleX.IsChecked = $true }
         if ($e.ContainsKey("PlayerPicker")) {
             $player = if ($s.Contains("Player")) { [string]$s.Player } else { "1" }
             $playerIdx = [array]::IndexOf(@(Get-Players), $player)
@@ -4648,7 +4651,9 @@ function Invoke-UiGameBrowseBindings($App, $Control, $Info) {
 function Read-PlayView($App) {
     $s = $App.Settings
     $e = $App.El
-    if ($e.ConsoleS.IsChecked) { $s.Console = "series-s" } else { $s.Console = "series-x" }
+    if ($e.ConsoleS.IsChecked) { $s.Console = "series-s" }
+    elseif ($e.ContainsKey("ConsolePro") -and $e.ConsolePro.IsChecked) { $s.Console = "ps5-pro" }
+    else { $s.Console = "series-x" }
     if ($e.ContainsKey("PlayerPicker") -and $e.PlayerPicker.SelectedIndex -ge 0) {
         $s.Player = @(Get-Players)[$e.PlayerPicker.SelectedIndex]
     }
@@ -4702,9 +4707,29 @@ function Update-PlayDerived($App) {
 
 function Invoke-UiPlayOptionChanged($App, $Control, $Info) {
     if ($App.Loading) { return }
+    $prevConsole = [string]$App.Settings.Console
     Read-PlayView $App
-    if ($null -ne $Control -and [string]$Control.Name -in @("ConsoleX", "ConsoleS")) {
+    if ($null -ne $Control -and [string]$Control.Name -in @("ConsoleX", "ConsoleS", "ConsolePro")) {
         Update-SegmentPill $App "Console" -Animate
+        $nowConsole = [string]$App.Settings.Console
+        if ($prevConsole -ne $nowConsole) {
+            $facts = Get-AppOverride $App "HardwareFacts"
+            if ($null -eq $facts) { $facts = Get-CachedHardwareFacts }
+            $nvidia = $null -ne $facts -and [string]$facts.Gpu -match 'NVIDIA|GeForce|RTX|Quadro'
+            $ini = Get-ConsoleQualityIniChanges $prevConsole $nowConsole $App.IniValues $nvidia
+            if (@($ini.Keys).Count -gt 0) {
+                $sections = @{}
+                foreach ($k in @($ini.Keys)) { $sections[$k] = "picture" }
+                try {
+                    [void](Save-GameSettingsIni (Get-GameSettingsIniPath $App.Folders) $ini $sections)
+                    foreach ($k in @($ini.Keys)) { $App.IniValues[$k] = [string]$ini[$k] }
+                    if ($App.GameF1Built) { Load-GameSettingsIntoUi $App }
+                } catch { }
+            }
+            if ($nowConsole -eq "ps5-pro" -and $null -ne $facts -and [double]$facts.VramGb -gt 0 -and [double]$facts.VramGb -lt 11.5) {
+                Set-Status $App "PS5 Pro detail needs 12 GB VRAM." "warn"
+            }
+        }
     }
     Update-PlayDerived $App
     Save-AppSettings $App
@@ -5563,7 +5588,7 @@ function Get-SegmentPillParts($App, [string]$Group) {
     switch ($Group) {
         "Console" {
             if (-not ($e.ContainsKey("ConsoleSegmentHost") -and $e.ContainsKey("ConsoleSegmentPill"))) { return $null }
-            $selected = if ($e.ConsoleS.IsChecked) { $e.ConsoleS } else { $e.ConsoleX }
+            $selected = if ($e.ConsoleS.IsChecked) { $e.ConsoleS } elseif ($e.ContainsKey("ConsolePro") -and $e.ConsolePro.IsChecked) { $e.ConsolePro } else { $e.ConsoleX }
             return @{ Host = $e.ConsoleSegmentHost; Pill = $e.ConsoleSegmentPill; Selected = $selected }
         }
         "Profile" {
@@ -5762,7 +5787,8 @@ function Invoke-UiPrepareShadersStart($App, $Control, $Info) {
     if ($exe -eq "" -or -not [IO.File]::Exists($exe)) { Set-Status $App "Select a rebar.exe build on Play first." "warn"; return }
     if ($gameDir -eq "" -or -not [IO.Directory]::Exists($gameDir)) { Set-Status $App "Select the game folder first." "warn"; return }
     $mode = if ($App.Settings.Contains("PrepareMode") -and [string]$App.Settings.PrepareMode -ne "") { [string]$App.Settings.PrepareMode } else { "balanced" }
-    $argLine = Get-PrepareShadersCommandLine $gameDir $mode
+    $console = if ($App.Settings.Contains("Console") -and [string]$App.Settings.Console -ne "") { [string]$App.Settings.Console } else { "series-s" }
+    $argLine = Get-PrepareShadersArguments $gameDir $mode $console
     if ($App.Headless) { $App.Opened.Add("prepare-shaders: $argLine"); Set-Status $App "Prepared shaders ($mode)." "ok"; return }
     try {
         Start-Process -FilePath $exe -ArgumentList $argLine -WorkingDirectory ([IO.Path]::GetDirectoryName($exe)) | Out-Null

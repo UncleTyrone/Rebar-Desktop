@@ -299,15 +299,18 @@ function Get-PreloadDone($Marker, [string]$Sha256) {
 
 function Get-PrepareModes { @("full", "balanced", "fast") }
 
-function Get-PrepareShadersArguments([string]$GameDir, [string]$Mode = "balanced") {
-    # Pure vodka offline shader preparation: rebar.exe prepare-shaders "<GameDir>" --prepare-mode <mode>.
+function Get-PrepareShadersArguments([string]$GameDir, [string]$Mode = "balanced", [string]$Console = "series-s") {
+    # Offline shader preparation: rebar.exe prepare-shaders "<GameDir>" --prepare-mode <mode> --console <id>.
     $m = ([string]$Mode).Trim().ToLowerInvariant()
     if ((Get-PrepareModes) -notcontains $m) { $m = "balanced" }
-    'prepare-shaders "' + $GameDir + '" --prepare-mode ' + $m
+    $c = ([string]$Console).Trim().ToLowerInvariant()
+    $c = Get-EngineConsole $c
+    if ($c -ne "series-s" -and $c -ne "series-x") { $c = "series-s" }
+    'prepare-shaders "' + $GameDir + '" --prepare-mode ' + $m + ' --console ' + $c
 }
 
-function Get-PrepareShadersCommandLine([string]$Exe, [string]$GameDir, [string]$Mode = "balanced") {
-    $argsText = Get-PrepareShadersArguments $GameDir $Mode
+function Get-PrepareShadersCommandLine([string]$Exe, [string]$GameDir, [string]$Mode = "balanced", [string]$Console = "series-s") {
+    $argsText = Get-PrepareShadersArguments $GameDir $Mode $Console
     "title Rebar prepare shaders ($Mode) & `"$Exe`" $argsText & echo. & echo Prepare shaders ended. You can close this window."
 }
 

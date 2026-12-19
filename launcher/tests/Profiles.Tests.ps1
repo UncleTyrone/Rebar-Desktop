@@ -62,3 +62,20 @@ try { Remove-NamedProfile $reloaded "Default" } catch { $threw = $true }
 Assert-True $threw "Default cannot be deleted"
 Remove-NamedProfile $reloaded "4K DLSS5"
 Assert-Equal "Default" $reloaded.active "deleting active profile falls back to Default"
+
+# 5. Import names the profile from JSON and reports a bad console value
+$namedPath = Join-Path $dir "named.rebar-profile.json"
+[IO.File]::WriteAllText($namedPath, '{"name":"From JSON","console":"series-s","overrides":{}}')
+$named = Import-NamedProfileJson $namedPath
+Assert-Equal "From JSON" $named.Name "import uses the JSON name field"
+$badPath = Join-Path $dir "bad.rebar-profile.json"
+[IO.File]::WriteAllText($badPath, '{"name":"Bad","console":"ps5","overrides":{}}')
+$badThrew = $false
+$badMsg = ""
+try { [void](Import-NamedProfileJson $badPath) } catch { $badThrew = $true; $badMsg = [string]$_.Exception.Message }
+Assert-True $badThrew "an unknown console is refused"
+Assert-True ($badMsg -match "console") "the refusal names the console field"
+$proPath = Join-Path $dir "pro.rebar-profile.json"
+[IO.File]::WriteAllText($proPath, '{"name":"Pro","console":"ps5-pro","overrides":{}}')
+$proImp = Import-NamedProfileJson $proPath
+Assert-Equal "ps5-pro" ([string]$proImp.Snapshot.console) "import accepts PS5 Pro as a launcher console quality"

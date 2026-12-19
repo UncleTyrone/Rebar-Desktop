@@ -40,9 +40,18 @@ $SyncPy = Join-Path $PSScriptRoot 'vodka-sync.py'
 
 function Invoke-Git {
     param([string]$Dir, [string[]]$GitArgs)
-    $out = & git -C $Dir @GitArgs 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        throw "git -C '$Dir' $($GitArgs -join ' ') failed ($LASTEXITCODE):`n$($out -join "`n")"
+    # Windows PowerShell 5.1 turns native stderr into ErrorRecords; git fetch/pull write
+    # progress there even when the command succeeds, so do not treat that as terminating.
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $out = & git -C $Dir @GitArgs 2>&1
+        $code = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prev
+    }
+    if ($code -ne 0) {
+        throw "git -C '$Dir' $($GitArgs -join ' ') failed ($code):`n$($out -join "`n")"
     }
     return $out
 }
@@ -66,8 +75,15 @@ function Invoke-RepinCacheCompat([string]$Dir, [string]$ShortSha) {
     try {
         $changed = $false
         for ($pass = 1; $pass -le 8; $pass++) {
-            $out = & cargo test -p rebar-gpu --test v072_cache_compat --locked -- --skip shipped_replacements 2>&1
-            if ($LASTEXITCODE -eq 0) {
+            $prev = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            try {
+                $out = & cargo test -p rebar-gpu --test v072_cache_compat --locked -- --skip shipped_replacements 2>&1
+                $testCode = $LASTEXITCODE
+            } finally {
+                $ErrorActionPreference = $prev
+            }
+            if ($testCode -eq 0) {
                 Write-Host 'OK: v072_cache_compat hashes match' -ForegroundColor Green
                 return $changed
             }
@@ -107,8 +123,15 @@ function Invoke-RepinRenamePins([string]$Dir) {
         # 1. rebar-formats bcpack::parity::cache_identity_matches_the_reference
         $bcFile = Join-Path $Dir 'crates\rebar-formats\src\bcpack\parity.rs'
         if (Test-Path -LiteralPath $bcFile) {
-            $out = (& cargo test -p rebar-formats --lib bcpack::parity::cache_identity_matches_the_reference --locked 2>&1) -join "`n"
-            if ($LASTEXITCODE -ne 0 -and $out -match 'left:\s*\[(\d+),\s*(\d+)\]\s*\r?\n\s*right:\s*\[(\d+),\s*(\d+)\]') {
+            $prev = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            try {
+                $out = (& cargo test -p rebar-formats --lib bcpack::parity::cache_identity_matches_the_reference --locked 2>&1) -join "`n"
+                $fmtCode = $LASTEXITCODE
+            } finally {
+                $ErrorActionPreference = $prev
+            }
+            if ($fmtCode -ne 0 -and $out -match 'left:\s*\[(\d+),\s*(\d+)\]\s*\r?\n\s*right:\s*\[(\d+),\s*(\d+)\]') {
                 $a0 = [uint64]$Matches[1]; $a1 = [uint64]$Matches[2]
                 $h0 = '0x' + ($a0.ToString('x16') -replace '(.{4})(?!$)', '$1_')
                 $h1 = '0x' + ($a1.ToString('x16') -replace '(.{4})(?!$)', '$1_')
@@ -124,8 +147,15 @@ function Invoke-RepinRenamePins([string]$Dir) {
         # 2. rebar-gpu shader_cache::tests::body_digest_golden_per_format
         $scFile = Join-Path $Dir 'crates\rebar-gpu\src\shader_cache.rs'
         if (Test-Path -LiteralPath $scFile) {
-            $out = (& cargo test -p rebar-gpu --lib shader_cache::tests::body_digest_golden_per_format --locked 2>&1) -join "`n"
-            if ($LASTEXITCODE -ne 0 -and $out -match 'left:\s*\((\d+),\s*(\d+)\)\s*\r?\n\s*right:\s*\((\d+),\s*(\d+)\)') {
+            $prev = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            try {
+                $out = (& cargo test -p rebar-gpu --lib shader_cache::tests::body_digest_golden_per_format --locked 2>&1) -join "`n"
+                $scCode = $LASTEXITCODE
+            } finally {
+                $ErrorActionPreference = $prev
+            }
+            if ($scCode -ne 0 -and $out -match 'left:\s*\((\d+),\s*(\d+)\)\s*\r?\n\s*right:\s*\((\d+),\s*(\d+)\)') {
                 $fmt = $Matches[1]; $actual = $Matches[2]
                 $fmtNum = ([regex]::Replace($actual, '\B(?=(\d{3})+(?!\d))', '_'))
                 $src = [IO.File]::ReadAllText($scFile)
@@ -224,8 +254,15 @@ try {
 # 4. Merge the renamed commit into main.
 Write-Host ">> merging vodka-upstream ($($renamedSha.Substring(0, 9))) into main" -ForegroundColor Cyan
 $mergeMsg = "Merge vodka-upstream: vodka $shortSha ($subject)"
-$mergeOut = & git -C $Repo merge --no-ff --no-edit -m $mergeMsg $renamedSha 2>&1
-if ($LASTEXITCODE -ne 0) {
+$prev = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+try {
+    $mergeOut = & git -C $Repo merge --no-ff --no-edit -m $mergeMsg $renamedSha 2>&1
+    $mergeCode = $LASTEXITCODE
+} finally {
+    $ErrorActionPreference = $prev
+}
+if ($mergeCode -ne 0) {
     # Only allow automatic resolution if conflicts are limited to rename-pinned test files.
     $pinFiles = @(
         'crates/rebar-gpu/tests/v072_cache_compat.rs',

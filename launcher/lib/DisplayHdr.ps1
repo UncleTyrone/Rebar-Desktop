@@ -129,6 +129,18 @@ public static string QueryHdrSummary() {
 '@ -ErrorAction SilentlyContinue
 }
 
+function Get-PrimaryDisplaySize {
+    # Native pixel size of the Windows primary display, as WxH, or empty when it cannot be read.
+    try {
+        $mon = @(Get-DisplayMonitors | Where-Object { [bool]$_.Primary } | Select-Object -First 1)
+        if ($mon.Count -eq 0) { $mon = @(Get-DisplayMonitors | Select-Object -First 1) }
+        if ($mon.Count -eq 0) { return "" }
+        $w = [int]$mon[0].Width; $h = [int]$mon[0].Height
+        if ($w -ge 640 -and $w -le 7680 -and $h -ge 360 -and $h -le 4320) { return "${w}x${h}" }
+    } catch { }
+    ""
+}
+
 function Get-DisplayMonitors {
     Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
     Initialize-DisplayNative

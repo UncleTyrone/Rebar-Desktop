@@ -101,7 +101,7 @@ The F10 unit tests set `REBAR_TEST_F10_CONTROLS_CHILD` to the parent test proces
 | `REBAR_UPSCALER` | `off`, `dlss`, `fsr`, `xess` (or `0`..`3`) | unset: DLSS where ready, else FSR, else XeSS, else the title's own | What answers the title's upscaler (wins over `settings.ini`). `off`/`0` leaves the title's own upscaler unhooked. |
 | `REBAR_UPSCALER_SCALE` | `native`, `ultra quality`, `quality`, `balanced`, `performance`, `ultra performance`, or `0.33` .. `1.0` | `performance` (`0.5`) | Render size while DLSS, FSR or XeSS upscales, each side as a part of the output's: `native` 1, `ultra quality` 0.77, `quality` 0.667, `balanced` 0.58, `performance` 0.5, `ultra performance` 0.333 (any case). Neither side is rendered at more than 4096 pixels, the most the title's lighting reaches: `native` at 5120x1440 renders 4096x1152. Wins over `upscaler_mode` in `settings.ini` (the `F10` row is then fixed). |
 | `REBAR_SHARPENING` | `off`, or `<0..1>` | `0.2` | Sharpening of the upscaled picture (`off` gives the console's unsharpened one): FSR's own under FSR, NVIDIA Image Scaling's under DLSS, none with the title's own upscaler. |
-| `REBAR_SHARPENER` | `auto`, `off`, `nis`, `cas` | `auto` | Post-upscale sharpening filter selection (`nis` NVIDIA Image Scaling, `cas` AMD FidelityFX CAS, `off` disables). |
+| `REBAR_SHARPENER` | `rcas`, `nis`, `cas`, `auto`, `off` | `rcas` | Post-upscale sharpening filter (`rcas` default, `nis` NVIDIA Image Scaling, `cas` AMD FidelityFX CAS). |
 | `REBAR_MIP_BIAS` | `auto`, or float `-2.0`..`+2.0` | `auto` | Texture LOD mip bias override for upscaling (`auto` computes `-log2(output/render)`). |
 | `REBAR_FRAME_GENERATION` | `off`, `2x`..`6x` (or `0`..`6`) | `off` | Pictures generated between the title's frames: `0` off, `1`/`2` -> 2x, `3` -> 3x, `4` -> 4x, `5` -> 5x, `6` -> 6x. Works with DLSS (Streamline), AMD FSR, or Intel XeSS Frame Generation (`REBAR_FRAME_GENERATOR`). |
 | `REBAR_REFLEX` | `off`, `on`, `boost` | `on` | NVIDIA Reflex low-latency mode: the driver starts each frame's game tick as late as the card can take the frame; `boost` also holds the card at its highest clock. (Distinct from `REBAR_REFLEX_SLEEP` below.) |
@@ -117,7 +117,7 @@ The F10 unit tests set `REBAR_TEST_F10_CONTROLS_CHILD` to the parent test proces
 | `REBAR_AIM_VIGNETTE` | `0`, `1` | `1` (on) | Toggles aim-down-sights vignette (`0` disables). |
 | `REBAR_DARK_EDGES` | `0`, `1` | `1` (on) | Toggles post-process dark edges pass (`0` disables). |
 | `REBAR_HEAT_HAZE` | `0`, `1` | `1` (on) | Toggles heat-haze distortion effect (`0` disables). |
-| `REBAR_OVERLAY_THEME` | `ember`, `cobalt`, `emerald`, `violet`, `amber`, `rose`, `slate` | `ember` | Accent colour theme for the in-game F10 menu and performance panel. |
+| `REBAR_OVERLAY_THEME` | `ember`, `obsidian`, `paper`, `vice`, `ocean`, `leonida`, `zinc`, `chalk`, `ink` | `ember` | Colour theme for the in-game F9 / F10 overlay. |
 | `REBAR_HUD_PLACEMENT` | `centered`, `screen edges` | `centered` | Experimental radar placement on native ultrawide output. |
 | `REBAR_HUD_SCALE` | `50%`, `75%`, `100%`, `125%`, `150%` | `100%` | Experimental radar size, anchored at the bottom left. |
 | `REBAR_PANEL_SCALE` | Any unsigned integer; clamped to `50`–`200` | `100` | Panel scale percentage. The environment override accepts any unsigned integer and clamps it to 50–200; invalid or missing values use 100. The F10 menu offers presets from 50 to 150 in steps of 10. |

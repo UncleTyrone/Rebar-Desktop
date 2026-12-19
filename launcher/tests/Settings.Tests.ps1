@@ -210,6 +210,10 @@ Test-Problem { param($x) $x.Switches = @($x.Switches) + @(New-SwitchRow "REBAR_N
 Test-Problem { param($x) Set-SwitchValue $x "--no-such-flag" "1" } 'not a run flag' "an undocumented run flag is refused"
 Test-Problem { param($x) Set-SwitchValue $x "--stream-budget" "lots" } 'number of MB' "a run flag with a bad number is refused"
 Test-Problem { param($x) $x.Console = "ps5" } "Console 'ps5'" "a console that is not one of the profiles' is refused"
+$pro = New-RebarSettings
+$pro.Console = "ps5-pro"
+Assert-True ((@(Get-SettingsProblems $pro) -join " | ") -notmatch "Console 'ps5-pro'") "PS5 Pro is a launcher console quality"
+Assert-Equal "series-x" (Get-EngineConsole "ps5-pro") "PS5 Pro launches as Series X"
 Test-Problem { param($x) $x.Preset = "9-None" } 'not one of the reference profiles' "an unknown profile is refused"
 Test-Problem { param($x) $x.GuardGB = 99 } 'Memory guard' "a guard out of range is refused"
 Assert-True (Test-SwitchName "REBAR_ABC_1" -and (Test-SwitchName "--stream-budget") -and -not (Test-SwitchName "REBAR_abc")) "switch names are REBAR_ capitals, or a --flag"

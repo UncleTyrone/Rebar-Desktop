@@ -214,8 +214,19 @@ function Import-NamedProfileJson([string]$Path) {
         if ($null -ne $raw.PSObject.Properties["name"]) { $name = ([string]$raw.name).Trim() }
     } elseif ($null -ne $raw.PSObject.Properties["overrides"] -or $null -ne $raw.PSObject.Properties["console"]) {
         $snap = $raw
+        if ($null -ne $raw.PSObject.Properties["name"]) { $name = ([string]$raw.name).Trim() }
     } else {
         throw "Unrecognized Rebar profile JSON format."
+    }
+    if ($null -eq $snap) { throw "The profile JSON has no profile object." }
+    if ($null -ne $snap.PSObject.Properties["console"] -and $null -ne $snap.console) {
+        $console = ([string]$snap.console).Trim().ToLowerInvariant()
+        if ($console -ne "" -and $console -ne "series-s" -and $console -ne "series-x" -and $console -ne "ps5-pro") {
+            throw "Invalid profile field console: '$($snap.console)'."
+        }
+    }
+    if ($null -ne $snap.PSObject.Properties["overrides"] -and $null -ne $snap.overrides -and $snap.overrides -isnot [System.Management.Automation.PSCustomObject] -and $snap.overrides -isnot [hashtable] -and $snap.overrides -isnot [System.Collections.IDictionary]) {
+        throw "Invalid profile field overrides: expected an object, got $($snap.overrides.GetType().Name)."
     }
     if ($name -eq "") { $name = [IO.Path]::GetFileNameWithoutExtension($Path) }
     [pscustomobject]@{ Name = $name; Snapshot = $snap }
