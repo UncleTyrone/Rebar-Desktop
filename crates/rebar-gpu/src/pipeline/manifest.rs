@@ -60,6 +60,13 @@ const RECORD: usize = 32;
 /// runtime knobs, logging, UI/presentation toggles, stall and crash
 /// diagnostics, and this switch itself.
 const RUNTIME_ONLY: &[&str] = &[
+    // The view-age switch (`texevents`): whether a streamed texture's view
+    // is made ahead and its slot held, or the young ones only counted. It
+    // is read at record time and reaches no pipeline's description, so an
+    // A/B of it keeps the manifest.
+    "REBAR_VIEW_AGE",
+    // These waits affect command recording only, never the pipeline description.
+    "REBAR_RTAS_COPY_BARRIER",
     // Profile storage is independent of pipeline descriptions. The actual
     // post-processing settings are hashed separately in identity_now.
     "REBAR_DATA_DIR",
@@ -77,6 +84,34 @@ const RUNTIME_ONLY: &[&str] = &[
     "REBAR_TEXTURE_AT_CACHE",
     "REBAR_TEXHEAP_FAST_SEARCH",
     "REBAR_CARD_HEAP_MB",
+    "REBAR_GEOMETRY_CHUNK_MB",
+    "REBAR_GEOMETRY_FULLEST_FIRST",
+    "REBAR_FED_DIRECT",
+    "REBAR_RT_TRANSIENT_POOL",
+    "REBAR_RT_COMPACT_SEGREGATE",
+    "REBAR_RT_SCOPED_BARRIERS",
+    "REBAR_RT_PREBUILD_MEMO",
+    "REBAR_INDIRECT_ADAPTIVE_SPLIT",
+    "REBAR_TEXTURE_ASYNC_UPLOAD",
+    "REBAR_CARD_PRELUDE",
+    "REBAR_SAFECOPY_SSE2_CUTOFF",
+    "REBAR_DSTORAGE_STARVATION_GUARD",
+    "REBAR_OPUS_AVX2_SILK",
+    "REBAR_HOT_FLAGS_CACHE",
+    "REBAR_THIN_BOOST_CAP_STREAMING",
+    "REBAR_THIN_STEAL_SMALLEST",
+    "REBAR_THIN_PREFIX_FLUSH",
+    "REBAR_STAGE_QUICK_META",
+    "REBAR_COPY_SIMPLE_FAST_WRITE",
+    "REBAR_COMPACT_TRANSIENT_CACHE",
+    "REBAR_SWAP_BUFFERS",
+    "REBAR_BUFFER_SEQ_ISOLATE",
+    "REBAR_POOL_PACK",
+    "REBAR_UHD_PACK",
+    "REBAR_PLACED_UNMAP_EVICT",
+    "REBAR_EVIDENCE_TELEMETRY",
+    "REBAR_EVIDENCE_INVENTORY",
+    "REBAR_EVIDENCE_TEST_SOURCE_FALLBACK",
     "REBAR_TEX_BLOCK_MB",
     "REBAR_RECORD_PRIORITY",
     "REBAR_TITLE_PRIORITY_MAX",
@@ -92,6 +127,12 @@ const RUNTIME_ONLY: &[&str] = &[
     "REBAR_THIN_EARLY_PRIORITY",
     "REBAR_THIN_LARGEST_FIRST",
     "REBAR_THIN_STREAM_YIELD",
+    "REBAR_SL_REFLEX_LIMIT",
+    "REBAR_SL_REFLEX_MARKERS_OPT",
+    "REBAR_SL_REFLEX_SLEEP",
+    "REBAR_D3D12_BG_MODE",
+    "REBAR_REFLEX_WITH_XEFG",
+    "REBAR_REFLEX_CPU_SLEEP",
     "REBAR_THIN_TRACE_MS",
     "REBAR_PSO_BIND_TRACE_US",
     "REBAR_PSO_PREBIND",
@@ -117,6 +158,7 @@ const RUNTIME_ONLY: &[&str] = &[
     "REBAR_HITCH_MS",
     "REBAR_RR_PREWARM_SR",
     "REBAR_RR_FRESH_FRAMES",
+    "REBAR_PREPARE_FORCE_PIPELINES",
     "REBAR_PRELOAD",
     "REBAR_KEEP_GRAPHICS_PIPELINES",
     "REBAR_DRIVER_CACHE_TRIM", "REBAR_KEEP_MIN_FREE_MB",
@@ -161,6 +203,7 @@ const RUNTIME_ONLY: &[&str] = &[
     "REBAR_SUBMIT_AHEAD",
     "REBAR_HIDE_PIPELINE_BANNER",
     "REBAR_GAME_LANGUAGE",
+    "REBAR_WEATHER",
     "REBAR_WEATHER_FIX",
     "REBAR_RAIN_FIX",
     "REBAR_VSYNC",
@@ -171,12 +214,19 @@ const RUNTIME_ONLY: &[&str] = &[
     "REBAR_HDR_MAX_NITS",
     "REBAR_HDR_REFRESH",
     "REBAR_OVERLAY_THEME",
+    "REBAR_SHARPENING",
+    "REBAR_SHARPENER",
+    "REBAR_SHARPEN_RCAS_TILE",
     "REBAR_DLSS_PRESET",
     "REBAR_XESS_FG",
     // Frame pacing and memory reporting do not change pipeline descriptions.
     "REBAR_FRAME_RATE",
+    "REBAR_FRAME_CATCH_UP",
+    "REBAR_FLIP_REBASE",
+    "REBAR_PRESENT_MAX_INFLIGHT",
     "REBAR_MEM_LOG",
     "REBAR_INSTANCE_LIST_GUARD",
+    "REBAR_RECORD_POOL",
     "REBAR_NR_DIRECT_LEGACY",
     // Input and prompts. Keep these exact so an unrelated new switch
     // still participates in the identity by default.
@@ -385,6 +435,9 @@ pub(crate) fn load() {
     if MANIFEST.set(loaded).is_err() {
         return;
     }
+    if super::evidence::session().is_some() && found == "current" {
+        let _ = ORIGINAL_ENTRIES.set(count);
+    }
     let ms = began.elapsed().as_millis() as u64;
     if count > 0 {
         tracing::info!(
@@ -394,6 +447,9 @@ pub(crate) fn load() {
             ms,
             "pipeline warm manifest: loaded, pipelines with a blob on disk are passed over undescribed"
         );
+        if mode == Mode::On {
+            super::make::warm_manifest_loaded();
+        }
     } else {
         tracing::info!(file = found, ?mode, ms, "pipeline warm manifest: no entries");
     }
@@ -446,6 +502,14 @@ fn active() -> Option<&'static Loaded> {
     MANIFEST.get().filter(|loaded| {
         loaded.generation == rebar_shader::emit::settings_generation() && crate::shader_cache::warm_index_allowed()
     })
+}
+
+// Never count entries built or published during this run as warm reuse.
+static ORIGINAL_ENTRIES: OnceLock<usize> = OnceLock::new();
+
+pub(super) fn original_entries() -> Option<usize> {
+    active()?;
+    ORIGINAL_ENTRIES.get().copied()
 }
 
 /// The mode of a loaded manifest; [`Mode::Off`] without one.
@@ -954,7 +1018,17 @@ mod tests {
             "REBAR_LOADED_DETILE", "REBAR_SDL", "REBAR_HDR_PAPER_WHITE", "REBAR_HDR_MAX_NITS",
             "REBAR_UPLOAD_ARENA_SHARED", "REBAR_UPLOAD_ARENA_AHEAD", "REBAR_HEAP_GROW_ONE", "REBAR_UPLOAD_HEAP_RETAIN",
             "REBAR_ASYNC_RESIDENT", "REBAR_MIPS_READ_POOL", "REBAR_TEXTURE_ALLOC_INFO_CACHE", "REBAR_TEXHEAP_FAST_SEARCH",
+            "REBAR_GEOMETRY_CHUNK_MB", "REBAR_GEOMETRY_FULLEST_FIRST",
+            "REBAR_FED_DIRECT", "REBAR_RT_TRANSIENT_POOL",
+            "REBAR_RT_COMPACT_SEGREGATE", "REBAR_RT_SCOPED_BARRIERS",
+            "REBAR_RT_PREBUILD_MEMO", "REBAR_INDIRECT_ADAPTIVE_SPLIT",
+            "REBAR_TEXTURE_ASYNC_UPLOAD", "REBAR_CARD_PRELUDE",
+            "REBAR_SAFECOPY_SSE2_CUTOFF", "REBAR_DSTORAGE_STARVATION_GUARD", "REBAR_OPUS_AVX2_SILK", "REBAR_HOT_FLAGS_CACHE",
+            "REBAR_THIN_BOOST_CAP_STREAMING", "REBAR_THIN_STEAL_SMALLEST", "REBAR_THIN_PREFIX_FLUSH",
+            "REBAR_STAGE_QUICK_META", "REBAR_COPY_SIMPLE_FAST_WRITE", "REBAR_COMPACT_TRANSIENT_CACHE",
+            "REBAR_EVIDENCE_TELEMETRY", "REBAR_EVIDENCE_INVENTORY", "REBAR_EVIDENCE_TEST_SOURCE_FALLBACK",
             "REBAR_CARD_HEAP_MB", "REBAR_TEX_BLOCK_MB", "REBAR_COMPACT_TIMING", "REBAR_COMPACT_TEXTURES",
+            "REBAR_PREPARE_FORCE_PIPELINES", "REBAR_WEATHER",
             "REBAR_PRELOAD", "REBAR_PRELOAD_FLUSH_S", "REBAR_KEEP_GRAPHICS_PIPELINES", "REBAR_KEEP_DRAWN_PIPELINES",
             "REBAR_KEEP_WORLD_LOAD", "REBAR_QUAD_PREWARM", "REBAR_QUAD_VARIANT_WAIT", "REBAR_PIPELINE_BLOBS_MEMORY_MB",
             "REBAR_PIPELINE_WAIT_MS", "REBAR_PIPELINE_HOLD_PRIORITY", "REBAR_WORKER_STACK_MB", "REBAR_LOG",
@@ -1008,6 +1082,7 @@ mod tests {
             "REBAR_DATA_DIR", "REBAR_TILES_AFTER_COPIES", "REBAR_COMPILER_GUARD", "REBAR_AMD_FAST_FP",
             "REBAR_SHADOW_SLABS", "REBAR_COPY_SLAB", "REBAR_DEFER_LISTS", "REBAR_ALLOCATOR_RESETS",
             "REBAR_DLSS_BIAS_MASK", "REBAR_ALIAS_SHARE", "REBAR_ALIAS_OWN", "REBAR_ALIAS_WHOLE", "REBAR_ALIAS_SHARE_MIN",
+            "REBAR_POOL_PACK", "REBAR_UHD_PACK", "REBAR_SWAP_BUFFERS", "REBAR_BUFFER_SEQ_ISOLATE", "REBAR_PLACED_UNMAP_EVICT",
             "REBAR_THIN_STREAM_YIELD", "REBAR_THIN_THREADS", "REBAR_THIN_EARLY_PRIORITY", "REBAR_THIN_LARGEST_FIRST", "REBAR_THIN_TRACE_MS",
             "REBAR_DRIVER_CACHE_TRIM", "REBAR_KEEP_MIN_FREE_MB", "REBAR_INFLATE_CACHE_MB", "REBAR_INFLATE_STATS", "REBAR_ARENA_KEEP",
             "REBAR_CAPTURE", "REBAR_CAPTURE_FULLRES", "REBAR_CAPTURE_WORLD", "REBAR_CAPTURE_WORLD_EVERY",
@@ -1015,8 +1090,10 @@ mod tests {
             "REBAR_REPLAY_CAPTURE", "REBAR_REPLAY_AFTER", "REBAR_REPLAY_LIVE", "REBAR_REPLAY_UNPACED",
             "REBAR_TABLE_REPLAY_CAPTURE", "REBAR_TABLE_REPLAY_AFTER",
             "REBAR_RR_FRESH_FRAMES", "REBAR_PSO_BIND_TRACE_US", "REBAR_PSO_PREBIND",
-            "REBAR_FRAME_RATE", "REBAR_MEM_LOG", "REBAR_LOG_FILE",
+            "REBAR_FRAME_RATE", "REBAR_FRAME_CATCH_UP", "REBAR_FLIP_REBASE", "REBAR_PRESENT_MAX_INFLIGHT",
+            "REBAR_MEM_LOG", "REBAR_LOG_FILE",
             "REBAR_TRANSITION_RUNS", "REBAR_COALESCE_LIST_BARRIERS",
+            "REBAR_SHARPENING", "REBAR_SHARPENER", "REBAR_SHARPEN_RCAS_TILE",
             "REBAR_DLSS_PATH", "REBAR_FSR_PATH", "REBAR_XESS_PATH",
             "REBAR_STRIPED_SWEEP", "REBAR_UPLOAD_TAILS",
             "REBAR_DISABLE_ECOQOS", "REBAR_PROMOTED_STAGE_CACHE",
@@ -1033,6 +1110,8 @@ mod tests {
             "REBAR_P11_SPLIT", "REBAR_RT_PHASE_BOOST",
             "REBAR_SEND_AS_PREPARED", "REBAR_SEND_AS_PREPARED_PARTS", "REBAR_SEND_AS_PREPARED_MIN_WEIGHT",
             "REBAR_SEND_AS_PREPARED_MAX_INFLIGHT",
+            "REBAR_SL_REFLEX_LIMIT", "REBAR_SL_REFLEX_MARKERS_OPT", "REBAR_SL_REFLEX_SLEEP",
+            "REBAR_D3D12_BG_MODE", "REBAR_REFLEX_WITH_XEFG", "REBAR_REFLEX_CPU_SLEEP",
         ] {
             let entries = with(key).unwrap_or_else(|| panic!("{key} invalidated the manifest"));
             assert_eq!(entries.get(&name(1)), Some(&name(2)));
@@ -1053,12 +1132,12 @@ mod tests {
     }
 
     #[test]
-    fn runtime_guards_and_splits_preserve_blob_and_manifest_identity() {
+    fn runtime_switches_preserve_blob_and_manifest_identity() {
         let base = parts();
         let bytes = encode(&base.identity(), vec![(name(1), name(2))]);
         for key in [
-            "REBAR_INSTANCE_LIST_GUARD", "REBAR_NR_DIRECT_LEGACY",
-            "REBAR_LIGHTING_SPLIT", "REBAR_P11_SPLIT",
+            "REBAR_INSTANCE_LIST_GUARD", "REBAR_RECORD_POOL", "REBAR_NR_DIRECT_LEGACY",
+            "REBAR_LIGHTING_SPLIT", "REBAR_P11_SPLIT", "REBAR_FRAME_CATCH_UP",
         ] {
             for spelling in [key.to_owned(), key.replace("REBAR_", "Rebar_")] {
                 assert!(!affects_blobs(OsStr::new(&spelling)));
@@ -1112,8 +1191,33 @@ mod tests {
     }
 
     #[test]
+    fn view_age_and_rtas_copy_barrier_preserve_the_warm_manifest() {
+        for name in ["REBAR_VIEW_AGE", "REBAR_RTAS_COPY_BARRIER"] {
+            assert!(RUNTIME_ONLY.contains(&name));
+            assert!(!affects_blobs(OsStr::new(name)));
+        }
+    }
+
+    #[test]
+    fn worker_counts_preserve_the_warm_manifest() {
+        // A warm start adds workers unless one of the first three asks for a
+        // count. Asking must not itself make the next start a cold one.
+        for name in [
+            "REBAR_PIPELINE_WORKERS", "REBAR_PRELOAD_THREADS", "REBAR_PRELOAD_CPU",
+            "REBAR_IN_WORLD_PIPELINE_WORKERS", "REBAR_PIPELINE_RECOVERY",
+        ] {
+            assert!(!affects_blobs(OsStr::new(name)), "{name}");
+        }
+    }
+
+    #[test]
     fn runtime_knobs_never_name_a_description_input() {
-        let inputs = rebar_shader::SWITCHES.iter().copied().chain(["REBAR_SHADER_REPLACE", "REBAR_PIPELINE_BLOBS"]);
+        let inputs = rebar_shader::SWITCHES
+            .iter()
+            .chain(rebar_shader::emit::key::LATER_SWITCHES)
+            .copied()
+            .filter(|&name| name != "REBAR_AMD_FAST_FP")
+            .chain(["REBAR_SHADER_REPLACE", "REBAR_PIPELINE_BLOBS"]);
         for input in inputs {
             assert!(affects_blobs(OsStr::new(input)), "{input} is left out of the identity");
             assert!(!RUNTIME_ONLY.contains(&input), "{input} is listed as runtime-only");

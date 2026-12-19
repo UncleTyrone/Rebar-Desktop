@@ -7,7 +7,7 @@ Start at the observable failure. Distinguish the launcher's child process, the r
 | Launch and configuration | [Frontend](../../launcher/src) and [Tauri backend](../../launcher/src-tauri/src) | Child arguments and environment in process.rs, standalone CLI in apps/rebar/src, persisted defaults and every translation |
 | Game startup | [Application](../../apps/rebar/src) and [loader](../../crates/rebar-loader/src) | Supported image checks, patch refusal and normal teardown |
 | Controls | [GameInput](../../crates/rebar-hle/src/modules/gameinput.rs) and its mnk module | [Prompt inversion](../../crates/rebar-game/src/prompts.rs), seat and layout, held input, focus changes, physical controllers |
-| Settings and F10 | [Game settings](../../crates/rebar-game/src/settings.rs) | Launcher defaults, serialization, live versus restart-only changes |
+| Settings and F10 | [Game settings](../../crates/rebar-game/src/settings.rs) and [F10 tabs and labels](../../crates/rebar-hle/src/settings/menu/catalog.rs) | [Launcher labels](../../launcher/src/pages/settings/copy.ts), localization, defaults, serialization, live versus restart-only changes |
 | Storage and saves | [Service implementations](../../crates/rebar-hle/src/modules) | Provider discovery, async completion, shutdown, launcher import and recovery |
 | Rendering | [GPU host](../../crates/rebar-gpu/src/host.rs) and [recording](../../crates/rebar-gpu/src/draw.rs) | Queue ordering, descriptors, residency, fence completion, optional paths and device removal |
 | Translation and replacements | [Translator](../../crates/rebar-shader/src) and [replacement sources](../../shaders/replace) | Offline and live pipelines, adapter selection, wave width, manifest and packaging |
