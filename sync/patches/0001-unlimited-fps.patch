@@ -1,8 +1,8 @@
 diff --git a/crates/larp-gpu/src/dlssfg.rs b/crates/larp-gpu/src/dlssfg.rs
-index af0c54bcb..aae46082f 100644
+index d540425..f7a9e44 100644
 --- a/crates/larp-gpu/src/dlssfg.rs
 +++ b/crates/larp-gpu/src/dlssfg.rs
-@@ -2768,9 +2768,8 @@ fn pacer(host: &'static Host) {
+@@ -2849,9 +2849,8 @@ fn pacer(host: &'static Host) {
      }
  }
  
@@ -13,7 +13,7 @@ index af0c54bcb..aae46082f 100644
  pub(crate) fn report(frames: f64) {
      static LAST: Mutex<Option<Instant>> = Mutex::new(None);
      let seconds = held(&LAST).replace(Instant::now()).map_or(0.0, |last| last.elapsed().as_secs_f64());
-@@ -2794,7 +2793,7 @@ pub(crate) fn report(frames: f64) {
+@@ -2875,7 +2874,7 @@ pub(crate) fn report(frames: f64) {
          generated_successes = take(&GENERATED_PRESENTED), statuses = take(&STATUS),
          errors = take(&ERRORS), resize_canceled = take(&CANCELED), undelivered = take(&UNDELIVERED),
          "FSR presentation outcomes");
@@ -23,31 +23,38 @@ index af0c54bcb..aae46082f 100644
           it, {:.1} of the title's frames; per frame of the title {:.2} input copies, {:.2} presented as they are \
           for no submitted dispatch, {:.2} for no camera, {:.2} read back at once, {:.2} failed with DLSS and \
 diff --git a/crates/larp-gpu/src/frame.rs b/crates/larp-gpu/src/frame.rs
-index e0b34004f..77fa43f8d 100644
+index 5ee47fd..402be70 100644
 --- a/crates/larp-gpu/src/frame.rs
 +++ b/crates/larp-gpu/src/frame.rs
-@@ -64,7 +64,11 @@ fn wait_until(deadline: Instant, mut now: impl FnMut() -> Instant, sleep: impl F
+@@ -71,13 +71,17 @@ struct Clock {
  
- struct Clock {
-     start: Instant,
+ /// Mip streaming samples the shared cap. Each event tracks its own phase.
+ struct Timer {
 +    /// What the clock ticks at: `base`, or longer while frame generation
 +    /// would show more than [`OUTPUT_CEILING_FPS`] pictures a second.
      interval: Duration,
 +    /// The interval the title and the frame-rate cap give.
 +    base: Duration,
-     /// The tick number at `start` (ticks go on across interval changes).
-     first: u64,
+     clocks: [Clock; LAST.len()],
  }
-@@ -122,7 +126,7 @@ impl FrameClock {
-     fn restart(&mut self, interval: Duration) {
-         // A new interval starts from now, after the last tick handed out.
-         let first = LAST.iter().map(|t| t.load(Ordering::Relaxed)).max().unwrap_or(0);
--        self.timer = Some(Clock { start: Instant::now(), interval, first });
-+        self.timer = Some(Clock { start: Instant::now(), interval, base: interval, first });
-     }
  
-     fn effective_interval_us(&self, asked_us: u32, frame: u64) -> Duration {
-@@ -163,6 +167,18 @@ pub(crate) extern "system" fn set_interval(
+ impl Timer {
+     fn new(start: Instant, interval: Duration, first: u64) -> Self {
+-        Self { interval, clocks: [Clock { start, first }; LAST.len()] }
++        Self { interval, base: interval, clocks: [Clock { start, first }; LAST.len()] }
+     }
+ }
+ 
+@@ -160,7 +164,7 @@ impl FrameClock {
+ 
+     fn apply_title_interval(&mut self, asked_us: u32, frame: u64) -> Duration {
+         let interval = self.effective_interval_us(asked_us, frame);
+-        if self.timer.as_ref().is_none_or(|clock| clock.interval != interval) {
++        if self.timer.as_ref().is_none_or(|clock| clock.base != interval) {
+             self.restart(interval);
+         }
+         interval
+@@ -219,6 +223,18 @@ pub(crate) extern "system" fn set_interval(
      S_OK
  }
  
@@ -66,32 +73,33 @@ index e0b34004f..77fa43f8d 100644
  #[cfg(feature = "replay")]
  fn unpaced() -> bool {
      static ACTIVE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-@@ -248,7 +264,23 @@ pub(crate) extern "system" fn wait(
-     let (start, elapsed, interval, first, previous) = {
+@@ -362,6 +378,25 @@ pub(crate) extern "system" fn wait(
          let mut clock = clock();
          let now = Instant::now();
--        let c = clock.timer.get_or_insert(Clock { start: now, interval: SIXTIETH, first: 0 });
-+        let c = clock.timer.get_or_insert(Clock { start: now, interval: SIXTIETH, base: SIXTIETH, first: 0 });
+         let timer = clock.timer_at(now);
 +        // Frame generation shows `1 + generated` pictures to each of the title's
 +        // frames: its clock slows so that they stay within the ceiling (in the
 +        // menus too, where the title would otherwise run at thousands a second).
-+        let wanted = output_limited(c.base, crate::dlssfg::generated_each());
-+        if wanted != c.interval {
++        let wanted = output_limited(timer.base, crate::dlssfg::generated_each());
++        if wanted != timer.interval {
 +            tracing::info!(
-+                base = ?c.base,
++                base = ?timer.base,
 +                interval = ?wanted,
 +                ceiling_fps = OUTPUT_CEILING_FPS,
 +                generated_each = crate::dlssfg::generated_each(),
 +                "frame interval: capped for frame generation's output ceiling"
 +            );
-+            c.start = now;
-+            c.interval = wanted;
-+            c.first = LAST.iter().map(|t| t.load(Ordering::Relaxed)).max().unwrap_or(0);
++            let first = LAST.iter().map(|t| t.load(Ordering::Relaxed)).max().unwrap_or(0);
++            timer.interval = wanted;
++            for event in &mut timer.clocks {
++                event.start = now;
++                event.first = first;
++            }
 +        }
-         (c.start, now.saturating_duration_since(c.start), c.interval, c.first, last(kind).load(Ordering::Relaxed))
-     };
-     let limit = Duration::from_millis(u64::from(timeout_ms));
-@@ -458,4 +490,13 @@ mod tests {
+         let interval = timer.interval;
+         let c = &mut timer.clocks[index];
+         let previous = LAST[index].load(Ordering::Relaxed);
+@@ -797,4 +832,13 @@ mod tests {
          assert_eq!(clock.effective_interval_us(16_667, 304), Duration::from_millis(25));
          assert_eq!(clock.effective_interval_us(16_667, 309), SIXTIETH);
      }
@@ -106,10 +114,10 @@ index e0b34004f..77fa43f8d 100644
 +    }
  }
 diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
-index d61ae0ea1..e1a466a56 100644
+index 9b57c63..513c695 100644
 --- a/crates/larp-gpu/src/host.rs
 +++ b/crates/larp-gpu/src/host.rs
-@@ -17279,7 +17279,6 @@ fn hitch_copy_samples_straddle_the_second_counter_reset() {
+@@ -18204,7 +18204,6 @@ fn hitch_copy_samples_straddle_the_second_counter_reset() {
  struct Meter {
      since: std::time::Instant,
      frames: u32,
@@ -117,7 +125,7 @@ index d61ae0ea1..e1a466a56 100644
      copy_stats_frames: u64,
      drawn: u64,
      logged: std::time::Instant,
-@@ -17301,7 +17300,6 @@ impl Meter {
+@@ -18233,7 +18232,6 @@ impl Meter {
          Meter {
              since: now,
              frames: 0,
@@ -125,7 +133,7 @@ index d61ae0ea1..e1a466a56 100644
              copy_stats_frames: 0,
              drawn: crate::draw::drawn(),
              logged: now,
-@@ -17411,10 +17409,7 @@ impl Meter {
+@@ -18349,10 +18347,7 @@ impl Meter {
          #[cfg(feature = "diagnostics")]
          crate::copystat::presented();
          self.frames += 1;
@@ -137,7 +145,7 @@ index d61ae0ea1..e1a466a56 100644
          self.plots.frame();
          crate::list::thin_frame(now);
          crate::overlay::perf::frame();
-@@ -17732,6 +17727,16 @@ impl Meter {
+@@ -18675,6 +18670,16 @@ impl Meter {
                  making = crate::pipeline::making(),
              );
              crate::cardzones::report();
