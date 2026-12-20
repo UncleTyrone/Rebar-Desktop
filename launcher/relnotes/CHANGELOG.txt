@@ -36,7 +36,7 @@ IMPROVED
   * Every page opens at once and fills in as its content is ready. Game Settings builds its rows in small batches, Mods and Photos load in the background, and release notes appear card by card.
   * Tool commands and runtime checks keep the window responsive instead of blocking clicks and minimize.
   * Game Settings shows Profile and VRAM Fit above the category chips.
-  * A build no longer gets its own copy of VISE's plugins, profiles and scripts: those folders are links to Rebar\mods, so the files run from there. xinput1_4.dll and the other VISE runtime files that Windows needs beside rebar.exe are hard links to Rebar\mods\vise when the build is on the same drive, and copies otherwise. An older build folder with copies is converted, and anything only it had is kept in Rebar\mods.
+  * Each build folder gets its own copy of what is in Rebar\mods, not links to it: plugins, profiles and scripts are real folders, loose .dll and .asi mods and their .ini files are copied into its mods folder, and VISE's xinput1_4.dll and the other runtime files sit beside rebar.exe. The copy is refreshed at launch and when you open Mods. A mod removed from Rebar\mods is removed from the build, a file you add to the build is taken into Rebar\mods, and an older build folder that still has links is converted without losing anything.
   * Start-up questions, such as missing runtimes, wait until the intro and the first page are done instead of opening over them.
   * Dialogs fade in smoothly, without the dark box around them, and no longer clip their shadow.
 

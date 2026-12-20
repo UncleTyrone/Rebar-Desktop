@@ -319,24 +319,48 @@ try {
     Sync-RebarManagedMods $nextExe
     Assert-True ([IO.File]::Exists([IO.Path]::Combine($nextDir, "xinput1_4.dll"))) "the next build receives VISE from Rebar\mods"
     Assert-True ([IO.File]::Exists([IO.Path]::Combine($nextDir, "plugins", "community-hook.asi"))) "user plugins survive with the managed install"
-    # The files run from Rebar\mods: the build folder holds links, not a second copy.
-    Assert-True (Test-NtfsJunction ([IO.Path]::Combine($nextDir, "plugins"))) "the build's plugins folder is a link to Rebar\mods\plugins"
-    Assert-True (Test-NtfsJunction ([IO.Path]::Combine($nextDir, "scripts"))) "the build's scripts folder is a link to Rebar\mods\scripts"
+    # The build folder holds real copies of Rebar\mods, not links to it.
+    Assert-False (Test-NtfsJunction ([IO.Path]::Combine($nextDir, "plugins"))) "the build's plugins folder is a real folder"
+    Assert-False (Test-NtfsJunction ([IO.Path]::Combine($nextDir, "scripts"))) "the build's scripts folder is a real folder"
+    Assert-True ([IO.File]::Exists((Get-RebarModsCloneMarker $nextDir))) "the build records what it was given"
+    # A folder that is still a link from an earlier version becomes a real copy and the store keeps its files.
+    $linkDir = [IO.Path]::Combine($tmp, "keep-link")
+    [void][IO.Directory]::CreateDirectory($linkDir)
+    [IO.File]::WriteAllText([IO.Path]::Combine($linkDir, "rebar.exe"), "rebar")
+    [void](New-NtfsJunction ([IO.Path]::Combine($linkDir, "plugins")) (Get-RebarPluginsStoreDir))
+    Sync-RebarManagedMods ([IO.Path]::Combine($linkDir, "rebar.exe"))
+    Assert-False (Test-NtfsJunction ([IO.Path]::Combine($linkDir, "plugins"))) "a leftover plugins link is replaced by a real folder"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($linkDir, "plugins", "community-hook.asi"))) "and the real folder holds the plugins"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "community-hook.asi"))) "while Rebar\mods keeps them"
     $storeXinput = [IO.Path]::Combine((Get-RebarViseStoreDir), "xinput1_4.dll")
-    Assert-True ((Get-RebarFileIdentity $storeXinput) -ne "" -and (Get-RebarFileIdentity $storeXinput) -eq (Get-RebarFileIdentity ([IO.Path]::Combine($nextDir, "xinput1_4.dll")))) "the build's xinput1_4.dll is the very file in Rebar\mods\vise"
-    [IO.File]::WriteAllText([IO.Path]::Combine($nextDir, "plugins", "added-in-build.asi"), "asi")
-    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "added-in-build.asi"))) "a plugin added through the build folder lands in Rebar\mods"
+    Assert-True ([IO.File]::ReadAllText([IO.Path]::Combine($nextDir, "xinput1_4.dll")) -eq [IO.File]::ReadAllText($storeXinput)) "the build's xinput1_4.dll matches Rebar\mods\vise"
+    # Loose mods and their .ini are copied into the build's own mods folder.
+    $modsRootDir = Get-RebarModsRoot
+    [IO.File]::WriteAllText([IO.Path]::Combine($modsRootDir, "loose-mod.asi"), "asi")
+    [IO.File]::WriteAllText([IO.Path]::Combine($modsRootDir, "loose-mod.ini"), "Gear = 1")
     Sync-RebarManagedMods $nextExe
-    Assert-True (Test-NtfsJunction ([IO.Path]::Combine($nextDir, "plugins"))) "syncing again keeps the link"
-    # A build folder from before (real copies) is converted without losing what only it had.
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($nextDir, "mods", "loose-mod.asi"))) "a loose .asi in Rebar\mods is copied into the build's mods folder"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($nextDir, "mods", "loose-mod.ini"))) "and so is its .ini"
+    # Removing a mod from Rebar\mods removes the copy; a file the user adds to the build is taken into Rebar\mods.
+    [IO.File]::Delete([IO.Path]::Combine($modsRootDir, "loose-mod.asi"))
+    [IO.File]::Delete([IO.Path]::Combine($modsRootDir, "loose-mod.ini"))
+    [IO.File]::Delete([IO.Path]::Combine((Get-RebarPluginsStoreDir), "community-hook.asi"))
+    [IO.File]::WriteAllText([IO.Path]::Combine($nextDir, "plugins", "added-in-build.asi"), "asi")
+    Sync-RebarManagedMods $nextExe
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine($nextDir, "mods", "loose-mod.asi"))) "a mod removed from Rebar\mods is removed from the build"
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine($nextDir, "plugins", "community-hook.asi"))) "a removed plugin is removed from the build too"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "added-in-build.asi"))) "a plugin added in the build folder lands in Rebar\mods"
+    [IO.File]::WriteAllText([IO.Path]::Combine((Get-RebarPluginsStoreDir), "community-hook.asi"), "asi")
+    Sync-RebarManagedMods $nextExe
+    # A build folder from before (real copies, no record) keeps what only it had.
     $oldDir = [IO.Path]::Combine($tmp, "keep-old")
     [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($oldDir, "plugins"))
     [IO.File]::WriteAllText([IO.Path]::Combine($oldDir, "rebar.exe"), "rebar")
     [IO.File]::WriteAllText([IO.Path]::Combine($oldDir, "plugins", "only-in-old-build.asi"), "asi")
     Sync-RebarManagedMods ([IO.Path]::Combine($oldDir, "rebar.exe"))
-    Assert-True (Test-NtfsJunction ([IO.Path]::Combine($oldDir, "plugins"))) "an old copied plugins folder becomes a link"
     Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "only-in-old-build.asi"))) "a file only the old copy had is kept in Rebar\mods"
-    foreach ($d in @($oldDir, $nextDir)) {
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($oldDir, "plugins", "community-hook.asi"))) "and the old folder receives the current plugins"
+    foreach ($d in @($oldDir, $nextDir, $linkDir)) {
         foreach ($sub in @("plugins", "profiles", "scripts")) { [void](Remove-NtfsJunction ([IO.Path]::Combine($d, $sub))) }
     }
     $nextApp = @{ Settings = [pscustomobject]@{ Exe = $nextExe } }

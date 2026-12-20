@@ -80,11 +80,18 @@ function Test-RebarModFileSame([string]$Left, [string]$Right) {
     } catch { return $false }
 }
 
-function Copy-RebarModFile([string]$Source, [string]$Dest) {
+function Copy-RebarModFile([string]$Source, [string]$Dest, [bool]$NewerOnly = $false) {
     if (-not [IO.File]::Exists($Source)) { return $false }
     if ((Get-Command -Name Test-IsLinkedPath -CommandType Function -ErrorAction SilentlyContinue) -and (Test-IsLinkedPath $Source)) { return $false }
     $dir = [IO.Path]::GetDirectoryName($Dest)
     if ($dir -ne "" -and -not [IO.Directory]::Exists($dir)) { [void][IO.Directory]::CreateDirectory($dir) }
+    if ([IO.File]::Exists($Dest)) {
+        # A copy keeps the source's time, so the same time and size is the same file: no need to hash it.
+        $si = New-Object IO.FileInfo $Source
+        $di = New-Object IO.FileInfo $Dest
+        if ($si.Length -eq $di.Length -and $si.LastWriteTimeUtc -eq $di.LastWriteTimeUtc) { return $true }
+        if ($NewerOnly -and $si.LastWriteTimeUtc -le $di.LastWriteTimeUtc) { return $true }
+    }
     if ([IO.File]::Exists($Dest) -and (Test-RebarModFileSame $Source $Dest)) { return $true }
     $last = $null
     for ($i = 0; $i -lt 10; $i++) {
@@ -102,16 +109,96 @@ function Copy-RebarModFile([string]$Source, [string]$Dest) {
     $false
 }
 
-function Copy-RebarModTree([string]$Source, [string]$Dest) {
+function Copy-RebarModTree([string]$Source, [string]$Dest, [bool]$NewerOnly = $false) {
     if (-not [IO.Directory]::Exists($Source)) { return 0 }
     if ((Get-Command -Name Test-IsLinkedPath -CommandType Function -ErrorAction SilentlyContinue) -and (Test-IsLinkedPath $Source)) { return 0 }
     [void][IO.Directory]::CreateDirectory($Dest)
     $n = 0
     foreach ($file in @([IO.Directory]::GetFiles($Source))) {
-        if (Copy-RebarModFile $file ([IO.Path]::Combine($Dest, [IO.Path]::GetFileName($file)))) { $n++ }
+        if (Copy-RebarModFile $file ([IO.Path]::Combine($Dest, [IO.Path]::GetFileName($file))) $NewerOnly) { $n++ }
     }
     foreach ($dir in @([IO.Directory]::GetDirectories($Source))) {
-        $n += Copy-RebarModTree $dir ([IO.Path]::Combine($Dest, [IO.Path]::GetFileName($dir)))
+        $n += Copy-RebarModTree $dir ([IO.Path]::Combine($Dest, [IO.Path]::GetFileName($dir))) $NewerOnly
+    }
+    $n
+}
+
+# ---------------------------------------------------------------- Build folder clone of Rebar\mods
+# Each build folder holds real copies of what is in Rebar\mods (plugins, profiles, scripts, and the loose
+# .dll/.asi/.ini files under mods\), not links to it. rebar-mods.sync beside rebar.exe lists what the last sync
+# placed there, so a file removed from Rebar\mods is removed from the build too, and a file the user dropped
+# into the build folder is taken into Rebar\mods.
+
+function Get-RebarModsCloneMarker([string]$ExeDir) {
+    [IO.Path]::Combine($ExeDir, "rebar-mods.sync")
+}
+
+function Test-RebarModsClone([string]$ExeDir) {
+    ($ExeDir -ne "") -and [IO.File]::Exists((Get-RebarModsCloneMarker $ExeDir))
+}
+
+function Get-RebarModCloneFiles([string]$Root, [bool]$Recurse) {
+    # relative path (lower case) -> @{ Rel; Path }. Linked folders and files are not followed.
+    $map = @{}
+    if (-not [IO.Directory]::Exists($Root)) { return $map }
+    $stack = New-Object 'System.Collections.Generic.Stack[string]'
+    $stack.Push($Root)
+    while ($stack.Count -gt 0) {
+        $dir = $stack.Pop()
+        foreach ($f in @([IO.Directory]::GetFiles($dir))) {
+            if (Test-IsLinkedPath $f) { continue }
+            $rel = $f.Substring($Root.Length).TrimStart('\')
+            $map[$rel.ToLowerInvariant()] = @{ Rel = $rel; Path = $f }
+        }
+        if ($Recurse) {
+            foreach ($d in @([IO.Directory]::GetDirectories($dir))) {
+                if (-not (Test-IsLinkedPath $d)) { $stack.Push($d) }
+            }
+        }
+    }
+    $map
+}
+
+function Sync-RebarModClone([string]$Store, [string]$Dest, [string]$Tag, [bool]$Recurse, $Previous, $Keep) {
+    # Makes $Dest a copy of $Store. A file in both that differs: the newer one wins, so an edit made in the
+    # build folder (a tuned .ini) is kept. A file only in $Dest: removed when the last sync put it there and
+    # Rebar\mods no longer has it, else taken into Rebar\mods. Returns the number of files written.
+    if (-not [IO.Directory]::Exists($Store)) { return 0 }
+    if (Test-NtfsJunction $Dest) {
+        try { [void](Remove-NtfsJunction $Dest) } catch { return 0 }
+    }
+    if ([IO.File]::Exists($Dest)) { return 0 }
+    [void][IO.Directory]::CreateDirectory($Dest)
+    $storeFull = [IO.Path]::GetFullPath($Store).TrimEnd('\')
+    $destFull = [IO.Path]::GetFullPath($Dest).TrimEnd('\')
+    $s = Get-RebarModCloneFiles $storeFull $Recurse
+    $d = Get-RebarModCloneFiles $destFull $Recurse
+    $n = 0
+    foreach ($key in @($s.Keys)) {
+        $sp = [string]$s[$key].Path
+        $dp = if ($d.ContainsKey($key)) { [string]$d[$key].Path } else { [IO.Path]::Combine($destFull, [string]$s[$key].Rel) }
+        try {
+            if ([IO.File]::Exists($dp)) {
+                $si = New-Object IO.FileInfo $sp
+                $di = New-Object IO.FileInfo $dp
+                if ($si.Length -eq $di.Length -and $si.LastWriteTimeUtc -eq $di.LastWriteTimeUtc) { }
+                elseif ($di.LastWriteTimeUtc -gt $si.LastWriteTimeUtc.AddSeconds(2)) { if (Copy-RebarModFile $dp $sp) { $n++ } }
+                elseif (Copy-RebarModFile $sp $dp) { $n++ }
+            } elseif (Copy-RebarModFile $sp $dp) { $n++ }
+        } catch { }
+        [void]$Keep.Add("$Tag/$key")
+    }
+    foreach ($key in @($d.Keys)) {
+        if ($s.ContainsKey($key)) { continue }
+        $dp = [string]$d[$key].Path
+        if ($Previous.Contains("$Tag/$key")) {
+            try { [IO.File]::Delete($dp) } catch { [void]$Keep.Add("$Tag/$key") }
+        } else {
+            try {
+                if (Copy-RebarModFile $dp ([IO.Path]::Combine($storeFull, [string]$d[$key].Rel))) { $n++ }
+                [void]$Keep.Add("$Tag/$key")
+            } catch { }
+        }
     }
     $n
 }
@@ -133,23 +220,27 @@ function Import-RebarModsFromExeDir([string]$ExeDir) {
     $hasVise = ([IO.File]::Exists([IO.Path]::Combine($ExeDir, "xinput1_4.dll"))) -and ([IO.File]::Exists([IO.Path]::Combine($ExeDir, "vise_core.dll")))
     if ($hasVise) {
         foreach ($name in @(Get-RebarViseRuntimeNames)) {
-            if (Copy-RebarModFile ([IO.Path]::Combine($ExeDir, $name)) ([IO.Path]::Combine($viseStore, $name))) { $n++ }
+            if (Copy-RebarModFile ([IO.Path]::Combine($ExeDir, $name)) ([IO.Path]::Combine($viseStore, $name)) $true) { $n++ }
         }
-        $n += Copy-RebarModTree ([IO.Path]::Combine($ExeDir, "plugins")) (Get-RebarPluginsStoreDir)
-        $n += Copy-RebarModTree ([IO.Path]::Combine($ExeDir, "profiles")) (Get-RebarProfilesStoreDir)
-        $n += Copy-RebarModTree ([IO.Path]::Combine($ExeDir, "scripts")) (Get-RebarScriptsStoreDir)
+        # A build folder Rebar already clones into is kept in step by Sync-RebarManagedMods; only a folder it has
+        # not cloned into yet (an older install) is read here, and only files newer than Rebar\mods' own.
+        if (-not (Test-RebarModsClone $ExeDir)) {
+            $n += Copy-RebarModTree ([IO.Path]::Combine($ExeDir, "plugins")) (Get-RebarPluginsStoreDir) $true
+            $n += Copy-RebarModTree ([IO.Path]::Combine($ExeDir, "profiles")) (Get-RebarProfilesStoreDir) $true
+            $n += Copy-RebarModTree ([IO.Path]::Combine($ExeDir, "scripts")) (Get-RebarScriptsStoreDir) $true
+        }
         $hook = [IO.Path]::Combine($ExeDir, "ViceHook.dll")
-        if ([IO.File]::Exists($hook)) { [void](Copy-RebarModFile $hook ([IO.Path]::Combine($modsRoot, "ViceHook.dll"))) }
+        if ([IO.File]::Exists($hook)) { [void](Copy-RebarModFile $hook ([IO.Path]::Combine($modsRoot, "ViceHook.dll")) $true) }
     }
     $besideMods = [IO.Path]::Combine($ExeDir, "mods")
-    if ([IO.Directory]::Exists($besideMods)) {
+    if ([IO.Directory]::Exists($besideMods) -and -not (Test-RebarModsClone $ExeDir)) {
         foreach ($file in @([IO.Directory]::GetFiles($besideMods))) {
             $leaf = [IO.Path]::GetFileName($file)
             $name = $leaf
             if ($name.EndsWith(".off", [StringComparison]::OrdinalIgnoreCase)) { $name = $name.Substring(0, $name.Length - 4) }
             $ext = [IO.Path]::GetExtension($name).ToLowerInvariant()
             if (@(".dll", ".asi") -notcontains $ext) { continue }
-            if (Copy-RebarModFile $file ([IO.Path]::Combine($modsRoot, $leaf))) { $n++ }
+            if (Copy-RebarModFile $file ([IO.Path]::Combine($modsRoot, $leaf)) $true) { $n++ }
         }
     }
     $n
@@ -264,56 +355,15 @@ function Copy-RebarModTreeMissing([string]$Source, [string]$Dest) {
     $n
 }
 
-function Set-RebarModDirLink([string]$Store, [string]$Dest) {
-    # The build folder's plugins, profiles or scripts folder IS the one in Rebar\mods: a junction, not a copy, so
-    # the files live and run from Rebar\mods and nothing is duplicated per build. When a junction cannot be made
-    # (not NTFS, a locked folder) the folder is copied as before. Returns "link" or "copy".
-    if (-not [IO.Directory]::Exists($Store)) { return "none" }
-    if ([IO.Directory]::Exists($Dest) -and (Test-NtfsJunction $Dest)) {
-        $now = ""
-        try { $now = [string](@((Get-Item -LiteralPath $Dest -Force).Target)[0]) } catch { }
-        $a = $now.TrimEnd('\').ToLowerInvariant()
-        $b = $Store.TrimEnd('\').ToLowerInvariant()
-        if ($a -eq $b -or $a -eq ("\??\" + $b)) { return "link" }
-        try { [void](Remove-NtfsJunction $Dest) } catch { return "copy" }
-    } elseif ([IO.Directory]::Exists($Dest)) {
-        # An earlier copy: keep what only it has, then replace it.
-        try {
-            [void](Copy-RebarModTreeMissing $Dest $Store)
-            [IO.Directory]::Delete($Dest, $true)
-        } catch {
-            [void](Copy-RebarModTree $Store $Dest)
-            return "copy"
-        }
-    } elseif ([IO.File]::Exists($Dest)) {
-        return "copy"
-    }
-    try {
-        [void](New-NtfsJunction $Dest $Store)
-        return "link"
-    } catch {
-        [void](Copy-RebarModTree $Store $Dest)
-        return "copy"
-    }
-}
-
 function Set-RebarModFileLink([string]$Source, [string]$Dest) {
     # A VISE runtime file (xinput1_4.dll, vise_core.dll, ...) must sit beside rebar.exe for Windows to find it.
-    # It is a hard link to the file in Rebar\mods when both are on one volume (one file, not two), else a copy.
+    # It is a copy of the file in Rebar\mods\vise. An older hard link is turned into a copy of its own.
     if (-not [IO.File]::Exists($Source)) { return $false }
     $id = Get-RebarFileIdentity $Source
-    if ($id -ne "" -and (Get-RebarFileIdentity $Dest) -eq $id) { return $true }
-    if ([IO.File]::Exists($Dest)) {
-        try { [IO.File]::Delete($Dest) } catch { return (Copy-RebarModFile $Source $Dest) }   # in use: keep it, as before
+    if ($id -ne "" -and [IO.File]::Exists($Dest) -and (Get-RebarFileIdentity $Dest) -eq $id) {
+        try { [IO.File]::Delete($Dest) } catch { return $true }   # in use: it is the right file, leave it
     }
-    $dir = [IO.Path]::GetDirectoryName($Dest)
-    if ($dir -ne "" -and -not [IO.Directory]::Exists($dir)) { [void][IO.Directory]::CreateDirectory($dir) }
-    try {
-        [void](New-Item -ItemType HardLink -Path $Dest -Target $Source -ErrorAction Stop)
-        return $true
-    } catch {
-        return (Copy-RebarModFile $Source $Dest)
-    }
+    Copy-RebarModFile $Source $Dest
 }
 
 function Sync-RebarManagedMods([string]$Exe = "") {
@@ -361,13 +411,32 @@ function Sync-RebarManagedMods([string]$Exe = "") {
         foreach ($name in @(Get-RebarViseRuntimeNames)) {
             [void](Set-RebarModFileLink ([IO.Path]::Combine((Get-RebarViseStoreDir), $name)) ([IO.Path]::Combine($exeDir, $name)))
         }
-        [void](Set-RebarModDirLink (Get-RebarPluginsStoreDir) ([IO.Path]::Combine($exeDir, "plugins")))
-        [void](Set-RebarModDirLink (Get-RebarProfilesStoreDir) ([IO.Path]::Combine($exeDir, "profiles")))
-        [void](Set-RebarModDirLink (Get-RebarScriptsStoreDir) ([IO.Path]::Combine($exeDir, "scripts")))
+        $trees = @(
+            @{ Store = (Get-RebarPluginsStoreDir); Dest = "plugins" }
+            @{ Store = (Get-RebarProfilesStoreDir); Dest = "profiles" }
+            @{ Store = (Get-RebarScriptsStoreDir); Dest = "scripts" }
+        )
     } elseif ([IO.Directory]::Exists((Get-RebarScriptsStoreDir))) {
-        [void](Set-RebarModDirLink (Get-RebarScriptsStoreDir) ([IO.Path]::Combine($exeDir, "scripts")))
-        [void](Set-RebarModDirLink (Get-RebarPluginsStoreDir) ([IO.Path]::Combine($exeDir, "plugins")))
+        $trees = @(
+            @{ Store = (Get-RebarScriptsStoreDir); Dest = "scripts" }
+            @{ Store = (Get-RebarPluginsStoreDir); Dest = "plugins" }
+        )
+    } else {
+        $trees = @()
     }
+    # The build folder gets its own copy of Rebar\mods: plugins, profiles, scripts, and the loose mod files
+    # under mods\ (.dll, .asi and their .ini), so whatever looks beside rebar.exe finds them.
+    $previous = New-Object 'System.Collections.Generic.HashSet[string]'
+    $marker = Get-RebarModsCloneMarker $exeDir
+    if ([IO.File]::Exists($marker)) {
+        foreach ($line in @([IO.File]::ReadAllLines($marker))) { if ($line.Trim() -ne "") { [void]$previous.Add($line.Trim()) } }
+    }
+    $keep = New-Object 'System.Collections.Generic.HashSet[string]'
+    foreach ($tree in $trees) {
+        [void](Sync-RebarModClone ([string]$tree.Store) ([IO.Path]::Combine($exeDir, [string]$tree.Dest)) ([string]$tree.Dest) $true $previous $keep)
+    }
+    [void](Sync-RebarModClone (Get-RebarModsRoot) ([IO.Path]::Combine($exeDir, "mods")) "mods" $false $previous $keep)
+    try { [IO.File]::WriteAllLines($marker, [string[]]@($keep | Sort-Object)) } catch { }
 }
 
 function Remove-RebarViseStore {
