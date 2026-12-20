@@ -4452,8 +4452,8 @@ function Invoke-UiGameF1TopicChecked($App, $Control, $Info) {
     $topic = [string]$Control.Tag
     if ($topic -eq "") { return }
     $App.GameF1Topic = $topic
+    # The page keeps its scroll position when a topic chip is picked.
     Set-GameF1PageVisible $App ([string]$App.GameF1Page) -AnimateTopicPill
-    if ($App.El.ContainsKey("PageGameScroll")) { $App.El.PageGameScroll.ScrollToTop() }
 }
 
 function Set-GameF1PageVisible($App, [string]$Page, [switch]$AnimatePill, [switch]$AnimateTopicPill) {
