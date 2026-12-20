@@ -358,6 +358,39 @@ try {
     Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "AsiMod.asi"))) "an .asi installs into plugins under its real name"
     Assert-Equal ((Get-RebarPluginsStoreDir).TrimEnd('\')) ([string]$asiInst.TargetDir).TrimEnd('\') "and reports plugins as where it landed"
     [void](Remove-InstalledModByManifest "asi-mod")
+    # Leonida Exchange: the zip carries its own VISE runtime (xinput1_4.dll ...). Only the mod's files are placed.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $lxZip = [IO.Path]::Combine($tmp, "lx.zip")
+    if ([IO.File]::Exists($lxZip)) { [IO.File]::Delete($lxZip) }
+    $lxOut = [System.IO.Compression.ZipFile]::Open($lxZip, "Create")
+    try {
+        foreach ($name in @("runtime/xinput1_4.dll", "runtime/vise_core.dll", "runtime/vise-luau.asi", "runtime/plugins/vise-mnk.asi", "runtime/plugins/LeonidaExchange.asi", "runtime/mods/LeonidaViseVodka.dll")) {
+            $en = $lxOut.CreateEntry("Leonida-Exchange/$name")
+            $st = $en.Open(); try { $st.Write($bytes, 0, $bytes.Length) } finally { $st.Dispose() }
+        }
+        foreach ($name in @("scripts/leonida_exchange.luau", "scripts/lib/lx_market.luau", "scripts/lib/lx_buy.wav", "scripts/leonida_exchange/icon.png", "docs/screens/chart.png", "runtime/profiles/1.0.2.1.json")) {
+            $en = $lxOut.CreateEntry("Leonida-Exchange/$name")
+            $w = New-Object IO.StreamWriter ($en.Open()); try { $w.Write("x") } finally { $w.Dispose() }
+        }
+    } finally { $lxOut.Dispose() }
+    $lxInst = Install-ModArchiveOrFile $lxZip $modsRootDir "leonida-exchange" "Leonida Exchange" "v1.2.4" "unit" $false "" $false "Leonida-Exchange-1.2.4-win64.zip"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "LeonidaExchange.asi"))) "Leonida Exchange's plugin goes into plugins"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "LeonidaExchange", "leonida_exchange.luau"))) "its script goes into Rebar\mods\LeonidaExchange"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "LeonidaExchange", "lib", "lx_market.luau"))) "with its lib"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "LeonidaExchange", "lib", "lx_buy.wav"))) "and its sounds"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarScriptsStoreDir), "leonida_exchange", "icon.png"))) "its icon goes into scripts\leonida_exchange"
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "xinput1_4.dll"))) "the bundled xinput1_4.dll is not installed"
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "xinput1_4.dll"))) "nor beside the mods"
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "vise-mnk.asi"))) "VISE's own plugins in the zip are left alone"
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "vise_core.dll"))) "and so is vise_core.dll"
+    Assert-Equal 5 @($lxInst.Files).Count "the install records the five files it placed"
+    Sync-RebarManagedMods $nextExe
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($nextDir, "LeonidaExchange", "lib", "lx_market.luau"))) "the build gets its own LeonidaExchange folder"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($nextDir, "plugins", "LeonidaExchange.asi"))) "and the plugin"
+    [void](Remove-InstalledModByManifest "leonida-exchange")
+    Remove-Item -LiteralPath ([IO.Path]::Combine($modsRootDir, "LeonidaExchange")) -Recurse -Force -ErrorAction SilentlyContinue
+    Sync-RebarManagedMods $nextExe
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine($nextDir, "LeonidaExchange", "lib", "lx_market.luau"))) "removing the mod removes its copy in the build"
     # Saving in the config editor updates the build's copy at once.
     [void](Save-ModIniFile ([IO.Path]::Combine((Get-RebarPluginsStoreDir), "loose-mod.ini")) "Gear = 7" $nextExe)
     Assert-Equal "Gear = 7" ([IO.File]::ReadAllText([IO.Path]::Combine($nextDir, "plugins", "loose-mod.ini"))) "an .ini saved in the editor is mirrored into the build's plugins folder"

@@ -480,6 +480,39 @@ function Sync-RebarManagedMods([string]$Exe = "") {
     foreach ($tree in $trees) {
         [void](Sync-RebarModClone ([string]$tree.Store) ([IO.Path]::Combine($exeDir, [string]$tree.Dest)) ([string]$tree.Dest) $true $previous $keep)
     }
+    # Any other folder a mod keeps in Rebar\mods (Leonida Exchange's LeonidaExchange\) is copied beside rebar.exe too.
+    $handled = @("vise", "plugins", "profiles", "scripts", "mods")
+    $modsRootDir = Get-RebarModsRoot
+    if ([IO.Directory]::Exists($modsRootDir)) {
+        foreach ($sub in @([IO.Directory]::GetDirectories($modsRootDir))) {
+            $leaf = [IO.Path]::GetFileName($sub)
+            if ($handled -contains $leaf.ToLowerInvariant() -or (Test-IsLinkedPath $sub)) { continue }
+            [void](Sync-RebarModClone $sub ([IO.Path]::Combine($exeDir, $leaf)) $leaf $true $previous $keep)
+        }
+    }
+    # A folder that was copied before and is gone from Rebar\mods: remove the files that were put in the build.
+    $gone = @{}
+    foreach ($entry in $previous) {
+        $slash = $entry.IndexOf('/')
+        if ($slash -le 0) { continue }
+        $tag = $entry.Substring(0, $slash)
+        if ($handled -contains $tag.ToLowerInvariant()) { continue }
+        if ([IO.Directory]::Exists([IO.Path]::Combine($modsRootDir, $tag))) { continue }
+        if (-not $gone.ContainsKey($tag)) { $gone[$tag] = New-Object System.Collections.Generic.List[string] }
+        $gone[$tag].Add($entry.Substring($slash + 1))
+    }
+    foreach ($tag in @($gone.Keys)) {
+        $copy = [IO.Path]::Combine($exeDir, $tag)
+        if (-not [IO.Directory]::Exists($copy) -or (Test-IsLinkedPath $copy)) { continue }
+        foreach ($rel in $gone[$tag]) {
+            $p = [IO.Path]::Combine($copy, $rel)
+            if ([IO.File]::Exists($p)) { try { [IO.File]::Delete($p) } catch { [void]$keep.Add("$tag/$rel") } }
+        }
+        foreach ($d in @([IO.Directory]::GetDirectories($copy, "*", [IO.SearchOption]::AllDirectories) | Sort-Object Length -Descending)) {
+            if (@([IO.Directory]::GetFileSystemEntries($d)).Count -eq 0) { try { [IO.Directory]::Delete($d) } catch { } }
+        }
+        if (@([IO.Directory]::GetFileSystemEntries($copy)).Count -eq 0) { try { [IO.Directory]::Delete($copy) } catch { } }
+    }
     # An earlier version also copied the loose mod files into <build>\mods. They belong in plugins; take those back out.
     $oldMods = [IO.Path]::Combine($exeDir, "mods")
     foreach ($entry in @($previous | Where-Object { $_.StartsWith("mods/", [StringComparison]::OrdinalIgnoreCase) })) {
@@ -1653,13 +1686,32 @@ function Install-ModArchiveOrFile([string]$SourcePath, [string]$TargetModsDir, [
     if ($ext -eq ".zip") {
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         $zip = [System.IO.Compression.ZipFile]::OpenRead($SourcePath)
-        $toPlugins = @($zip.Entries | Where-Object { $_.Name -match '(?i)\.asi$' }).Count -gt 0
+        $bundle = @($zip.Entries | Where-Object { $_.FullName -match '(?i)(^|/)runtime/plugins/LeonidaExchange\.asi$' }).Count -gt 0
+        $toPlugins = (-not $bundle) -and (@($zip.Entries | Where-Object { $_.Name -match '(?i)\.asi$' }).Count -gt 0)
         $TargetModsDir = Get-RebarModInstallDir $TargetModsDir $toPlugins
         [void][IO.Directory]::CreateDirectory($TargetModsDir)
         $stage = [IO.Path]::Combine([IO.Path]::GetTempPath(), "rebar-modstage-" + [Guid]::NewGuid().ToString("N"))
         [void][IO.Directory]::CreateDirectory($stage)
         try {
-            foreach ($entry in $zip.Entries) {
+            if ($bundle) {
+                # Leonida Exchange ships a whole VISE runner bundle (its own xinput1_4.dll, vise_core.dll, profiles) beside
+                # the mod. Rebar manages VISE, so the runtime is left out and only the mod's own files are placed.
+                foreach ($entry in $zip.Entries) {
+                    if ([string]::IsNullOrEmpty($entry.Name)) { continue }
+                    $dest = Get-LeonidaExchangeBundleDest $entry.FullName
+                    if ($dest -eq "") { continue }
+                    if (-not (Test-SafeZipEntryName $entry.FullName $false)) { throw "Blocked unsafe or system-proxy archive entry: $($entry.FullName)" }
+                    $tmpOut = [IO.Path]::Combine($stage, ([Guid]::NewGuid().ToString("N") + "-" + $entry.Name))
+                    [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $tmpOut, $true)
+                    $bExt = [IO.Path]::GetExtension($entry.Name).ToLowerInvariant()
+                    if (($bExt -eq ".dll" -or $bExt -eq ".asi") -and -not (Test-Pe64Binary $tmpOut)) { throw "Refused invalid binary inside archive: $($entry.Name)" }
+                    $dp = [IO.Path]::GetDirectoryName($dest)
+                    if ($dp -and -not [IO.Directory]::Exists($dp)) { [void][IO.Directory]::CreateDirectory($dp) }
+                    [IO.File]::Copy($tmpOut, $dest, $true)
+                    $installed.Add($dest)
+                }
+            }
+            foreach ($entry in $(if ($bundle) { @() } else { $zip.Entries })) {
                 if ([string]::IsNullOrEmpty($entry.Name)) { continue }
                 if (-not (Test-SafeZipEntryName $entry.FullName $AllowViseXinput)) {
                     throw "Blocked unsafe or system-proxy archive entry: $($entry.FullName)"
@@ -1710,6 +1762,23 @@ function Install-ModArchiveOrFile([string]$SourcePath, [string]$TargetModsDir, [
     if ($installed.Count -eq 0) { throw "No installable mod files were found in the package." }
     $manifest = Save-ModManifest $ModId $ModName $Version $SourceLabel $installed.ToArray() $TargetModsDir $false
     [pscustomobject]@{ Id = $ModId; Name = $ModName; Files = $installed.ToArray(); Manifest = $manifest; TargetDir = $TargetModsDir }
+}
+
+function Get-LeonidaExchangeBundleDest([string]$FullName) {
+    # Where each file of the Leonida Exchange release goes in Rebar's layout (its Install.ps1 puts them beside the
+    # runner: plugins\LeonidaExchange.asi, LeonidaExchange\ for the script and its lib, scripts\leonida_exchange\icon.png).
+    # Everything else in the zip (VISE's runtime, profiles, checksums, the VODKA adapter, docs) is not installed. "" = skip.
+    $n = $FullName.Replace('\', '/').TrimStart('/')
+    $n = [regex]::Replace($n, '^[^/]+/(?=(runtime|scripts)/)', '')
+    if ($n -match '(?i)^runtime/plugins/([^/]+\.asi)$') {
+        $asi = [string]$Matches[1]
+        if ($asi -match '(?i)^vise-') { return "" }
+        return [IO.Path]::Combine((Get-RebarPluginsStoreDir), $asi)
+    }
+    if ($n -ieq "scripts/leonida_exchange.luau") { return [IO.Path]::Combine((Get-RebarModsRoot), "LeonidaExchange", "leonida_exchange.luau") }
+    if ($n -match '(?i)^scripts/lib/(lx_[^/]+\.(luau|wav))$') { return [IO.Path]::Combine((Get-RebarModsRoot), "LeonidaExchange", "lib", $Matches[1]) }
+    if ($n -ieq "scripts/leonida_exchange/icon.png") { return [IO.Path]::Combine((Get-RebarScriptsStoreDir), "leonida_exchange", "icon.png") }
+    ""
 }
 
 function Get-RebarModInstallDir([string]$Dir, [bool]$HasAsi) {
@@ -2720,7 +2789,7 @@ function Invoke-UiCatalogModInstall($App, $Control, $Info) {
     $script = @'
 param($Mod, $ExePath, $GameDir, $DataDir, $HomeDir)
 $modsDir = Get-RebarModsRoot
-if ([string]$Mod.Prereq -eq "vise") {
+if ([string]$Mod.Prereq -eq "vise" -or [string]$Mod.Id -eq "leonida-exchange") {
     [void](Install-VisePrerequisite $ExePath)
 } elseif ([string]$Mod.Prereq -eq "vicehook") {
     [void](Install-ViceHookPrerequisite $modsDir)
