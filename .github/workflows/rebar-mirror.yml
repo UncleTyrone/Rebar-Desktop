@@ -1,5 +1,4 @@
-# Mirror UncleTyrone/rebar-main to git.gtahub.st on every push.
-# Destination: https://git.gtahub.st/UncleTyrone/rebar-main.git
+# Mirror UncleTyrone/rebar-main on every push.
 # Secret: GTAHUB_TOKEN (Forgejo token with repository read/write). MIRROR2_TOKEN is accepted as a fallback.
 # Without a token the jobs say so and do nothing.
 # The GTAHub repository currently holds a different history, so main and tags are force-pushed.
@@ -33,7 +32,7 @@ env:
 
 jobs:
   mirror-git:
-    name: Mirror branches and tags to GTAHub
+    name: Mirror branches and tags
     if: github.repository == 'UncleTyrone/rebar-main'
     runs-on: ubuntu-latest
     steps:
@@ -41,7 +40,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Force-push branches and tags to git.gtahub.st
+      - name: Force-push branches and tags
         env:
           GTAHUB_TOKEN: ${{ secrets.GTAHUB_TOKEN }}
           MIRROR2_TOKEN: ${{ secrets.MIRROR2_TOKEN }}
@@ -62,7 +61,7 @@ jobs:
           git "${auth[@]}" push --force "$MIRROR_URL" --tags
 
   mirror-release:
-    name: Mirror GitHub release to GTAHub
+    name: Mirror GitHub release
     needs: mirror-git
     if: github.repository == 'UncleTyrone/rebar-main' && (github.event_name == 'release' || inputs.tag != '')
     runs-on: ubuntu-latest
