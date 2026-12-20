@@ -2216,7 +2216,7 @@ function New-RebarWindow {
         # Sub-tabs & catalog/async state (initialized up front for StrictMode safety)
         ModsSubTab = "Installed"; SavesSubTab = "Backups"
         PortwatchModsCatalog = $null; Gta6ModsCatalog = @(); UnifiedModsCatalog = $null
-        ModsCatalogLoading = $false; ModsCatalogLoaded = $false
+        ModsCatalogLoading = $false; ModsCatalogLoaded = $false; ModsCatalogFresh = $false
         ModsCatalogSource = "all"; ModsCatalogCategory = "all"; ModsCatalogLimit = 80
         ModsIniMode = "visual"; ModsIniCurrentPath = ""; ModsIniOriginalText = ""; ModsIniControls = @()
         DownloadsWatch = $null
@@ -3420,6 +3420,7 @@ function Invoke-UiPageEntered($App, $Control, $Info) {
 }
 
 function Get-PageLoadSteps([string]$Name) {
+    # (Mods ends with mods-catalog: the catalog is fetched while the user is still on Installed.)
     # What a page fills in after it is on screen, one small step per dispatcher turn.
     switch ($Name) {
         "Play" { @("play") }
@@ -3427,7 +3428,7 @@ function Get-PageLoadSteps([string]$Name) {
         "Saves" { @("saves-view", "saves-backup", "saves-tab", "saves-slots", "saves-lists", "saves-misc") }
         "Photos" { @("photos") }
         "Dlc" { @("dlc") }
-        "Mods" { @("mods-banner", "mods-view", "mods-ini", "mods-sync") }
+        "Mods" { @("mods-banner", "mods-view", "mods-ini", "mods-sync", "mods-catalog") }
         "PortWatch" { @("portwatch") }
         "Game" { @("game-index", "game-ui", "game-ini", "game-reload", "game-rows", "game-visible", "game-vram", "game-display") }
         "GameFiles" { @("gamefiles") }
@@ -3475,6 +3476,7 @@ function Invoke-PageLoadStep($App, [string]$Name, [string]$Step) {
             if ($live -and $sub -eq "Installed") { Show-ModsSubTab $App $sub -Part Ini }
         }
         "mods-sync" { if ($live) { Start-UiModsSync $App } }
+        "mods-catalog" { if ($live) { Start-UiModsCatalogLoad $App -Prefetch } }
         "portwatch" { Update-PortwatchPage $App; Start-UiPortwatchLoad $App }
         "game-index" {
             try { Sync-AppCatalog $App } catch { }
@@ -7150,6 +7152,8 @@ function Get-ModsFolders($App) {
 
 function Update-ModsView($App, [switch]$SkipSync) {
     if (-not $App.El.ContainsKey("ModsRows")) { return }
+    # Installed mods may have changed: the catalog cards (Install / Installed) are rebuilt before they are shown.
+    $App.ModsCatalogFresh = $false
     $installBusy = $false
     if ($null -ne $App.Jobs) {
         $installBusy = @($App.Jobs.ToArray() | Where-Object { [string]$_.Name -like "install-*" }).Count -gt 0

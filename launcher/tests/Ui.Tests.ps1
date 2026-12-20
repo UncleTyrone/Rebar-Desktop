@@ -1510,6 +1510,15 @@ foreach ($case in @(@("1.0.0", $false), @((Get-RebarVersion), $false))) {
         Assert-Equal 0 $regApp.Errors.Count "opening Mods -> Catalog produces zero errors"
         Assert-True ($null -ne $regApp.UnifiedModsCatalog -and @($regApp.UnifiedModsCatalog.Mods).Count -ge 10) "Mods -> Catalog populates curated mods"
         Assert-True ($regApp.El.ModsFeaturedGrid.Children.Count -ge 1) "Mods -> Catalog builds Featured cards"
+        Assert-Equal "mods-catalog" ([string]@(Get-PageLoadSteps "Mods")[-1]) "opening the Mods page ends by prefetching the catalog"
+        Assert-True ([bool]$regApp.ModsCatalogFresh) "the catalog cards are marked built once drawn"
+        $cardsBefore = $regApp.El.ModsCatalogRows.Children[0]
+        Show-ModsSubTab $regApp "Catalog"
+        Assert-True ([object]::ReferenceEquals($cardsBefore, $regApp.El.ModsCatalogRows.Children[0])) "opening a catalog that is already built does not rebuild its cards"
+        Update-ModsView $regApp -SkipSync
+        Assert-False ([bool]$regApp.ModsCatalogFresh) "a change to the installed mods makes the cards be rebuilt before they show"
+        Show-ModsSubTab $regApp "Catalog"
+        Assert-True ([bool]$regApp.ModsCatalogFresh) "and opening the tab rebuilds them"
 
         # PageBusy auto-recovers if stalled > 2s so navigation never locks up
         $regApp.PageBusy = $true

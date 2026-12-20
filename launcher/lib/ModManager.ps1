@@ -1836,7 +1836,8 @@ function Show-ModsSubTab($App, [string]$TabName, [switch]$SkipSync, [ValidateSet
         Update-ModsView $App -SkipSync:$SkipSync
         Update-ModsIniPicker $App
     } elseif ($TabName -eq "Catalog") {
-        Update-ModsCatalogList $App
+        # A prefetched catalog is already built; only draw it when something changed since.
+        if (-not [bool]$App.ModsCatalogFresh) { Update-ModsCatalogList $App }
         if (-not [bool]$App.ModsCatalogLoaded -and -not [bool]$App.ModsCatalogLoading -and -not [bool]$App.Headless) {
             Start-UiModsCatalogLoad $App
         }
@@ -2190,10 +2191,13 @@ function Invoke-UiModsInstallLocal($App, $Control, $Info) {
 
 # ---------------------------------------------------------------- Unified Catalog UI (Featured Strip + Search + Source/Category Pills)
 
-function Start-UiModsCatalogLoad($App, [switch]$Force) {
+function Start-UiModsCatalogLoad($App, [switch]$Force, [switch]$Prefetch) {
+    # -Prefetch: opening the Mods page starts this, so the catalog is fetched (and its cards built)
+    # while the user is still on Installed, and the Catalog tab opens with the full results.
     if ([bool]$App.ModsCatalogLoading) { return }
     if (-not $Force -and [bool]$App.ModsCatalogLoaded -and $null -ne $App.UnifiedModsCatalog -and $null -ne $App.UnifiedModsCatalog.PSObject.Properties["Mods"]) {
-        Update-ModsCatalogList $App
+        if (-not $Prefetch) { Update-ModsCatalogList $App }
+        elseif (-not [bool]$App.ModsCatalogFresh) { Request-ModsCatalogPrerender $App }
         return
     }
     $App.ModsCatalogLoading = $true
@@ -2207,23 +2211,37 @@ function Start-UiModsCatalogLoad($App, [switch]$Force) {
         Update-ModsCatalogList $App
         return
     }
-    Set-Status $App "Loading mod catalog..." "info"
+    if (-not $Prefetch) { Set-Status $App "Loading mod catalog..." "info" }
     [void](Start-UiJob $App "mods-catalog" 'param() Get-UnifiedModsCatalogLive' @() "Complete-UiModsCatalogLoad")
+}
+
+function Request-ModsCatalogPrerender($App) {
+    # The catalog arrived while the user is not on the Catalog tab (it was prefetched when the Mods page
+    # opened): build its cards in the background, when the UI is idle, so the tab opens already full.
+    if ([bool]$App.Headless -or $null -eq $App.Root) { return }
+    $App.Root.Dispatcher.BeginInvoke([System.Windows.Threading.DispatcherPriority]::ApplicationIdle, [Action]{
+        $a = Get-RebarApp
+        if ($null -eq $a -or [bool]$a.ModsCatalogLoading -or [bool]$a.ModsCatalogFresh) { return }
+        Update-ModsCatalogList $a
+    }) | Out-Null
 }
 
 function Complete-UiModsCatalogLoad($App, $Result, [string]$ErrorText) {
     $App.ModsCatalogLoading = $false
     $App.ModsCatalogLoaded = $true
     if ($App.El.ContainsKey("ModsCatalogRefresh")) { $App.El.ModsCatalogRefresh.IsEnabled = $true }
-    if ($ErrorText -ne "" -or $null -eq $Result -or $null -eq $Result.PSObject.Properties["Mods"]) {
+    $watching = ([string]$App.Page -eq "Mods" -and [string]$App.ModsSubTab -eq "Catalog")
+    $failed = ($ErrorText -ne "" -or $null -eq $Result -or $null -eq $Result.PSObject.Properties["Mods"])
+    if ($failed) {
         if ($null -eq $App.UnifiedModsCatalog -or $null -eq $App.UnifiedModsCatalog.PSObject.Properties["Mods"]) { $App.UnifiedModsCatalog = Build-UnifiedModsCatalog $null @() }
-        Update-ModsCatalogList $App
-        Set-Status $App "Showing curated mods (live catalog unreachable)." "warn"
-        return
+    } else {
+        $App.UnifiedModsCatalog = $Result
     }
-    $App.UnifiedModsCatalog = $Result
-    Update-ModsCatalogList $App
-    Set-Status $App "Loaded $($Result.Mods.Count) mods." "ok"
+    if ($watching -or [bool]$App.Headless) { Update-ModsCatalogList $App } else { Request-ModsCatalogPrerender $App }
+    # The status line is for the page the user is looking at: a prefetch stays quiet.
+    if (-not $watching) { return }
+    if ($failed) { Set-Status $App "Showing curated mods (live catalog unreachable)." "warn" }
+    else { Set-Status $App "Loaded $($Result.Mods.Count) mods." "ok" }
 }
 
 function Invoke-UiModsCatalogRefresh($App, $Control, $Info) {
@@ -2383,6 +2401,9 @@ function New-CatalogModCard($App, $Mod, [bool]$IsInstalled, [bool]$Compact = $fa
 function Update-ModsCatalogList($App) {
     $e = $App.El
     if (-not $e.ContainsKey("ModsCatalogRows")) { return }
+    # Fresh = the cards on screen are built from the data, filters and installed mods as they are now
+    # (Show-ModsSubTab then does not rebuild them); Update-ModsView and a new load clear it.
+    $App.ModsCatalogFresh = $false
     Set-CatalogPillHighlights $App
 
     $cat = $App.UnifiedModsCatalog
@@ -2427,6 +2448,7 @@ function Update-ModsCatalogList($App) {
         $none.Foreground = Get-UiBrush $App "Dim"
         $none.Margin = New-Object System.Windows.Thickness(2, 10, 2, 10)
         [void]$panel.Children.Add($none)
+        $App.ModsCatalogFresh = (-not [bool]$App.ModsCatalogLoading)
         return
     }
 
@@ -2444,6 +2466,7 @@ function Update-ModsCatalogList($App) {
         Add-UiHandler $more "Click" "Invoke-UiModsCatalogShowAll"
         [void]$panel.Children.Add($more)
     }
+    $App.ModsCatalogFresh = (-not [bool]$App.ModsCatalogLoading)
 }
 
 function Invoke-UiModsCatalogShowAll($App, $Control, $Info) {
