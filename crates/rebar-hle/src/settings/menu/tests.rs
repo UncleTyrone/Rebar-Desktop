@@ -1020,6 +1020,17 @@ fn f10_never_shows_unloaded_dlss_frame_generation_as_active() {
     std::fs::remove_file(s.path).unwrap();
 }
 
+/// The launcher offers 5x and 6x. Past the 4x that is generated they are 4x, and the variable
+/// still fixes the row; unread, it left the saved choice (often off) in charge.
+#[test]
+fn the_launchers_5x_and_6x_are_the_most_generated_not_an_unset_variable() {
+    if !isolated(&[("REBAR_FRAME_GENERATION", "6x")]) { return }
+    let s = open_menu();
+    let opts = crate::settings::options(&s.path, &s.file);
+    let opt = opts.iter().find(|o| o.def.key == "frame_generation").unwrap();
+    assert_eq!(opt.env.as_ref().map(|e| e.1), Some(3.0));
+}
+
 /// An environment pin hides "Applies", but not that nothing runs.
 #[test]
 fn a_pinned_generator_still_warns_when_it_is_not_loaded() {

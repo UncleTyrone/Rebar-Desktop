@@ -1400,8 +1400,9 @@ function Get-SwitchChoiceSpec {
         REBAR_MIP_BIAS = & $s "Optional texture LOD bias added to the title's samplers. Negative values make textures sharper; auto follows the render-to-display ratio." "off (the title's own)" @(
             (& $c "auto" "Auto"), (& $c "-1.5" "-1.5"), (& $c "-1.0" "-1.0"), (& $c "-0.5" "-0.5"), (& $c "0" "0"), (& $c "0.5" "+0.5"), (& $c "1.0" "+1.0"))
         # Frame generation
-        REBAR_FRAME_GENERATION = & $s "How many frames are shown for each frame the game renders. Higher is smoother; needs an upscaler of the layer's (DLSS, FSR or XeSS)." "off" @(
+        REBAR_FRAME_GENERATION = & $s "How many frames are shown for each frame the game renders. Higher is smoother; needs an upscaler of the layer's (DLSS, FSR or XeSS). The layer generates up to 4x, so 5x and 6x run as 4x." "off" @(
             (& $c "off" "Off" "0"), (& $c "2x" "2x" "1,2"), (& $c "3x" "3x" "3"), (& $c "4x" "4x" "4"), (& $c "5x" "5x" "5"), (& $c "6x" "6x" "6"))
+        # The in-game menu offers up to 4x: 5x and 6x run as 4x (the most the layer generates).
         REBAR_FRAME_GENERATOR = & $s "What makes the generated frames: NVIDIA DLSS (Streamline; RTX 50 native MFG, RTX 20/30/40 via Universal MFG-Unlocker 1.7.3), AMD FSR (2x on any card), or Intel XeSS 3.0.2 (2x on NVIDIA/AMD, 2x-4x on Intel Arc)." "DLSS where it can, else FSR" @(
             (& $c "dlss" "DLSS (Streamline / MFG)" "1"), (& $c "fsr" "AMD FSR (2x, any card)" "2"), (& $c "xess" "Intel XeSS (2x any card, 2x-4x Arc)" "3,5"))
         REBAR_XESS_FG = & $s "Intel XeSS 3.0.2 Frame Generation multiplier (2x on NVIDIA/AMD/Intel, 3x-4x on Intel Arc). Requires Intel XeSS 3.0.2 downloaded." "off" @(
