@@ -31,6 +31,7 @@ Assert-equal "hardware" ([string]$env0["REBAR_RT"]) "ray tracing: the hardware p
 Assert-False ($env0.Contains("REBAR_SUBRENDER_WORKERS")) "subrender workers left unset so vodka auto-picks by CPU threads"
 Assert-equal "0" ([string]$env0["REBAR_LAZY_PIPELINES"]) "lazy pipelines off by default"
 Assert-equal "0" ([string]$env0["REBAR_ULTRAWIDE"]) "ultrawide off by default"
+Assert-equal "1" ([string]$env0["REBAR_BORDERLESS_COMPOSED"]) "borderless keeps compositing by default (recommended)"
 Assert-equal "0" ([string]$env0["REBAR_PERF_OVERLAY"]) "no performance overlay by default, said outright"
 Assert-False ($env0.Contains("REBAR_SL_BUFFERS")) "Streamline swap-chain buffers left at vodka default"
 Assert-False ($env0.Contains("REBAR_D3D12_DRED")) "DRED is not asked for by default"

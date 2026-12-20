@@ -585,6 +585,9 @@ function Get-LauncherDefaultSwitches {
         REBAR_RT                  = "hardware"
         REBAR_LAZY_PIPELINES      = "0"
         REBAR_ULTRAWIDE           = "0"
+        # Recommended: borderless stays in Composed Flip, which avoids the gray screen, dropped
+        # monitors and freezes at start (frame generation, HDR). Only read in borderless, never on Wine.
+        REBAR_BORDERLESS_COMPOSED = "1"
         REBAR_OVERLAY_THEME       = "rebar"
         REBAR_DS_TRIGGER_STRENGTH = "strong"
     }
@@ -1382,8 +1385,8 @@ function Get-SwitchChoiceSpec {
             (& $c "0" "Keep shape (black bars)"), (& $c "1" "Stretch to fill"))
         REBAR_BORDERLESS_STRETCH = & $s "In borderless mode under Wine (or when set), stretch the picture to fill the monitor instead of letterboxing." "letterbox (except Wine)" @(
             (& $c "1" "Stretch to fill" "on,true,yes"))
-        REBAR_BORDERLESS_COMPOSED = & $s "In borderless mode, keep the window one pixel short of the monitor so Windows keeps compositing it (Composed Flip) instead of handing the screen straight to the game (Independent Flip). Try this if the screen goes gray, the monitors drop out or the PC freezes for a while when the game starts in borderless, most often with frame generation or HDR. The taskbar shows along the bottom row and the picture loses one row." "off (the window covers the monitor exactly)" @(
-            (& $c "1" "Keep compositing (safer)" "on,true,yes"))
+        REBAR_BORDERLESS_COMPOSED = & $s "In borderless mode, keep the window one pixel short of the monitor so Windows keeps compositing it (Composed Flip) instead of handing the screen straight to the game (Independent Flip). It avoids the gray screen, the monitors dropping out and the PC freezing for a while when the game starts in borderless, most often with frame generation or HDR, so it is on by default and recommended. The taskbar shows along the bottom row and the picture loses one row. Turn it off to cover the monitor exactly." "on (recommended)" @(
+            (& $c "1" "Keep compositing (recommended)" "on,true,yes"), (& $c "0" "Cover the monitor exactly" "off,false,no"))
         REBAR_BORDERLESS_EXACT = & $s "In borderless mode, always cover the whole monitor, even with Keep compositing, Never tear or a picture larger than the monitor." "off" @($off, $on)
         REBAR_ULTRAWIDE = & $s "Native ultrawide camera and HUD aspect scaling for 21:9 and 32:9 monitors." "off" @($off, $on)
         REBAR_DARK_TITLE = & $s "The colour of the window's title bar." "follow Windows" @(
