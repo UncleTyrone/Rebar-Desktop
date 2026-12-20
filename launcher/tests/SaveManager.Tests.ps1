@@ -61,7 +61,12 @@ Assert-Equal "100% Story" $curLive[0].Name "leading %100 normalized to 100% disp
 Assert-True ($curLive[0].Url -match '%25100%20Story\.zip$') "live string array URL properly URI-escaped"
 
 # InstallSaveZipWithReSave creates saves.old once and Re-Save restores it
-[void](Install-SaveZipWithReSave $expZip $savesDir)
+# The import backs the saves up first: into the test's own folder, never the user's real save-backups.
+$realBackups = Get-ManagedBackupsDir
+$realBefore = if ([IO.Directory]::Exists($realBackups)) { @(Get-ChildItem -LiteralPath $realBackups -Force).Count } else { 0 }
+[void](Install-SaveZipWithReSave $expZip $savesDir $bkDir)
+$realAfter = if ([IO.Directory]::Exists($realBackups)) { @(Get-ChildItem -LiteralPath $realBackups -Force).Count } else { 0 }
+Assert-Equal $realBefore $realAfter "importing a save in a test leaves the real save-backups folder alone"
 $savesOld = [IO.Path]::Combine($tmp, "7952987A\saves.old")
 Assert-True ([IO.Directory]::Exists($savesOld)) "saves.old preserved before switch"
 [void](Restore-OriginalSavesOld $savesDir)

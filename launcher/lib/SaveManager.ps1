@@ -346,13 +346,13 @@ function Get-CuratedStorySavesLive {
     @(ConvertFrom-CuratedSavesIndexJson ([string]$resp.Content))
 }
 
-function Install-SaveZipWithReSave([string]$ZipPath, [string]$ActiveSavesDir) {
+function Install-SaveZipWithReSave([string]$ZipPath, [string]$ActiveSavesDir, [string]$BackupsDir = "") {
     if (-not [IO.File]::Exists($ZipPath)) { throw "Save zip not found: $ZipPath" }
     if ([string]::IsNullOrWhiteSpace($ActiveSavesDir)) { throw "Active saves directory is not set." }
     $parent = [IO.Path]::GetDirectoryName($ActiveSavesDir)
     $savesOld = [IO.Path]::Combine($parent, "saves.old")
     if ([IO.Directory]::Exists($ActiveSavesDir)) {
-        [void](New-ManagedSaveBackup $ActiveSavesDir "pre-switch" 10)
+        [void](New-ManagedSaveBackup $ActiveSavesDir "pre-switch" 10 $BackupsDir)
         if (-not [IO.Directory]::Exists($savesOld)) {
             [void](Invoke-FolderTransfer $ActiveSavesDir $savesOld $false)
         }
