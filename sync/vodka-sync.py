@@ -116,13 +116,19 @@ def rename_path(p: str) -> str:
 def patch_targets(text: str) -> list:
     out = []
     for line in text.splitlines():
-        if line.startswith("+++ "):
+        if line.startswith("diff --git ") and " b/" in line:
+            # The only line a binary file's entry has with its name (no +++ line).
+            name = line.rsplit(" b/", 1)[1].strip()
+            if name not in out:
+                out.append(name)
+        elif line.startswith("+++ "):
             name = line[4:].split("\t")[0].strip()
             if name == "/dev/null":
                 continue
             if name.startswith("b/"):
                 name = name[2:]
-            out.append(name)
+            if name not in out:
+                out.append(name)
     return out
 
 
@@ -185,7 +191,12 @@ def apply_patches(files: dict, clone: str = "") -> list:
                 if not out.exists():
                     files.pop(t, None)
                     continue
-                data = out.read_bytes().replace(b"\r\n", b"\n")
+                data = out.read_bytes()
+                if b"\0" in data[:8192]:
+                    # A binary file the patch adds or changes: kept byte for byte.
+                    files[t] = data
+                    continue
+                data = data.replace(b"\r\n", b"\n")
                 files[t] = data.replace(b"\n", b"\r\n") if crlf.get(t) else data
         applied.append(patch.name)
     return applied
@@ -201,11 +212,9 @@ def convert(rel: str, data: bytes) -> bytes:
     return rename_text(s).encode("utf-8")
 
 
-def main() -> int:
-    if len(sys.argv) != 4:
-        print(__doc__)
-        return 2
-    clone, ref, dest = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3])
+def prepare(clone: str, ref: str):
+    """vodka's files at `ref` in vodka's own names, minus what Rebar drops and with
+    sync/patches applied: (sha, {path: bytes}, [patch names]). engine-patch.py starts here too."""
     sha = subprocess.run(
         ["git", "-C", clone, "rev-parse", ref],
         capture_output=True, text=True, check=True,
@@ -226,6 +235,15 @@ def main() -> int:
             raw[rel] = t.extractfile(m).read()
 
     applied = apply_patches(raw, clone=clone)
+    return sha, raw, applied
+
+
+def main() -> int:
+    if len(sys.argv) != 4:
+        print(__doc__)
+        return 2
+    clone, ref, dest = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3])
+    sha, raw, applied = prepare(clone, ref)
 
     want = {}
     for rel, data in raw.items():

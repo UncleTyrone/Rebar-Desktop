@@ -1,0 +1,38 @@
+diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
+index c321e01..a68112e 100644
+--- a/crates/larp-hle/src/settings.rs
++++ b/crates/larp-hle/src/settings.rs
+@@ -294,7 +294,10 @@ fn env(s: &Setting) -> Option<(String, f64)> {
+             "0" => Some(0.0),
+             "1" | "2" => Some(1.0),
+             "3" => Some(2.0),
+-            "4" => Some(3.0),
++            // The launcher offers up to 6x; the most generated is 4x, so 5x and 6x
++            // are that, not an unset variable that leaves the saved choice in charge.
++            "4" | "5" | "6" => Some(3.0),
++            t if t.eq_ignore_ascii_case("5x") || t.eq_ignore_ascii_case("6x") => Some(3.0),
+             t => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(t)).map(|c| c.value),
+         },
+         // One of the title's sizes, by its text (`2560x1440`).
+diff --git a/crates/larp-hle/src/settings/menu/tests.rs b/crates/larp-hle/src/settings/menu/tests.rs
+index 6dccb34..abda8cf 100644
+--- a/crates/larp-hle/src/settings/menu/tests.rs
++++ b/crates/larp-hle/src/settings/menu/tests.rs
+@@ -1020,6 +1020,17 @@ fn f10_never_shows_unloaded_dlss_frame_generation_as_active() {
+     std::fs::remove_file(s.path).unwrap();
+ }
+ 
++/// The launcher offers 5x and 6x. Past the 4x that is generated they are 4x, and the variable
++/// still fixes the row; unread, it left the saved choice (often off) in charge.
++#[test]
++fn the_launchers_5x_and_6x_are_the_most_generated_not_an_unset_variable() {
++    if !isolated(&[("REBAR_FRAME_GENERATION", "6x")]) { return }
++    let s = open_menu();
++    let opts = crate::settings::options(&s.path, &s.file);
++    let opt = opts.iter().find(|o| o.def.key == "frame_generation").unwrap();
++    assert_eq!(opt.env.as_ref().map(|e| e.1), Some(3.0));
++}
++
+ /// An environment pin hides "Applies", but not that nothing runs.
+ #[test]
+ fn a_pinned_generator_still_warns_when_it_is_not_loaded() {
