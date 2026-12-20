@@ -21,6 +21,7 @@ IMPROVED
   * Every page opens at once and fills in as its content is ready. Game Settings builds its rows in small batches, Mods and Photos load in the background, and release notes appear card by card.
   * Tool commands and runtime checks keep the window responsive instead of blocking clicks and minimize.
   * Game Settings shows Profile and VRAM Fit above the category chips.
+  * Start-up questions, such as missing runtimes, wait until the intro and the first page are done instead of opening over them.
 
 FIXED
 

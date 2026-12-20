@@ -1006,6 +1006,31 @@ function Get-UiNvHeapMb($App, $Facts) {
 
 function Set-UiNvShaderHeap($App, [int]$Mb) {
     # Sets the NVIDIA driver shader heap for rebar.exe to $Mb MiB (`nv-profile --mb`), or back to the
+function Request-UiRecommendationPrompt($App) {
+    # The start-up questions (missing runtimes, profile, ...) never open over the intro or while the launcher is
+    # still settling: wait for the intro to be gone (and its fade), the boot to finish and the page to be built,
+    # then a short beat, so the first thing seen is the launcher and the question comes onto a calm window.
+    if ($null -eq $App -or [bool]$App.Headless -or $null -eq $App.Root) { return }
+    if (-not (Test-ShouldPromptRecommended $App)) { return }
+    if ($App.Contains("RecommendationPromptTimer") -and $null -ne $App.RecommendationPromptTimer) { return }
+    $App.RecommendationPromptTries = 0
+    $timer = New-Object System.Windows.Threading.DispatcherTimer
+    $timer.Interval = [TimeSpan]::FromMilliseconds(1200)
+    $timer.add_Tick({
+            param($sender, $e)
+            $a = Get-RebarApp
+            if ($null -eq $a) { try { $sender.Stop() } catch { }; return }
+            $a.RecommendationPromptTries = [int]$a.RecommendationPromptTries + 1
+            $busy = ($null -ne $a.Intro) -or [bool]$a.IntroHeld -or [bool]$a.BootStatusPending -or [bool]$a.StartupUiPending -or [bool]$a.PageLoadBusy
+            if ($busy -and [int]$a.RecommendationPromptTries -lt 40) { $sender.Interval = [TimeSpan]::FromMilliseconds(500); return }
+            try { $sender.Stop() } catch { }
+            $a.RecommendationPromptTimer = $null
+            if (Test-ShouldPromptRecommended $a) { Show-RecommendedSettings $a }
+        })
+    $App.RecommendationPromptTimer = $timer
+    $timer.Start()
+}
+
     # driver's default for $Mb 0 (`nv-profile --remove`), elevated: Windows asks for administrator
     # rights. Then reads it back. True when it now is what was asked.
     $exe = [string]$App.Settings.Exe
@@ -3151,7 +3176,7 @@ function Complete-UiStartupUi($App) {
     }
     $App.IntroHeld = $false
     if (-not $shown) {
-        if (-not $App.Headless -and (Test-ShouldPromptRecommended $App)) { Show-RecommendedSettings $App }
+        Request-UiRecommendationPrompt $App
     }
 }
 

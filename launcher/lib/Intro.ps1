@@ -1,4 +1,4 @@
-﻿# lib/Intro.ps1: line-for-line port of Veyra-NRVideo qml/Veyra/DuskIntro.qml (+ StartupMusic).
+# lib/Intro.ps1: line-for-line port of Veyra-NRVideo qml/Veyra/DuskIntro.qml (+ StartupMusic).
 # Assets: ui/intro/* (GPL-3.0 scene plates from Veyra; Rebar wordmark layers). Music:
 # ui/intro/media/startup-music.mp3 (Veyra runtime package; not GPL source).
 
@@ -798,7 +798,7 @@ function Complete-IntroFollowUp($App) {
     try { Set-PlayBackground $App } catch { }
     if ($App.BootStatusPending) { Start-UiDeferredBoot $App }
     if ([bool]$App.PageLoadBusy) { Request-UiPageLoadPump $App }
-    if (-not $App.Headless -and (Test-ShouldPromptRecommended $App)) { Show-RecommendedSettings $App }
+    Request-UiRecommendationPrompt $App
     if (-not $App.Headless -and -not $App.BootStatusPending -and [int]$App.BootSlice -ge 5) {
         if (Test-ShouldShowD3d12Notice $App) { Show-D3d12InstallNotice $App }
         if (Test-ShouldShowRuntimeSdkNotice $App) { Show-RuntimeSdkNotice $App }
