@@ -6,7 +6,7 @@ NEW
 
   * Photos has a Delete button that removes the selected screenshot or phone photo after you confirm.
   * Discord Rich Presence offers a one-click install of GTA VI Rich Presence, with VISE when it is missing. Rebar's application id is the fallback when that mod is not installed.
-  * Each release folder, and the zip that contains it, includes INSTALL.bat, rebar.exe, and a plain README of the changelog. INSTALL.bat copies that build to C:\Rebar\builds and makes a desktop shortcut named Rebar.
+  * Each release folder, and the zip that contains it, includes INSTALL.bat, rebar.exe, and a plain README of the changelog. INSTALL.bat copies that build to C:\Rebar\builds and asks in a Windows popup whether to add a desktop shortcut named Rebar. A Rebar shortcut already on the desktop is updated to the new build, and the popup says so. The in-launcher updater asks the same way before it touches the desktop.
   * Release zips are written to packages. Normal builds stay in builds. One build run does both.
   * The launcher checks for Rebar-v* releases when it starts and can install the matching zip.
   * Installed Mods lists VISE, GTA VI Rich Presence, and other managed installs, not VISE's own plugin files.

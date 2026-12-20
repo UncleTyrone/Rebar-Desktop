@@ -158,6 +158,27 @@ try {
     Assert-True ([IO.File]::Exists([IO.Path]::Combine([IO.Path]::GetDirectoryName([string]$installed.ExePath), "README.txt"))) "install copies the plain README"
     Assert-True ([IO.File]::Exists([IO.Path]::Combine([IO.Path]::GetDirectoryName([string]$installed.ExePath), "INSTALL.bat"))) "install copies INSTALL.bat into the release folder"
     Assert-equal "" ([string]$installed.Shortcut) "tests skip the desktop shortcut"
+
+    # The caller asks first: no shortcut unless told to, and an existing one is replaced so it follows the new build.
+    $prevDesk = $env:REBAR_DESKTOP_DIR
+    Remove-Item Env:REBAR_INSTALL_NOSHORTCUT -ErrorAction SilentlyContinue
+    $env:REBAR_DESKTOP_DIR = [IO.Path]::Combine($zipRoot, "desktop")
+    [void][IO.Directory]::CreateDirectory($env:REBAR_DESKTOP_DIR)
+    try {
+        $lnkWant = [IO.Path]::Combine($env:REBAR_DESKTOP_DIR, "Rebar.lnk")
+        Assert-equal $lnkWant (Get-RebarDesktopShortcutPath) "the desktop shortcut path follows REBAR_DESKTOP_DIR"
+        $none = Install-RebarReleaseZip $zipPath "" $false
+        Assert-equal "" ([string]$none.Shortcut) "declining the shortcut writes none"
+        Assert-True (-not [IO.File]::Exists($lnkWant)) "declining leaves the desktop alone"
+        $first = Install-RebarReleaseZip $zipPath "" $true
+        Assert-True ([IO.File]::Exists($lnkWant)) "accepting writes the desktop shortcut"
+        $env:REBAR_INSTALL_ROOT = [IO.Path]::Combine($zipRoot, "install2")
+        $second = Install-RebarReleaseZip $zipPath "" $true
+        $target = (New-Object -ComObject WScript.Shell).CreateShortcut($lnkWant).TargetPath
+        Assert-equal ([string]$second.ExePath) $target "an existing shortcut is replaced to point at the new install"
+    } finally {
+        if ($null -eq $prevDesk -or $prevDesk -eq "") { Remove-Item Env:REBAR_DESKTOP_DIR -ErrorAction SilentlyContinue } else { $env:REBAR_DESKTOP_DIR = $prevDesk }
+    }
 } finally {
     if ($null -eq $prevRoot -or $prevRoot -eq "") { Remove-Item Env:REBAR_INSTALL_ROOT -ErrorAction SilentlyContinue } else { $env:REBAR_INSTALL_ROOT = $prevRoot }
     if ($null -eq $prevSkip -or $prevSkip -eq "") { Remove-Item Env:REBAR_INSTALL_NOSHORTCUT -ErrorAction SilentlyContinue } else { $env:REBAR_INSTALL_NOSHORTCUT = $prevSkip }

@@ -97,6 +97,9 @@ function Get-FileSha256([string]$Path) {
 
 function Write-RebarInstallBat([string]$Path, [string]$PackageName) {
     $shortcut = 'powershell -NoProfile -ExecutionPolicy Bypass -Command "$dest=$env:DEST; $desk=$env:REBAR_DESKTOP_DIR; if (-not $desk) { $desk=[Environment]::GetFolderPath(''Desktop'') }; $s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $desk ''Rebar.lnk'')); $s.TargetPath=(Join-Path $dest ''rebar.exe''); $s.Arguments=''launcher --play --exit-on-close''; $s.WorkingDirectory=$dest; $s.Description=''Rebar''; $s.Save()"'
+    # Always asks first, in a Windows message box. A Rebar shortcut already on the desktop is not asked about:
+    # a notice says it will be updated. Exit 0 = write the shortcut (add or update), 1 = leave the desktop alone.
+    $ask = 'powershell -NoProfile -ExecutionPolicy Bypass -Command "Add-Type -AssemblyName System.Windows.Forms; $d=$env:REBAR_DESKTOP_DIR; if (-not $d) { $d=[Environment]::GetFolderPath(''Desktop'') }; $f=New-Object System.Windows.Forms.Form; $f.TopMost=$true; if (Test-Path (Join-Path $d ''Rebar.lnk'')) { [void][System.Windows.Forms.MessageBox]::Show($f,''A Rebar shortcut is already on your desktop. It will be updated to start this version.'',''Install Rebar'',''OK'',''Information''); exit 0 }; $r=[System.Windows.Forms.MessageBox]::Show($f,''Add a Rebar shortcut to your desktop?'',''Install Rebar'',''YesNo'',''Question''); if ($r -eq ''Yes'') { exit 0 } else { exit 1 }"'
     $lines = @(
         "@echo off",
         "setlocal EnableExtensions",
@@ -118,11 +121,19 @@ function Write-RebarInstallBat([string]$Path, [string]$PackageName) {
         ")",
         "if exist `"%SRC%README.txt`" copy /Y `"%SRC%README.txt`" `"%DEST%\README.txt`" >nul",
         "if exist `"%SRC%INSTALL.bat`" copy /Y `"%SRC%INSTALL.bat`" `"%DEST%\INSTALL.bat`" >nul",
-        "if `"%REBAR_INSTALL_NOSHORTCUT%`"==`"1`" goto :done",
+        "if `"%REBAR_INSTALL_NOSHORTCUT%`"==`"1`" goto :noshortcut",
+        "if `"%REBAR_INSTALL_SHORTCUT%`"==`"1`" goto :shortcut",
+        $ask,
+        "if errorlevel 1 goto :noshortcut",
+        ":shortcut",
         $shortcut,
+        "set `"MADE=Desktop shortcut: Rebar`"",
+        "goto :done",
+        ":noshortcut",
+        "set `"MADE=Desktop shortcut: not added`"",
         ":done",
         "echo Installed Rebar to %DEST%",
-        "echo Desktop shortcut: Rebar",
+        "echo %MADE%",
         "exit /b 0",
         ""
     )

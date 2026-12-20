@@ -7501,12 +7501,12 @@ function Invoke-UiUpdateInstall($App, $Control, $Info) {
     if ([string]$info.AssetUrl -eq "") { Set-Status $App "The latest release has no zip to install." "warn"; return }
     $ans = Show-RebarDialog -Title "Install update" -Kind "question" `
         -Message "Install Rebar $($info.LatestVersion) into $(Get-RebarInstallRoot)?" `
-        -Details "This downloads the release zip, copies rebar.exe and README.txt, and updates the desktop shortcut named Rebar." `
+        -Details "This downloads the release zip and copies rebar.exe and README.txt. You are asked about the desktop shortcut next." `
         -Buttons @("Install", "Cancel")
     if ($ans -ne "Install") { return }
     $App.UpdateInstallRunning = $true
     Set-Status $App "Downloading and installing Rebar $($info.LatestVersion)..." "info"
-    [void](Start-UiJob $App "update-install" 'param($Info) Install-RebarUpdate $Info' @($info) "Complete-UiUpdateInstall")
+    [void](Start-UiJob $App "update-install" 'param($Info, $Shortcut) Install-RebarUpdate $Info ([bool]$Shortcut)' @($info, $makeShortcut) "Complete-UiUpdateInstall")
 }
 
 function Complete-UiUpdateInstall($App, $Output, [string]$ErrorText) {
@@ -7515,10 +7515,10 @@ function Complete-UiUpdateInstall($App, $Output, [string]$ErrorText) {
     $result = $Output
     if ($result -is [System.Array] -and $result.Count -gt 0) { $result = $result[$result.Count - 1] }
     if ($null -eq $result) { Set-Status $App "Update install failed." "bad"; return }
-    Set-Status $App "Installed Rebar to $($result.ExePath). Start it from the Rebar shortcut." "ok"
+    Set-Status $App "Installed Rebar to $($result.ExePath). Open the new build to use it." "ok"
     [void](Show-RebarDialog -Title "Update installed" -Kind "info" -Buttons @("OK") `
         -Message "Rebar is installed at $($result.ExePath)." `
-        -Details "Close this launcher and open the Rebar desktop shortcut to use the new build.")
+        -Details "Close this launcher and open the new build (the Rebar desktop shortcut, if you added or updated one, starts it).")
 }
 
 function Invoke-UiUpdateOpen($App, $Control, $Info) {
@@ -7551,6 +7551,22 @@ function Set-SettingsView($App) {
     $e.ShotEvery.IsEnabled = [bool]$s.KeepLogs -and [bool]$s.Evidence
     $e.GuardGB.IsEnabled = [bool]$s.GuardOn
     $e.BackupKeep.IsEnabled = [bool]$s.BackupOn
+    # Always ask first. A shortcut already on the desktop is not asked about: the user is told it will be updated.
+    $makeShortcut = $false
+    if ([string]$env:REBAR_INSTALL_NOSHORTCUT -ne "1") {
+        $lnkPath = Get-RebarDesktopShortcutPath
+        if ($lnkPath -ne "") {
+            if ([IO.File]::Exists($lnkPath)) {
+                [void](Show-RebarDialog -Title "Updating your desktop shortcut" -Kind "info" -Buttons @("OK") `
+                    -Message "A Rebar shortcut is already on your desktop. It will be updated to start the new version." -Details $lnkPath)
+                $makeShortcut = $true
+            } else {
+                $sc = Show-RebarDialog -Title "Desktop shortcut" -Kind "question" -Buttons @("Add shortcut", "No thanks") `
+                    -Message "Add a Rebar shortcut to your desktop?"
+                $makeShortcut = ($sc -eq "Add shortcut")
+            }
+        }
+    }
     $saves = Get-SavesDir ([string]$App.Folders.DataDir) (Get-TitleId ([string]$App.Folders.GameDir))
     if ($saves -eq "") { $e.SavesPath.Text = "unknown: no title id in the game folder's MicrosoftGame.config"; $e.SavesOpen.IsEnabled = $false }
     else { $e.SavesPath.Text = $saves; $e.SavesOpen.IsEnabled = $true }

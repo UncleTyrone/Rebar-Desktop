@@ -175,12 +175,19 @@ function Save-RebarHttpFile([string]$Url, [string]$Dest) {
     $Dest
 }
 
-function New-RebarDesktopShortcut([string]$RebarExe) {
-    if ([string]$env:REBAR_INSTALL_NOSHORTCUT -eq "1") { return "" }
+function Get-RebarDesktopShortcutPath {
+    # The Rebar.lnk path on the desktop (REBAR_DESKTOP_DIR overrides the folder), or "" when there is no desktop folder.
     $desk = [string]$env:REBAR_DESKTOP_DIR
     if ($desk -eq "") { $desk = [Environment]::GetFolderPath("Desktop") }
-    if ($desk -eq "" -or -not [IO.Directory]::Exists($desk)) { throw "The desktop folder was not found." }
-    $lnk = [IO.Path]::Combine($desk, "Rebar.lnk")
+    if ($desk -eq "" -or -not [IO.Directory]::Exists($desk)) { return "" }
+    [IO.Path]::Combine($desk, "Rebar.lnk")
+}
+
+function New-RebarDesktopShortcut([string]$RebarExe) {
+    # Writes (or replaces) the desktop shortcut so it points at $RebarExe. The caller asks first.
+    if ([string]$env:REBAR_INSTALL_NOSHORTCUT -eq "1") { return "" }
+    $lnk = Get-RebarDesktopShortcutPath
+    if ($lnk -eq "") { throw "The desktop folder was not found." }
     if (Get-Command -Name New-RebarWindowsShortcut -CommandType Function -ErrorAction SilentlyContinue) {
         return (New-RebarWindowsShortcut $lnk $RebarExe)
     }
@@ -194,7 +201,7 @@ function New-RebarDesktopShortcut([string]$RebarExe) {
     $lnk
 }
 
-function Install-RebarReleaseZip([string]$ZipPath, [string]$InstallRoot = "") {
+function Install-RebarReleaseZip([string]$ZipPath, [string]$InstallRoot = "", [bool]$Shortcut = $true) {
     if ($InstallRoot -eq "") { $InstallRoot = Get-RebarInstallRoot }
     $layout = Get-RebarReleaseZipLayout $ZipPath
     $name = [string]$layout.PackageName
@@ -217,14 +224,15 @@ function Install-RebarReleaseZip([string]$ZipPath, [string]$InstallRoot = "") {
         }
         if ([IO.File]::Exists($srcReadme)) { [IO.File]::Copy($srcReadme, [IO.Path]::Combine($dest, "README.txt"), $true) }
         if ([IO.File]::Exists($srcBat)) { [IO.File]::Copy($srcBat, [IO.Path]::Combine($dest, "INSTALL.bat"), $true) }
-        $lnk = New-RebarDesktopShortcut $destExe
+        $lnk = ""
+        if ($Shortcut) { $lnk = New-RebarDesktopShortcut $destExe }
         [pscustomobject]@{ PackageName = $name; ExePath = $destExe; Shortcut = $lnk; InstallRoot = $InstallRoot }
     } finally {
         try { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue } catch { }
     }
 }
 
-function Install-RebarUpdate($UpdateInfo) {
+function Install-RebarUpdate($UpdateInfo, [bool]$Shortcut = $true) {
     if ($null -eq $UpdateInfo) { throw "Check for updates first." }
     $url = [string]$UpdateInfo.AssetUrl
     if ($url -eq "") { throw "The latest release has no download." }
@@ -232,7 +240,7 @@ function Install-RebarUpdate($UpdateInfo) {
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ("rebar-update-" + [Guid]::NewGuid().ToString("N") + ".zip")
     try {
         [void](Save-RebarHttpFile $url $tmp)
-        Install-RebarReleaseZip $tmp
+        Install-RebarReleaseZip $tmp "" $Shortcut
     } finally {
         if ([IO.File]::Exists($tmp)) { try { [IO.File]::Delete($tmp) } catch { } }
     }
