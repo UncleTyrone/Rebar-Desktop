@@ -286,9 +286,9 @@ $pageOfRow = @{}; foreach ($r in $rows) { $pageOfRow[[string]$r.key] = [string]$
 Assert-Equal "workarounds" $pageOfRow["REBAR_WEATHER_FIX"] "the weather fix is under Fixes"
 Assert-Equal "Off,On" (@(@($rows | Where-Object { $_.key -eq "REBAR_WEATHER_FIX" })[0].values | Select-Object -Skip 1 | ForEach-Object { $_.label }) -join ",") "and is off or on"
 Assert-Equal "performance" $pageOfRow["REBAR_RESIDENCY_ALIAS_POOL"] "the render target priority is under Performance"
-Assert-Equal "diagnostics" $pageOfRow["REBAR_SESSION_WATCH"] "the session watch is under Debug"
+Assert-Equal "diagnostics" $pageOfRow["REBAR_STALL_S"] "the stall watcher is under Debug"
 Assert-Equal "display" $pageOfRow["REBAR_HDR_PAPER_WHITE"] "HDR paper white is a Display row with the menu's choices"
-Assert-Equal "workarounds" $pageOfRow["REBAR_DSP_REVERB"] "the reverb is under Fixes"
+Assert-Equal "workarounds" $pageOfRow["REBAR_AUDIO_ASYNC"] "the async audio threads are under Fixes"
 Assert-False ($pageOfRow.ContainsKey("REBAR_HOST_NVIDIA") -or $pageOfRow.ContainsKey("REBAR_DXC_JOBS")) "switches that do nothing in a run (offline translation, the build) are not rows"
 
 # ---------------------------------------------------------------- the in-game options (settings.ini)

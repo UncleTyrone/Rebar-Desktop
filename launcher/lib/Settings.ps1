@@ -1101,6 +1101,23 @@ function Resolve-MfgUnlockerDllPath($Settings, $Folders) {
     ""
 }
 
+function ConvertTo-EngineResolution([string]$Value) {
+    # A resolution as the game reads it: WxH (the title's own sizes). The common names the launcher and
+    # the environment document use (4k, 2160p, 1440p, 1080p, 936p, 720p, and the 16:10 ones) become their
+    # size; a WxH is tidied (case, spaces); anything else is left as it is.
+    $v = ([string]$Value).Trim().ToLowerInvariant() -replace '\s', ''
+    $names = @{
+        "4k" = "3840x2160"; "2160p" = "3840x2160"; "uhd" = "3840x2160"
+        "1440p" = "2560x1440"; "qhd" = "2560x1440"
+        "1080p" = "1920x1080"; "fhd" = "1920x1080"
+        "936p" = "1664x936"; "720p" = "1280x720"
+        "2400p" = "3840x2400"; "1600p" = "2560x1600"; "1200p" = "1920x1200"; "1050p" = "1680x1050"; "800p" = "1280x800"
+    }
+    if ($names.ContainsKey($v)) { return [string]$names[$v] }
+    if ($v -match '^(\d+)[x\u00d7](\d+)$') { return "$($Matches[1])x$($Matches[2])" }
+    [string]$Value
+}
+
 function Get-GameEnvironment($Settings, $Folders, [switch]$NoRuntimes) {
     # The child's environment: the launcher's own (paths, log, panel), then the grid's REBAR_* rows
     # (the profile's recommendation with the user's deltas), %REBAR_ROOT% / %REBAR_GAME_DIR%
@@ -1200,6 +1217,9 @@ function Get-GameEnvironment($Settings, $Folders, [switch]$NoRuntimes) {
         }
         if ($native -ne "") { $envs["REBAR_RESOLUTION"] = $native }
     }
+    # What the game takes is a size (2560x1440); the launcher's choices and the document name the common
+    # ones too (1440p, 4k). Send the size, or the game falls back to its own default (4K).
+    if ($envs.Contains("REBAR_RESOLUTION")) { $envs["REBAR_RESOLUTION"] = ConvertTo-EngineResolution ([string]$envs["REBAR_RESOLUTION"]) }
 
     # vodka's shader replacements folder: a chosen folder wins unless the switch is 0 (every shader as translated).
     $srNow = if ($envs.Contains("REBAR_SHADER_REPLACE")) { ([string]$envs["REBAR_SHADER_REPLACE"]).Trim() } else { "" }
@@ -1365,7 +1385,8 @@ function Get-SwitchChoiceSpec {
         # Display
         REBAR_RESOLUTION = & $s "The size the game renders its window and picture at. Lower sizes use less video memory. With Ultrawide on and this left at the game's own, Play uses the primary display's native size." "the game's own" @(
             (& $c "2160p" "3840x2160 (4K)" "4k"), (& $c "1440p" "2560x1440"), (& $c "1080p" "1920x1080"), (& $c "936p" "1664x936"), (& $c "720p" "1280x720"),
-            (& $c "3440x1440" "3440x1440"), (& $c "3840x1600" "3840x1600"), (& $c "5120x1440" "5120x1440"), (& $c "5120x2160" "5120x2160"))
+            (& $c "3440x1440" "3440x1440"), (& $c "3840x2400" "3840x2400"), (& $c "2560x1600" "2560x1600"), (& $c "1920x1200" "1920x1200"),
+            (& $c "1680x1050" "1680x1050"), (& $c "1280x800" "1280x800"))
         REBAR_DISPLAY_MODE = & $s "Windowed, or a borderless window that covers the whole monitor. There is no separate exclusive full screen: it is the same as borderless." "windowed" @(
             (& $c "windowed" "Windowed"), (& $c "borderless" "Borderless full screen" "fullscreen,exclusive,borderless-fullscreen"))
         REBAR_FRAME_RATE = & $s "The most frames a second the game renders. Frame generation multiplies it: 60 with 3x shows 180." "the game's own (30)" @(
@@ -1403,12 +1424,13 @@ function Get-SwitchChoiceSpec {
         REBAR_SHARPENER = & $s "Which sharpening filter runs after upscaling: RCAS avoids halos and damps RT grain (default); NIS is NVIDIA Image Scaling in linear HDR; CAS adds extra micro-contrast and needs DLSS." "RCAS" @(
             (& $c "rcas" "RCAS"), (& $c "nis" "NIS"), (& $c "cas" "CAS"))
         REBAR_RR = & $s "NVIDIA DLSS Ray Reconstruction in place of the title's spatial RT denoisers. Needs nvngx_dlssd.dll in the runtimes." "off" @($off, $on)
-        REBAR_RR_PRESET = & $s "DLSS Ray Reconstruction quality preset when Ray Reconstruction is on." "quality" @(
-            (& $c "quality" "Quality"), (& $c "balanced" "Balanced"), (& $c "performance" "Performance"), (& $c "ultra performance" "Ultra performance"))
-        REBAR_DLSS_PRESET = & $s "Which DLSS model the upscaler asks NVIDIA for. M is the newest transformer model; J, K and L are earlier ones. Read at start." "M" @(
+        REBAR_RR_PRESET = & $s "Which DLSS Ray Reconstruction model the game asks NVIDIA for (a preset letter), when Ray Reconstruction is on. F is what Rebar asks for on its own; default leaves the choice to NVIDIA. Read at start." "F" @(
+            (& $c "default" "NVIDIA's default"), (& $c "A" "A"), (& $c "B" "B"), (& $c "C" "C"), (& $c "D" "D"), (& $c "E" "E"), (& $c "F" "F"), (& $c "G" "G"),
+            (& $c "J" "J"), (& $c "K" "K"), (& $c "L" "L"), (& $c "M" "M"))
+        REBAR_DLSS_PRESET = & $s "Which DLSS model the upscaler asks NVIDIA for. K is what Rebar asks for on its own; M is the newest transformer model, J and L are others. Read at start." "K" @(
             (& $c "J" "J"), (& $c "K" "K"), (& $c "L" "L"), (& $c "M" "M"), (& $c "A" "A"), (& $c "B" "B"), (& $c "C" "C"), (& $c "D" "D"), (& $c "E" "E"))
         REBAR_DLSS_INT8 = & $s "Hardware INT8 Tensor Core kernels for DLSS SR and Ray Reconstruction on RTX 20/30 (dlssg_sm86). Off keeps stock FP16." "off" @(
-            (& $c "0" "Off (stock FP16)" "off,false,no"),
+            (& $c "off" "Off (stock FP16)" "0,false,no"),
             (& $c "auto-precision" "Auto Precision (INT8)"),
             (& $c "auto-performance" "Auto Performance (INT8 2:4)"),
             (& $c "m-int8" "Preset M Precision (INT8)"),
@@ -1422,9 +1444,8 @@ function Get-SwitchChoiceSpec {
         REBAR_MIP_BIAS = & $s "Optional texture LOD bias added to the title's samplers. Negative values make textures sharper; auto follows the render-to-display ratio." "off (the title's own)" @(
             (& $c "auto" "Auto"), (& $c "-1.5" "-1.5"), (& $c "-1.0" "-1.0"), (& $c "-0.5" "-0.5"), (& $c "0" "0"), (& $c "0.5" "+0.5"), (& $c "1.0" "+1.0"))
         # Frame generation
-        REBAR_FRAME_GENERATION = & $s "How many frames are shown for each frame the game renders. Higher is smoother; needs an upscaler of the layer's (DLSS, FSR or XeSS). The layer generates up to 4x, so 5x and 6x run as 4x." "off" @(
+        REBAR_FRAME_GENERATION = & $s "How many frames are shown for each frame the game renders. Higher is smoother; needs an upscaler of the layer's (DLSS, FSR or XeSS). DLSS goes as high as the card and driver allow (6x on RTX 50); a card that takes fewer runs the most it takes. FSR is 2x and XeSS up to 4x." "off" @(
             (& $c "off" "Off" "0"), (& $c "2x" "2x" "1,2"), (& $c "3x" "3x" "3"), (& $c "4x" "4x" "4"), (& $c "5x" "5x" "5"), (& $c "6x" "6x" "6"))
-        # The in-game menu offers up to 4x: 5x and 6x run as 4x (the most the layer generates).
         REBAR_FRAME_GENERATOR = & $s "What makes the generated frames: NVIDIA DLSS (Streamline; RTX 50 native MFG, RTX 20/30/40 via Universal MFG-Unlocker 1.7.3), AMD FSR (2x on any card), or Intel XeSS 3.0.2 (2x on NVIDIA/AMD, 2x-4x on Intel Arc)." "DLSS where it can, else FSR" @(
             (& $c "dlss" "DLSS (Streamline / MFG)" "1"), (& $c "fsr" "AMD FSR (2x, any card)" "2"), (& $c "xess" "Intel XeSS (2x any card, 2x-4x Arc)" "3,5"))
         REBAR_XESS_FG = & $s "Intel XeSS 3.0.2 Frame Generation multiplier (2x on NVIDIA/AMD/Intel, 3x-4x on Intel Arc). Requires Intel XeSS 3.0.2 downloaded." "off" @(
@@ -1476,11 +1497,11 @@ function Get-SwitchChoiceSpec {
             (& $c "40%" "40%"), (& $c "50%" "50%"), (& $c "60%" "60%"), (& $c "70%" "70%"), (& $c "80%" "80%"),
             (& $c "90%" "90%"), (& $c "100%" "100%"))
         REBAR_DRAW_SCALE = & $s "World draw distance multiplier (higher draws farther objects at higher CPU/GPU cost)." "1.0" @(
-            (& $c "0.6" "0.6x"), (& $c "0.8" "0.8x"), (& $c "1.0" "1.0x (default)"), (& $c "1.25" "1.25x"), (& $c "1.5" "1.5x"), (& $c "2.0" "2.0x"))
+            (& $c "0.6" "0.6x"), (& $c "0.8" "0.8x"), (& $c "1.0" "1.0x (default)"), (& $c "1.25" "1.25x"), (& $c "1.5" "1.5x (the most)"))
         REBAR_CROWD_DENSITY = & $s "Pedestrian crowd density multiplier." "1.0" @(
-            (& $c "0.0" "0.0x (off)"), (& $c "0.5" "0.5x"), (& $c "0.75" "0.75x"), (& $c "1.0" "1.0x (default)"), (& $c "1.5" "1.5x"), (& $c "2.0" "2.0x"))
+            (& $c "0.0" "0.0x (off)"), (& $c "0.5" "0.5x"), (& $c "0.75" "0.75x"), (& $c "1.0" "1.0x (default)"), (& $c "1.5" "1.5x (the most)"))
         REBAR_TRAFFIC_DENSITY = & $s "Vehicle traffic density multiplier." "1.0" @(
-            (& $c "0.0" "0.0x (off)"), (& $c "0.5" "0.5x"), (& $c "0.75" "0.75x"), (& $c "1.0" "1.0x (default)"), (& $c "1.5" "1.5x"), (& $c "2.0" "2.0x"))
+            (& $c "0.0" "0.0x (off)"), (& $c "0.5" "0.5x"), (& $c "0.75" "0.75x"), (& $c "1.0" "1.0x (default)"), (& $c "1.5" "1.5x (the most)"))
         REBAR_TITLE_DENOISERS = & $s "The title's own temporal reflection/GI denoisers. Off disables them (Ray Reconstruction usually replaces them); reflections keeps filter passes only." "on" @(
             (& $c "0" "Off" "off"), (& $c "reflections" "Reflections only"), (& $c "1" "On" "on"))
         # Controls
@@ -1692,7 +1713,37 @@ function Get-NotRunSwitches {
     # Game Settings page leaves them out; the switch list still takes them.
     # The current overlay reads panel_position, menu_scale and overlay_opacity instead of the
     # older panel colour, corner, opacity and small-detail switches.
-    @("REBAR_HOST_NVIDIA", "REBAR_DXC_JOBS", "REBAR_PANEL_OPACITY", "REBAR_PANEL_CORNER", "REBAR_PANEL_COLOR", "REBAR_PANEL_SMALL_DETAIL")
+    @("REBAR_HOST_NVIDIA", "REBAR_DXC_JOBS", "REBAR_PANEL_OPACITY", "REBAR_PANEL_CORNER", "REBAR_PANEL_COLOR", "REBAR_PANEL_SMALL_DETAIL") + @(Get-UnreadSwitches)
+}
+
+function Get-UnreadSwitches {
+    # Documented switches no code in this engine reads (rebar.exe never looks at the variable, or only
+    # lists its name among the shader cache's key words), so a row for one would show a choice that
+    # changes nothing in the game. The Game Settings page leaves them out; the switch list still takes
+    # them. The Settings tests scan the engine's sources, so a name leaves this list the day the engine
+    # reads it, and no unread switch can be offered unlisted. The launcher's own switches (the add-on
+    # ownership rows composed into REBAR_OWNED) are not here: the launcher reads those itself.
+    @(
+        "REBAR_ADS_SENS", "REBAR_AGILITY", "REBAR_ALLOW_NO_RT", "REBAR_AUDIO_LOCK", "REBAR_BYTE_VIEWS", "REBAR_CONTROLS",
+        "REBAR_COPY_MEMO", "REBAR_CVV", "REBAR_DARK_TITLE", "REBAR_DESCRIPTOR_STRIPES", "REBAR_DSP_REVERB",
+        "REBAR_DSTORAGE_STAGING_MB", "REBAR_EXPOSURE", "REBAR_FAST_HEAP_TABLES", "REBAR_FG_HUDLESS", "REBAR_FG_PACE_MADE",
+        "REBAR_FLIGHT_MOUSE", "REBAR_FSR_AUTO_EXPOSURE", "REBAR_FSR_PRE_EXPOSURE", "REBAR_HUD_PLACEMENT", "REBAR_HUD_SCALE",
+        "REBAR_KEEP_DRAWN_PIPELINES", "REBAR_KEEP_WORLD_LOAD", "REBAR_KEYBOARD_DRIVING", "REBAR_LANGUAGE", "REBAR_LMB_MELEE",
+        "REBAR_MAP_MOUSE", "REBAR_MEMORY_ORPHANS", "REBAR_MOUSE_CAMERA", "REBAR_MOUSE_INVERT_Y", "REBAR_MOUSE_SENS",
+        "REBAR_NO_ADVISOR", "REBAR_NVIDIA_SHADOW_REPLACE", "REBAR_OPT_COPY_BATCH", "REBAR_OPT_LIST_REUSE", "REBAR_OWNERLESS_VIEWS",
+        "REBAR_PIPELINE_BLOBS", "REBAR_PIPELINE_BLOBS_MEMORY_MB", "REBAR_PIPELINE_WAIT_MS", "REBAR_PIX_MARKERS",
+        "REBAR_PS_KEEP_WATERFALL", "REBAR_QUAD_PREWARM", "REBAR_REFLEX_SLEEP", "REBAR_RESIDENCY_PRIORITY", "REBAR_SESSION_WATCH",
+        "REBAR_SKIP_BINK", "REBAR_SKIP_INTRO", "REBAR_SLFG_NO_CAMERA", "REBAR_STACKS_AT_KILL", "REBAR_STICK_DRAG_RANGE",
+        "REBAR_STREAMLINE_VERIFY", "REBAR_STRETCH", "REBAR_TITLE_MEMORY", "REBAR_TRAINER", "REBAR_VEHICLE_AUTO_CENTER",
+        "REBAR_WAIT_SPIN_US", "REBAR_WALK_KEY", "REBAR_WALK_SCALE", "REBAR_WHEEL_SCROLL_INVERT", "REBAR_XMA_PRIORITY",
+        "REBAR_EXPOSURE_WAIT", "REBAR_EVEN_PACING", "REBAR_FSR_VERSION", "REBAR_FG_MIDFRAME", "REBAR_FSR_FG_VERSION",
+        "REBAR_ANTILAG2", "REBAR_WHEEL_RADIAL_PANELS", "REBAR_MAP_DRAG_SENS", "REBAR_SMOOTH_STEERING", "REBAR_WARM_BAD",
+        "REBAR_PATCH_WAITS", "REBAR_PACK_COPIES", "REBAR_UMA", "REBAR_UMA_SINGLE_COPY", "REBAR_INLINE_SMALL_COPIES",
+        "REBAR_SWEEP_SETTLE", "REBAR_DEFER_DISCARDS", "REBAR_TITLE_TEXTURES_IN_HEAPS", "REBAR_OPT_RECORD_PRIORITY",
+        "REBAR_D3D12_BACKGROUND", "REBAR_ALLOCATOR_PER_LIST", "REBAR_COMMITTED_GUARD", "REBAR_MESH_REST",
+        "REBAR_INTEL_DEPTH16_AS_32", "REBAR_HOST_INTEL", "REBAR_GROUP_SYNC", "REBAR_LDS_WAVE_FENCE", "REBAR_TABLE_ATOMICS",
+        "REBAR_SAFE_MODE", "REBAR_SAFE_STRICT", "REBAR_CRASH_DUMP", "REBAR_OWNED_COPY_STATS", "REBAR_COMMITTED_RT_PLACED_TEST"
+    )
 }
 
 function Get-SwitchRowNames {

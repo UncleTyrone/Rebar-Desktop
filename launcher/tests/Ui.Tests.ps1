@@ -534,21 +534,22 @@ Invoke-UiGameSettingsSave $app $null $null
 Assert-Equal $pickValue (Get-SwitchValue $app.Settings $pickKey) "saving puts it in the settings"
 $delta = Get-OverrideDelta $app.Settings
 Assert-Equal $pickValue ([string]$delta.Overrides[$pickKey]) "as a delta against the profile"
-Assert-Equal $pickValue ([string](Get-GameEnvironment $app.Settings $app.Folders)[$pickKey]) "and in the launch environment"
+$pickSent = if ($pickKey -ceq "REBAR_RESOLUTION") { ConvertTo-EngineResolution $pickValue } else { $pickValue }   # the size, not its name
+Assert-Equal $pickSent ([string](Get-GameEnvironment $app.Settings $app.Folders)[$pickKey]) "and in the launch environment"
 $savedNow = Read-RebarSettings ([IO.Path]::Combine($root, "rebar-launcher-settings.json"))
 Assert-Equal $pickValue (Get-SwitchValue $savedNow.Settings $pickKey) "and in the saved file, read back"
 # A value set in the switch list that is none of the choices, or an alias of one, survives a Save.
-Set-SwitchValue $app.Settings "REBAR_MOUSE_SENS" "0.33"
+Set-SwitchValue $app.Settings "REBAR_DRAW_SCALE" "0.33"
 Set-SwitchValue $app.Settings "REBAR_HDR" "true"
 Load-GameSettingsIntoUi $app
 $pending = Read-GameSettingsFromUi $app
-Assert-False ($pending.Contains("REBAR_MOUSE_SENS") -or $pending.Contains("REBAR_HDR")) "a value none of the choices name, and an alias (true for On), are no change"
+Assert-False ($pending.Contains("REBAR_DRAW_SCALE") -or $pending.Contains("REBAR_HDR")) "a value none of the choices name, and an alias (true for On), are no change"
 Assert-Equal "1" (Get-GameSettingPicked $app.GameF1Controls["REBAR_HDR"]) "the alias shows as the choice it means"
-$first = @($app.GameF1Controls["REBAR_MOUSE_SENS"].SegmentButtons.Children)[0]
+$first = @($app.GameF1Controls["REBAR_DRAW_SCALE"].SegmentButtons.Children)[0]
 Assert-Equal "Set in the switch list: 0.33" ([string]$first.Content) "and the other value is named on the first choice"
 Invoke-UiGameSettingsSave $app $null $null
-Assert-True ((Get-SwitchValue $app.Settings "REBAR_MOUSE_SENS") -eq "0.33" -and (Get-SwitchValue $app.Settings "REBAR_HDR") -eq "true") "Save keeps both as they are"
-Set-SwitchValue $app.Settings "REBAR_MOUSE_SENS" ""; Set-SwitchValue $app.Settings "REBAR_HDR" ""
+Assert-True ((Get-SwitchValue $app.Settings "REBAR_DRAW_SCALE") -eq "0.33" -and (Get-SwitchValue $app.Settings "REBAR_HDR") -eq "true") "Save keeps both as they are"
+Set-SwitchValue $app.Settings "REBAR_DRAW_SCALE" ""; Set-SwitchValue $app.Settings "REBAR_HDR" ""
 Load-GameSettingsIntoUi $app
 $app.DialogAnswers.Enqueue("Reset section")
 $app.GameF1Page = [string]$pickRow.page
