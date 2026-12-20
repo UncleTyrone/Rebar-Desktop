@@ -5,7 +5,7 @@
 Writes into <repo>/docs/images/readme/:
   banner-<slug>.png  section banner as APNG: full-RGB dusk art + SunsetLoop accent under it
   hero.png           dusk intro crop as APNG with the same accent (hero.jpg kept as the still)
-  launcher-*.png     launcher pages with paths/hardware blurred
+  (launcher-*.jpg, the launcher gallery, is made by launcher-shots.ps1 and launcher-gallery.py)
 
 Needs Pillow and Windows' Segoe UI Black.
 One image per header so GitHub cannot put a gap between the art and the accent line.
@@ -20,7 +20,7 @@ import sys
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 BANNERS = {
-    "release": "Releases: One File",
+    "release": "Releases",
     "launcher": "The Launcher",
     "docs": "Documentation Hub",
     "quick-start": "5-Step Quick Start",
@@ -271,11 +271,7 @@ def main():
         crop = intro.crop((0, 70, intro.width, 760))
         crop.save(os.path.join(out, "hero.jpg"), quality=88, optimize=True, progressive=True)
         save_apng(os.path.join(out, "hero.png"), flow_frames(crop))
-        play = Image.open(os.path.join(src, "Launcher_Play.png")).convert("RGB")
-        play = blurred(play, [(500, 577, 792, 598), (424, 670, 619, 702), (424, 718, 619, 750), (326, 804, 800, 840)])
-        play.save(os.path.join(out, "launcher-play.png"), optimize=True)
-        gs = Image.open(os.path.join(src, "Launcher_GameSettings.png")).convert("RGB")
-        gs.save(os.path.join(out, "launcher-game-settings.png"), optimize=True)
+
 
     for f in sorted(os.listdir(out)):
         print("%-32s %7d bytes" % (f, os.path.getsize(os.path.join(out, f))))
