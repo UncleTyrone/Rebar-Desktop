@@ -2608,7 +2608,7 @@ function Invoke-UiInstalledModRemoveFile($App, $Control, $Info) {
     if ($displayName -eq "") { $displayName = "this mod" }
     $where = if ($manifestId -ne "") { "this build" } else { "your mods folder" }
     $ans = Show-RebarDialog -Owner $App.Window -Title "Uninstall Mod" -Kind "warn" `
-        -Message "Remove '$displayName' from $where?" `
+        -Message "Remove '$displayName' from ${where}?" `
         -Buttons @("Uninstall", "Cancel")
     if ($ans -ne "Uninstall") { return }
     try {

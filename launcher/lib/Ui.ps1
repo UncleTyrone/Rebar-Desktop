@@ -8188,7 +8188,7 @@ function Invoke-UiBackupRestore($App, $Control, $Info) {
     }
     $backupDir = [IO.Path]::Combine((Get-RebarPaths $App.Folders).BackupsDir, $name)
     $saves = Get-SavesDir ([string]$App.Folders.DataDir) (Get-TitleId ([string]$App.Folders.GameDir))
-    $answer = Show-RebarDialog -Title "Restore saves from $name?" -Kind "question" -Buttons @("Restore", "Cancel") `
+    $answer = Show-RebarDialog -Title "Restore saves from ${name}?" -Kind "question" -Buttons @("Restore", "Cancel") `
         -Message "Overwrites files in the live saves folder. Close the game first." `
         -Details "From: $backupDir`r`nTo: $saves"
     if ($answer -ne "Restore") { return }
