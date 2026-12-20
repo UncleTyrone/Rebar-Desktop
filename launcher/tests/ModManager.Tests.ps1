@@ -51,6 +51,14 @@ $removed = Remove-InstalledModByManifest "test-mod"
 Assert-Equal 1 $removed "manifest uninstall removes installed file"
 Assert-False ([IO.File]::Exists([IO.Path]::Combine($modsOut, "good.dll"))) "good.dll deleted by uninstall"
 
+# A download is saved under a temporary name; the mod must keep the name its author gave it
+$dlTmp = [IO.Path]::Combine($tmp, "rebar-moddl-0123456789abcdef.dll")
+[IO.File]::Copy($goodDll, $dlTmp, $true)
+$named = Install-ModArchiveOrFile $dlTmp $modsOut "named-mod" "Named Mod" "v1.0" "unit" $false "" $false "Achievements.dll"
+Assert-True ([IO.File]::Exists([IO.Path]::Combine($modsOut, "Achievements.dll"))) "loose download installs under the release file name"
+Assert-False ([IO.File]::Exists([IO.Path]::Combine($modsOut, "rebar-moddl-0123456789abcdef.dll"))) "and not under its temporary download name"
+[void](Remove-InstalledModByManifest "named-mod")
+
 # Curated mods, including the PortWatch Rich Presence bridge
 $curated = @(Get-CuratedModsCatalog)
 Assert-Equal 12 $curated.Count "all 12 curated mods present"

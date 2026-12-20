@@ -1481,7 +1481,7 @@ function Get-ModReleaseAsset($Mod) {
 
 # ---------------------------------------------------------------- Unified Mod Archive / File Installer
 
-function Install-ModArchiveOrFile([string]$SourcePath, [string]$TargetModsDir, [string]$ModId, [string]$ModName, [string]$Version = "", [string]$SourceLabel = "local", [bool]$AllowViseXinput = $false, [string]$ExpectedSha256 = "", [bool]$PreserveSubdirs = $false) {
+function Install-ModArchiveOrFile([string]$SourcePath, [string]$TargetModsDir, [string]$ModId, [string]$ModName, [string]$Version = "", [string]$SourceLabel = "local", [bool]$AllowViseXinput = $false, [string]$ExpectedSha256 = "", [bool]$PreserveSubdirs = $false, [string]$FileName = "") {
     if (-not [IO.File]::Exists($SourcePath)) { throw "Mod package not found: $SourcePath" }
     if ($ExpectedSha256 -ne "") {
         $actual = Get-RebarFileSha256 $SourcePath
@@ -1491,7 +1491,9 @@ function Install-ModArchiveOrFile([string]$SourcePath, [string]$TargetModsDir, [
     }
     [void][IO.Directory]::CreateDirectory($TargetModsDir)
     $installed = New-Object System.Collections.Generic.List[string]
-    $ext = [IO.Path]::GetExtension($SourcePath).ToLowerInvariant()
+    # A download is saved under a temporary name; a loose file must land under the name the author gave it.
+    $realName = if ($FileName -ne "") { [IO.Path]::GetFileName($FileName) } else { [IO.Path]::GetFileName($SourcePath) }
+    $ext = [IO.Path]::GetExtension($realName).ToLowerInvariant()
     $allowedExts = @(".dll", ".asi", ".ini", ".json", ".toml", ".cfg", ".txt", ".luau", ".lua", ".gfx", ".mp3", ".wav", ".ogg", ".png")
 
     if ($ext -eq ".zip") {
@@ -1532,7 +1534,7 @@ function Install-ModArchiveOrFile([string]$SourcePath, [string]$TargetModsDir, [
             try { [IO.Directory]::Delete($stage, $true) } catch { }
         }
     } elseif (@(".dll", ".asi", ".luau", ".ini") -contains $ext) {
-        $leaf = [IO.Path]::GetFileName($SourcePath)
+        $leaf = $realName
         if (-not (Test-SafeZipEntryName $leaf $AllowViseXinput)) {
             throw "Blocked unsafe or system-proxy filename: $leaf"
         }
@@ -2538,7 +2540,7 @@ try {
         default   { $modsDir }
     }
     $preserve = ([string]$Mod.TargetKind -eq "plugins" -or [string]$Mod.TargetKind -eq "gamedir")
-    $res = Install-ModArchiveOrFile $tmp $target $Mod.Id $Mod.Name $asset.Tag $Mod.Source $false $asset.Sha256 $preserve
+    $res = Install-ModArchiveOrFile $tmp $target $Mod.Id $Mod.Name $asset.Tag $Mod.Source $false $asset.Sha256 $preserve $asset.Name
     if ($Mod.Id -eq "truekeys" -and $DataDir -ne "") {
         [void](Set-VodkaBindingsEnabledForTrueKeys $DataDir $false)
     }
