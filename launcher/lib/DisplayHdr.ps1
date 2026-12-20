@@ -316,7 +316,8 @@ function Update-UpscalerResolutionPreviewUi($App) {
     if (-not $e.ContainsKey("UpscalerResPreview")) { return }
     $tab = Get-GridTable $App.Settings
     $outW = 1920; $outH = 1080
-    $monitors = if ($App.ContainsKey("Monitors") -and $null -ne $App["Monitors"]) { @($App["Monitors"]) } else { @() }
+    # @(...) around the whole if: a one-monitor list would otherwise come out as the bare object, with no Count.
+    $monitors = @(if ($App.ContainsKey("Monitors") -and $null -ne $App["Monitors"]) { @($App["Monitors"]) })
     if ($monitors.Count -gt 0) {
         $pri = @($monitors | Where-Object { $_.Primary }) | Select-Object -First 1
         if ($null -eq $pri) { $pri = $monitors[0] }
