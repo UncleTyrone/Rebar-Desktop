@@ -235,8 +235,8 @@
                         <ColumnDefinition Width="10"/>
                         <ColumnDefinition Width="*"/>
                       </Grid.ColumnDefinitions>
-                      <ComboBox x:Name="LogLevel" Grid.Column="0" MinHeight="32" Height="32" FontSize="12" ToolTipService.ShowOnDisabled="True"/>
-                      <ComboBox x:Name="SaveChoice" Grid.Column="2" MinHeight="32" Height="32" FontSize="12"/>
+                      <ComboBox x:Name="LogLevel" Grid.Column="0" MinHeight="36" Height="36" FontSize="12" ToolTipService.ShowOnDisabled="True"/>
+                      <ComboBox x:Name="SaveChoice" Grid.Column="2" MinHeight="36" Height="36" FontSize="12"/>
                     </Grid>
                     <TextBlock x:Name="LoggingNeedsKeepLogs" Style="{StaticResource Caption}" FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap" Visibility="Collapsed"
                                Text="Requires Save run logs (above or Logs)."/>
@@ -320,8 +320,8 @@
                           <ColumnDefinition Width="*"/>
                           <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <Button x:Name="BuildBrowse" Grid.Column="0" MinHeight="32" Height="32" Padding="8,0" FontSize="12" Content="Browse for build..." ToolTip="Pick rebar.exe. Compile one in Build &amp; Tools if you do not have a build yet."/>
-                        <Button x:Name="BuildRefresh" Grid.Column="1" Width="32" MinHeight="32" Height="32" Padding="0" Margin="6,0,0,0" ToolTip="Look for new builds">
+                        <Button x:Name="BuildBrowse" Grid.Column="0" MinHeight="36" Height="36" Padding="8,0" FontSize="12" Content="Browse for build..." ToolTip="Pick rebar.exe. Compile one in Build &amp; Tools if you do not have a build yet."/>
+                        <Button x:Name="BuildRefresh" Grid.Column="1" Width="32" MinHeight="36" Height="36" Padding="0" Margin="6,0,0,0" ToolTip="Look for new builds">
                           <TextBlock Style="{StaticResource Icon}" Text="&#xE72C;" FontSize="13"/>
                         </Button>
                       </Grid>
@@ -333,7 +333,7 @@
                           <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="Game" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                        <TextBox x:Name="PlayFolder_GameDir" Grid.Column="1" MinHeight="32" Height="32" FontSize="11" VerticalContentAlignment="Center"
+                        <TextBox x:Name="PlayFolder_GameDir" Grid.Column="1" MinHeight="36" Height="36" FontSize="11" VerticalContentAlignment="Center"
                                  Tag="Path to your game folder (e.g. D:\Games\GTA6)"
                                  ToolTip="Folder holding game_scarlett_master.exe"/>
                         <Button x:Name="PlayBrowse_GameDir" Grid.Column="2" Content="Browse..." Padding="10,0" Margin="8,0,0,0" Tag="GameDir" MinHeight="30" Height="30"/>
@@ -347,7 +347,7 @@
                           <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="Branch" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                        <TextBox x:Name="PlayFolder_SourceDir" Grid.Column="1" MinHeight="32" Height="32" FontSize="11" VerticalContentAlignment="Center"
+                        <TextBox x:Name="PlayFolder_SourceDir" Grid.Column="1" MinHeight="36" Height="36" FontSize="11" VerticalContentAlignment="Center"
                                  Tag="Optional: source folder for custom builds"
                                  ToolTip="Source folder where target\diag and target\release builds are found"/>
                         <Button x:Name="PlayBrowse_SourceDir" Grid.Column="2" Content="Browse..." Padding="10,0" Margin="8,0,0,0" Tag="SourceDir" MinHeight="30" Height="30"/>
@@ -372,8 +372,8 @@
                           <ColumnDefinition Width="6"/>
                           <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <Button x:Name="ContainBlock" Grid.Column="0" MinHeight="32" Height="32" Padding="8,0" FontSize="12" Content="Block (admin)" ToolTip="Block this build's network access (needs administrator)"/>
-                        <Button x:Name="ContainCheck" Grid.Column="2" MinHeight="32" Height="32" Padding="10,0" FontSize="12" Content="Check" ToolTip="Check containment again"/>
+                        <Button x:Name="ContainBlock" Grid.Column="0" MinHeight="36" Height="36" Padding="8,0" FontSize="12" Content="Block (admin)" ToolTip="Block this build's network access (needs administrator)"/>
+                        <Button x:Name="ContainCheck" Grid.Column="2" MinHeight="36" Height="36" Padding="10,0" FontSize="12" Content="Check" ToolTip="Check containment again"/>
                       </Grid>
                     </StackPanel>
                   </DockPanel>
@@ -477,7 +477,7 @@
                     <DockPanel Margin="0,0,0,10">
                       <TextBlock DockPanel.Dock="Left" Text="Player" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0"
                                  ToolTip="Separate saves and settings per player on this PC. Player 1 is the original folder."/>
-                      <ComboBox x:Name="PlayerPicker" MinHeight="32" Height="32" FontSize="12" VerticalAlignment="Center"
+                      <ComboBox x:Name="PlayerPicker" MinHeight="36" Height="36" FontSize="12" VerticalAlignment="Center"
                                 ToolTip="Separate saves and settings per player on this PC. Player 1 is the original folder."/>
                     </DockPanel>
                     <Grid>
@@ -499,7 +499,7 @@
                           </StackPanel>
                         </Grid>
                       </Border>
-                      <ComboBox x:Name="PresetPicker" Grid.Column="2" MinHeight="32" Height="32" FontSize="12" VerticalAlignment="Center" ToolTip="Switch preset"/>
+                      <ComboBox x:Name="PresetPicker" Grid.Column="2" MinHeight="36" Height="36" FontSize="12" VerticalAlignment="Center" ToolTip="Switch preset"/>
                       <Border x:Name="PresetModified" Grid.Column="3" Style="{StaticResource Pill}" Padding="8,2" Margin="8,0,0,0"
                               Background="{StaticResource PinkSoft}" BorderBrush="#66FF4FA3" VerticalAlignment="Center" Visibility="Collapsed"
                               ToolTip="Your settings differ from this preset's defaults.">
@@ -610,7 +610,7 @@
                     <TextBlock Style="{StaticResource Caption}" FontSize="11" Margin="54,10,0,0" Text="Restore a previous backup (close the game first)."/>
                     <DockPanel Margin="54,10,0,0">
                       <Button x:Name="BackupRestore" DockPanel.Dock="Right" Content="Restore" Padding="12,0" Margin="8,0,0,0"/>
-                      <ComboBox x:Name="BackupPicker" MinHeight="32" Height="32" FontSize="12"/>
+                      <ComboBox x:Name="BackupPicker" MinHeight="36" Height="36" FontSize="12"/>
                     </DockPanel>
                   </StackPanel>
                 </HeaderedContentControl>
@@ -623,7 +623,7 @@
                     <DockPanel Margin="0,0,0,8">
                       <Button x:Name="CuratedSaveInstallBtn" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Download &amp; Switch" MinHeight="28" Height="28" Padding="12,0" FontSize="11" Margin="8,0,0,0"/>
                       <Button x:Name="CuratedSavesRefreshBtn" DockPanel.Dock="Right" Content="Refresh" MinHeight="28" Height="28" Padding="12,0" FontSize="11" Margin="8,0,0,0"/>
-                      <ComboBox x:Name="CuratedSavesPicker" MinHeight="32" Height="32" VerticalAlignment="Center"/>
+                      <ComboBox x:Name="CuratedSavesPicker" MinHeight="36" Height="36" VerticalAlignment="Center"/>
                     </DockPanel>
                     <TextBlock Style="{StaticResource Caption}" FontSize="11" TextWrapping="Wrap"
                                Text="Your original saves are automatically backed up first so you can restore them anytime."/>
@@ -634,7 +634,7 @@
                   <StackPanel>
                     <DockPanel Margin="0,0,0,8">
                       <Button x:Name="SaveExportBtn" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Export Current" MinHeight="28" Height="28" Padding="12,0" FontSize="11" Margin="8,0,0,0"/>
-                      <TextBox x:Name="SaveExportNameBox" MinHeight="32" Height="32" VerticalContentAlignment="Center" Tag="Enter a save name (optional)..." ToolTip="Optional name for your saved snapshot"/>
+                      <TextBox x:Name="SaveExportNameBox" MinHeight="36" Height="36" VerticalContentAlignment="Center" Tag="Enter a save name (optional)..." ToolTip="Optional name for your saved snapshot"/>
                     </DockPanel>
                     <ListBox x:Name="LocalSaveLibList" MinHeight="84" MaxHeight="160" Background="{DynamicResource Field}" BorderBrush="{StaticResource Line}" BorderThickness="1"/>
                     <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
@@ -648,7 +648,7 @@
                   <StackPanel>
                     <TextBlock Style="{StaticResource Caption}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,10"
                                Text="Import story saves from another installation or folder. Your current saves are safely backed up first."/>
-                    <ComboBox x:Name="SetupSavePicker" MinHeight="34" Height="34" FontSize="12"/>
+                    <ComboBox x:Name="SetupSavePicker" MinHeight="36" Height="36" FontSize="12"/>
                     <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                       <Button x:Name="SetupSaveRefresh" Content="Refresh" MinHeight="30" Height="30" Padding="12,0" FontSize="12"/>
                       <Button x:Name="SetupSaveBrowse" Content="Browse..." MinHeight="30" Height="30" Padding="12,0" FontSize="12" Margin="8,0,0,0"/>
@@ -920,7 +920,7 @@
                       <ColumnDefinition Width="8"/>
                       <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <ComboBox x:Name="DisplayMonitorPicker" MinHeight="32" Height="32" ToolTip="Select target monitor for HDR and display settings"/>
+                    <ComboBox x:Name="DisplayMonitorPicker" MinHeight="36" Height="36" ToolTip="Select target monitor for HDR and display settings"/>
                     <Button x:Name="DisplayHdrRefresh" Grid.Column="2" Content="Probe HDR" MinHeight="30" Height="30" Padding="10,0" FontSize="11"/>
                     <Button x:Name="OpenBindingsEditorBtn" Grid.Column="4" Style="{StaticResource Primary}" Content="Keybindings" MinHeight="30" Height="30" Padding="12,0" FontSize="11"/>
                   </Grid>
@@ -952,7 +952,7 @@
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                       <TextBlock Text="Saved profile" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                      <ComboBox x:Name="ProfilePicker" MinWidth="170" MinHeight="32" Height="32" FontSize="11.5" VerticalAlignment="Center" ToolTip="Switch between named settings profiles"/>
+                      <ComboBox x:Name="ProfilePicker" MinWidth="170" MinHeight="36" Height="36" FontSize="11.5" VerticalAlignment="Center" ToolTip="Switch between named settings profiles"/>
                     </StackPanel>
                   </DockPanel>
                   <!-- Live VRAM Fit Estimator + 1-click Trim-to-Fit / Undo (vodka v0.7.7) -->
@@ -1061,7 +1061,7 @@
                     <Grid Margin="0,0,0,10">
                       <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                       <TextBlock Text="DLSS 5 Neural Rendering" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Top"
-                                 ToolTip="Experimental DLSS 5 Neural Rendering (310.9.16, ~745 MB). Toggle Neural Rendering below after downloading. RTX 50 uses the NVIDIA signed build; RTX 20/30/40 uses openNR beside rebar.exe."/>
+                                 ToolTip="Experimental DLSS 5 Neural Rendering (310.9.16, ~745 MB). After downloading, turn Neural Rendering on or off and pick its resolution in the rows below. RTX 50 uses the NVIDIA signed build; RTX 20/30/40 uses openNR beside rebar.exe."/>
                       <StackPanel Grid.Column="1">
                         <TextBlock x:Name="UpscalingDlssNrText" FontSize="12.5" TextWrapping="Wrap" Text="-"/>
                         <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
@@ -1176,7 +1176,7 @@
                         <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                           <Button x:Name="FrameGenOptiInstall" Content="Install from folder..." Padding="12,0" MinHeight="30" Height="30" VerticalAlignment="Center"
                                   ToolTip="Pick the folder an OptiScaler release unpacked to: its files are copied beside rebar.exe, OptiScaler.dll as dxgi.dll"/>
-                          <ComboBox x:Name="FrameGenOptiMultiplier" MinHeight="32" Height="32" FontSize="12" MinWidth="90" Margin="8,0,0,0" VerticalAlignment="Center"
+                          <ComboBox x:Name="FrameGenOptiMultiplier" MinHeight="36" Height="36" FontSize="12" MinWidth="90" Margin="8,0,0,0" VerticalAlignment="Center"
                                     ToolTip="XeSS Frame Generation multiplier. Start at 2x."/>
                           <Button x:Name="FrameGenOptiSetup" Content="Configure OptiScaler" Style="{StaticResource Primary}" Padding="12,0" MinHeight="30" Height="30" Margin="8,0,0,0" VerticalAlignment="Center"
                                   ToolTip="Write recommended OptiScaler settings for Rebar."/>
@@ -1436,7 +1436,7 @@
                         <TextBlock x:Name="PreloadStartText" Text="Preload pipelines"/>
                       </StackPanel>
                     </Button>
-                    <ComboBox x:Name="PrepareModePicker" MinWidth="106" MinHeight="32" Height="32" FontSize="11.5" Margin="0,0,6,6" VerticalAlignment="Center"
+                    <ComboBox x:Name="PrepareModePicker" MinWidth="106" MinHeight="36" Height="36" FontSize="11.5" Margin="0,0,6,6" VerticalAlignment="Center"
                               ToolTip="Shader preparation mode for rebar.exe prepare-shaders (Full, Balanced, Fast)"/>
                     <Button x:Name="PrepareShadersStart" Content="Prepare shaders" Padding="12,0" Margin="0,0,8,6" MinHeight="36" Height="36"
                             ToolTip="Run rebar.exe prepare-shaders with the selected preparation mode on the game folder"/>
@@ -1518,7 +1518,7 @@
                     </ComboBox>
                     <TextBlock x:Name="ToolAbout" Style="{StaticResource Caption}" Margin="0,8,0,0" TextWrapping="Wrap" Text=""/>
                     <TextBlock Style="{StaticResource Label}" Text="EXTRA ARGS" Margin="0,14,0,6"/>
-                    <TextBox x:Name="ToolExtraArgs" MinHeight="32" Height="32" FontSize="12" VerticalContentAlignment="Center"
+                    <TextBox x:Name="ToolExtraArgs" MinHeight="36" Height="36" FontSize="12" VerticalContentAlignment="Center"
                              Tag="Optional extra arguments..."
                              ToolTip="Optional flags after the command, e.g. --status or --used"/>
                   </StackPanel>
@@ -1694,11 +1694,11 @@
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0">
                       <TextBlock Text="Theme" FontWeight="SemiBold" Margin="0,0,0,4"/>
-                      <ComboBox x:Name="ThemePicker" Height="32"/>
+                      <ComboBox x:Name="ThemePicker" MinHeight="36" Height="36"/>
                     </StackPanel>
                     <StackPanel Grid.Column="2">
                       <TextBlock Text="Language" FontWeight="SemiBold" Margin="0,0,0,4"/>
-                      <ComboBox x:Name="LanguagePicker" Height="32"/>
+                      <ComboBox x:Name="LanguagePicker" MinHeight="36" Height="36"/>
                     </StackPanel>
                     <StackPanel Grid.Column="4">
                       <DockPanel Margin="0,0,0,4">
@@ -1708,7 +1708,7 @@
                       <Slider x:Name="UiScaleSlider" Minimum="50" Maximum="100" Value="100" TickFrequency="5" IsSnapToTickEnabled="True" VerticalAlignment="Center" Margin="0,4,0,0"/>
                     </StackPanel>
                   </Grid>
-                  <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                  <StackPanel Margin="0,12,0,0">
                     <CheckBox x:Name="StartMaximizedCheck" Content="Start launcher maximized" VerticalAlignment="Center"/>
                     <CheckBox x:Name="RememberWindowStateCheck" Content="Remember window size and position" VerticalAlignment="Center" Margin="0,8,0,0"
                               ToolTip="Restore the launcher window size, position and maximized state the next time it opens."/>
@@ -1721,7 +1721,7 @@
               </HeaderedContentControl>
               <HeaderedContentControl Style="{StaticResource Card}" Header="Integrations &amp; Storage" Margin="0,0,0,16">
                 <StackPanel>
-                  <Grid Margin="0,0,0,10">
+                  <Grid Margin="0,0,0,6">
                     <Grid.ColumnDefinitions>
                       <ColumnDefinition Width="Auto"/>
                       <ColumnDefinition Width="*"/>
@@ -1934,8 +1934,8 @@
                           <ColumnDefinition Width="8"/>
                           <ColumnDefinition Width="120"/>
                         </Grid.ColumnDefinitions>
-                        <TextBox x:Name="StemFilter" MinHeight="32" Height="32" FontSize="12" VerticalContentAlignment="Center" Tag="Filter switches by name (e.g. HDR, UPSCALER)..." ToolTip="Filter the switch list by name (e.g. FILE_PHYSICAL)"/>
-                        <ComboBox x:Name="StemTier" Grid.Column="2" MinHeight="32" Height="32" FontSize="12" ToolTip="Filter the switch list by catalog tier"/>
+                        <TextBox x:Name="StemFilter" MinHeight="36" Height="36" FontSize="12" VerticalContentAlignment="Center" Tag="Filter switches by name (e.g. HDR, UPSCALER)..." ToolTip="Filter the switch list by name (e.g. FILE_PHYSICAL)"/>
+                        <ComboBox x:Name="StemTier" Grid.Column="2" MinHeight="36" Height="36" FontSize="12" ToolTip="Filter the switch list by catalog tier"/>
                       </Grid>
                       <Border Style="{StaticResource Well}" Padding="4">
                         <DataGrid x:Name="SwitchGrid" MinHeight="210" MaxHeight="232" CanUserAddRows="False" CanUserDeleteRows="True">

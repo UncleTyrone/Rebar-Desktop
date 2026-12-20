@@ -3974,8 +3974,8 @@ function Build-GameSettingRowControl($App, $Row, $SegStyle, $TrackStyle, $PillSt
         $entry.SegmentButtons = $segButtons
     } else {
         $combo = New-Object System.Windows.Controls.ComboBox
-        $combo.MinHeight = 32
-        $combo.Height = 32
+        $combo.MinHeight = 36
+        $combo.Height = 36
         $combo.FontSize = 12
         $combo.VerticalAlignment = "Center"
         $combo.HorizontalAlignment = "Left"

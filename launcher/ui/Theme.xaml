@@ -1001,9 +1001,12 @@
     <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
     <Setter Property="FontSize" Value="13"/>
     <Setter Property="Height" Value="36"/>
-    <Setter Property="MinHeight" Value="32"/>
-    <Setter Property="Padding" Value="10,4"/>
+    <Setter Property="MinHeight" Value="36"/>
+    <Setter Property="Padding" Value="8,4"/>
     <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <!-- Hidden reserves a scrollbar gutter and clips the right edge of the letters. -->
+    <Setter Property="HorizontalScrollBarVisibility" Value="Disabled"/>
+    <Setter Property="VerticalScrollBarVisibility" Value="Hidden"/>
     <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
     <Setter Property="Template">
       <Setter.Value>
@@ -1026,8 +1029,12 @@
                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                          Foreground="{StaticResource Dim}" Opacity="0.72"
                          IsHitTestVisible="False" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
-              <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Stretch"
-                            Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
+              <!-- TextBox copies Padding onto PART_ContentHost. A second Margin of the same
+                   padding shrinks the viewport and clips the right edge of the letters. -->
+              <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Stretch"
+                            Focusable="False"
+                            HorizontalScrollBarVisibility="{TemplateBinding HorizontalScrollBarVisibility}"
+                            VerticalScrollBarVisibility="{TemplateBinding VerticalScrollBarVisibility}"/>
             </Grid>
           </Border>
           <ControlTemplate.Triggers>
@@ -1093,8 +1100,10 @@
     <Setter Property="Foreground" Value="{StaticResource Text}"/>
     <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
     <Setter Property="FontSize" Value="13"/>
-    <Setter Property="MinHeight" Value="32"/>
+    <Setter Property="MinHeight" Value="36"/>
+    <Setter Property="Height" Value="36"/>
     <Setter Property="Padding" Value="0"/>
+    <Setter Property="ClipToBounds" Value="False"/>
     <Setter Property="VerticalContentAlignment" Value="Center"/>
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
@@ -1102,12 +1111,23 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ComboBox">
-          <Grid>
+          <Grid ClipToBounds="False">
             <ToggleButton Style="{StaticResource ComboToggle}"
                           IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"/>
-            <ContentPresenter Margin="10,4,28,4" IsHitTestVisible="False" VerticalAlignment="Center" HorizontalAlignment="Left"
-                              ClipToBounds="False"
-                              Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"/>
+            <!-- Stretch the selection into the slot left of the chevron. A left-sized presenter
+                 draws past the arrow and slices the right edge of the letters. -->
+            <ContentPresenter Margin="10,0,32,0" IsHitTestVisible="False" VerticalAlignment="Center" HorizontalAlignment="Stretch"
+                              ClipToBounds="True"
+                              Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}">
+              <ContentPresenter.Resources>
+                <Style TargetType="TextBlock">
+                  <Setter Property="Padding" Value="0,1,4,3"/>
+                  <Setter Property="VerticalAlignment" Value="Center"/>
+                  <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                  <Setter Property="ClipToBounds" Value="False"/>
+                </Style>
+              </ContentPresenter.Resources>
+            </ContentPresenter>
             <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True"
                    Focusable="False" PopupAnimation="Slide" VerticalOffset="6">
               <Border Background="{StaticResource Surface2}" BorderBrush="{StaticResource LineHot}" BorderThickness="1" CornerRadius="0"
@@ -1137,13 +1157,13 @@
 
   <Style TargetType="ComboBoxItem">
     <Setter Property="Foreground" Value="{StaticResource Text}"/>
-    <Setter Property="Padding" Value="10,7"/>
+    <Setter Property="Padding" Value="10,6,10,7"/>
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ComboBoxItem">
-          <Border x:Name="Bd" CornerRadius="0" Padding="{TemplateBinding Padding}" Background="#00000000">
-            <ContentPresenter/>
+          <Border x:Name="Bd" CornerRadius="0" Padding="{TemplateBinding Padding}" Background="#00000000" ClipToBounds="False">
+            <ContentPresenter VerticalAlignment="Center" ClipToBounds="False" Margin="0,0,2,0"/>
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsHighlighted" Value="True">

@@ -108,10 +108,23 @@ $bootFn = [regex]::Match($source, '(?s)function New-RebarWindow\b.*?(?=\r?\nfunc
 Assert-True ($bootFn -match 'Complete-UiStartupUi \$app' -and $bootFn -match 'Enter-IntroHold \$app') "the dusk intro is built before the window's first paint"
 Assert-False ($bootFn -match 'after ContentRendered') "interactive boot does not wait to build the intro until ContentRendered"
 Assert-False ($source -match 'Invoke-WebRequest|Invoke-RestMethod|Net\.WebClient|HttpClient|DownloadString') "the UI makes no network calls"
-Assert-True ($main.Names.CuratedSavesPicker.MinHeight -ge 32 -and $main.Names.CuratedSavesPicker.Height -ge 32) "Curated Story Saves picker is tall enough for its text"
-Assert-True ($main.Names.SaveExportNameBox.MinHeight -ge 32 -and $main.Names.SaveExportNameBox.Height -ge 32) "the save name box is tall enough for its text"
-Assert-True ($main.Names.ProfilePicker.MinHeight -ge 32) "the profile picker is not forced down to a clipped 28 px"
-Assert-True ($themeRaw.Contains('MinHeight" Value="32"')) "text fields keep a minimum height that shows the full line"
+Assert-True ($main.Names.CuratedSavesPicker.MinHeight -ge 36 -and $main.Names.CuratedSavesPicker.Height -ge 36) "Curated Story Saves picker is tall enough for its text"
+Assert-True ($main.Names.SaveExportNameBox.MinHeight -ge 36 -and $main.Names.SaveExportNameBox.Height -ge 36) "the save name box is tall enough for its text"
+Assert-True ($main.Names.ProfilePicker.MinHeight -ge 36) "the profile picker is not forced down to a clipped height"
+Assert-True ($themeRaw.Contains('TargetType="TextBox"') -and $themeRaw.Contains('MinHeight" Value="36"')) "text fields keep a minimum height that shows the full line"
+Assert-True ($themeRaw.Contains('TargetType="ComboBox"') -and $themeRaw.Contains('MinHeight" Value="36"')) "dropdowns keep a minimum height that shows descenders"
+Assert-True ($themeRaw.Contains('HorizontalAlignment="Stretch"') -and $themeRaw.Contains('TextTrimming" Value="CharacterEllipsis"')) "dropdown text stays inside the box instead of being sliced on the right"
+Assert-True ($themeRaw.Contains('HorizontalScrollBarVisibility" Value="Disabled"')) "single-line text boxes do not reserve a scrollbar gutter that clips the last letters"
+foreach ($field in @($main.Names.GetEnumerator() | Where-Object { $_.Value -is [System.Windows.Controls.TextBox] -and -not $_.Value.AcceptsReturn })) {
+    $box = $field.Value
+    $h = if ([double]::IsNaN($box.Height)) { $box.MinHeight } else { $box.Height }
+    Assert-True ($h -ge 36 -or $box.MinHeight -ge 36) "$($field.Key) is tall enough for text box letters"
+}
+foreach ($picker in @($main.Names.GetEnumerator() | Where-Object { $_.Value -is [System.Windows.Controls.ComboBox] })) {
+    $box = $picker.Value
+    $h = if ([double]::IsNaN($box.Height)) { $box.MinHeight } else { $box.Height }
+    Assert-True ($h -ge 36 -or $box.MinHeight -ge 36) "$($picker.Key) is tall enough for dropdown text"
+}
 
 # ---------------------------------------------------------------- a synthetic work folder
 
@@ -169,6 +182,22 @@ try {
 Assert-True ($app -is [hashtable]) "New-RebarWindow returns the app state and nothing else"
 if ($app -isnot [hashtable]) { return }
 $e = $app.El
+$app.Root.Measure((New-Object System.Windows.Size 1120, 740))
+$app.Root.Arrange((New-Object System.Windows.Rect 0, 0, 1120, 740))
+$app.Root.UpdateLayout()
+$saveBox = $e.SaveChoice
+$savePresenter = $null
+$walk = New-Object System.Collections.Generic.Stack[System.Windows.DependencyObject]
+$walk.Push($saveBox)
+while ($walk.Count -gt 0) {
+    $node = $walk.Pop()
+    if ($node -is [System.Windows.Controls.ContentPresenter] -and $null -eq $savePresenter) { $savePresenter = $node }
+    $count = [System.Windows.Media.VisualTreeHelper]::GetChildrenCount($node)
+    for ($i = 0; $i -lt $count; $i++) { $walk.Push([System.Windows.Media.VisualTreeHelper]::GetChild($node, $i)) }
+}
+Assert-True ($null -ne $savePresenter) "the save dropdown has a selection presenter"
+Assert-True ($savePresenter.ActualWidth -le ($saveBox.ActualWidth - 36)) "save dropdown text stays left of the arrow"
+Assert-True ([bool]$savePresenter.ClipToBounds) "save dropdown text is clipped to the slot instead of sliced past the arrow"
 
 function Wait-Ui([scriptblock]$Until, [int]$Seconds = 30) {
     # Drives the poll timer by hand (no dispatcher loop runs headless) until $Until is true.
