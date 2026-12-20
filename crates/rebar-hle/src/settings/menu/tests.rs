@@ -993,17 +993,17 @@ fn f10_never_shows_unloaded_dlss_frame_generation_as_active() {
     s.menu.frame_gen.running = Some((rebar_gpu::dlssfg::Backend::Fsr, 2));
     select(&mut s, Tab::Graphics, rate);
     let (value, tag, notice, applies, ..) = shown(&s);
-    assert_eq!((value.as_str(), tag.unwrap().text.as_str(), applies.as_str()), ("4x", "2x maximum", "Now"));
+    assert_eq!((value.as_str(), tag.unwrap().text.as_str(), applies.as_str()), ("6x", "2x maximum", "Now"));
     assert_eq!(notice.unwrap(), "Active at 2x. FSR supports up to 2x.");
     let saved = std::fs::read_to_string(&s.path).unwrap();
-    assert!(saved.contains("frame_generation = 4x") && saved.contains("frame_generator = fsr"), "{saved}");
+    assert!(saved.contains("frame_generation = 6x") && saved.contains("frame_generator = fsr"), "{saved}");
 
-    // Back on Auto, with the unlocker loaded at launch, 4x just works.
+    // Back on Auto, with DLSS taking six frames to a title's (RTX 50), 6x just works.
     select(&mut s, Tab::Graphics, kind);
     assert!(act(&mut s, Action::Reset, now));
-    s.menu.frame_gen.generators[0] = Ok(Cap { most: 4, known: true });
+    s.menu.frame_gen.generators[0] = Ok(Cap { most: 6, known: true });
     s.menu.frame_gen.auto = Some(rebar_gpu::dlssfg::Backend::Dlss);
-    for (item, name) in [(kind, "Auto (DLSS)"), (rate, "4x")] {
+    for (item, name) in [(kind, "Auto (DLSS)"), (rate, "6x")] {
         select(&mut s, Tab::Graphics, item);
         let (value, tag, notice, applies, ready, _) = shown(&s);
         assert_eq!((value.as_str(), tag, notice, applies.as_str(), ready.as_str()), (name, None, None, "Now", "DLSS, FSR"));
@@ -1020,15 +1020,18 @@ fn f10_never_shows_unloaded_dlss_frame_generation_as_active() {
     std::fs::remove_file(s.path).unwrap();
 }
 
-/// The launcher offers 5x and 6x. Past the 4x that is generated they are 4x, and the variable
-/// still fixes the row; unread, it left the saved choice (often off) in charge.
+/// The launcher offers 5x and 6x, and they are what they say: four and five pictures generated to
+/// each frame. Unread, the variable left the saved choice (often off) in charge.
 #[test]
-fn the_launchers_5x_and_6x_are_the_most_generated_not_an_unset_variable() {
+fn the_launchers_5x_and_6x_generate_four_and_five_frames() {
     if !isolated(&[("REBAR_FRAME_GENERATION", "6x")]) { return }
     let s = open_menu();
     let opts = crate::settings::options(&s.path, &s.file);
     let opt = opts.iter().find(|o| o.def.key == "frame_generation").unwrap();
-    assert_eq!(opt.env.as_ref().map(|e| e.1), Some(3.0));
+    assert_eq!(opt.env.as_ref().map(|e| e.1), Some(5.0));
+    let five = rebar_game::settings::SETTINGS.iter().find(|d| d.key == "frame_generation").unwrap();
+    let values: Vec<f64> = five.choices.iter().map(|c| c.value).collect();
+    assert_eq!(values, [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]);
 }
 
 /// The launcher sends the mode's name (`native`). Unread, the saved `upscaler_mode` stayed in charge

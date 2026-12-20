@@ -98,8 +98,13 @@ pub use live::{Backend, Blocked, Cap, DlssStack, Live, live};
 pub(crate) use live::OBSERVED;
 use live::Refusal;
 
-/// The most frames generated to one of the title's (a 4x rate).
-const MOST_GENERATED: u32 = 3;
+/// The most frames generated to one of the title's (a 6x rate: DLSS multi frame
+/// generation on RTX 50). A card or driver that takes fewer is stepped down to
+/// what it takes ([`crate::streamline::stepped_down_max`]).
+pub(crate) const MOST_GENERATED: u32 = 5;
+
+/// The most frames XeSS generates to one of the title's (a 4x rate: Intel Arc's most).
+const XESS_MOST_GENERATED: u32 = 3;
 
 /// The state our input copies are in between the lists that use them.
 const INPUT_REST: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
@@ -245,7 +250,7 @@ pub fn default_generator() -> Generator {
 }
 
 /// The generator that generates when frames are asked for, and the most
-/// frames it can generate to one of the title's (DLSS 1 to 3, FSR 1); or
+/// frames it can generate to one of the title's (DLSS 1 to 5, FSR 1); or
 /// why there is no frame generation in this run (no upscaler of the
 /// layer's, no camera hook, no Streamline, no AMD runtime, given up after
 /// failures, ...).
@@ -283,13 +288,13 @@ pub fn ask_generator(which: Option<u32>) {
 }
 
 /// Multiplier (`2..=4`) requested via `settings.ini` when `frame_generator = xess`
-/// (`3`) and `frame_generation` is non-zero (`1..=3` generated frames), else `0`.
+/// (`3`) and `frame_generation` is non-zero (`1..` generated frames, held to XeSS's 3), else `0`.
 pub(crate) fn asked_xess_multiplier() -> u32 {
     if ASKED_GENERATOR.load(Relaxed) != 3 {
         return 0;
     }
     let generated = ASKED.load(Relaxed);
-    if (1..=3).contains(&generated) { generated + 1 } else { 0 }
+    if generated >= 1 { generated.min(XESS_MOST_GENERATED) + 1 } else { 0 }
 }
 
 /// XeSS presents in this run. The swap chain settles that when it is made.
@@ -3283,6 +3288,19 @@ mod tests {
         submit_pending(&mut pending, &[b, a, b], |input| events.push(input));
         assert_eq!(events, [None, Some("recovered")]);
         assert!(pending.is_empty());
+    }
+
+    /// RTX 50 generates up to five pictures to each of the title's (6x): the layer holds DLSS to that, not to
+    /// the four the first multi frame generation generated, and XeSS and FSR to their own most.
+    #[test]
+    fn dlss_goes_to_six_x_and_the_others_keep_their_most() {
+        use super::{Generator, MOST_GENERATED, XESS_MOST_GENERATED, most_for};
+        assert_eq!(MOST_GENERATED + 1, 6);
+        assert_eq!(most_for(Generator::Dlss, 5, 0), 5);
+        assert_eq!(most_for(Generator::Dlss, 1, 5), 5);
+        assert_eq!(most_for(Generator::Dlss, 9, 9), MOST_GENERATED);
+        assert_eq!(most_for(Generator::Fsr, 1, 5), 1);
+        assert_eq!(XESS_MOST_GENERATED + 1, 4);
     }
 
     #[test]

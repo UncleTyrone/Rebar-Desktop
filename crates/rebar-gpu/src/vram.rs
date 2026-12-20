@@ -313,9 +313,11 @@ impl Model {
         let imported_dlss = !nvidia && s.frame_generator == "dlss";
         let alternate = imported_dlss || matches!(s.frame_generator.as_str(), "fsr" | "xess");
         if enabled
-            && let Some(i) = ["2x", "3x", "4x"]
+            && let Some(i) = ["2x", "3x", "4x", "5x", "6x"]
                 .iter()
                 .position(|&mode| mode == s.frame_generation)
+                // 5x and 6x cost what 4x does, the dearest this estimate has.
+                .map(|i| i.min(2))
         {
             c.fg = self.fg[if imported_dlss { 0 } else { i }]
                 + extra

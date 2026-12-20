@@ -289,15 +289,14 @@ fn env(s: &Setting) -> Option<(String, f64)> {
         // Degrees, using the exact same parse + clamp policy as `rebar_gpu::framewarp`.
         Target::FrameWarpReach => rebar_gpu::framewarp::parse_reach_env(&text).map(f64::from),
         // The same, or the variable's numbers: 0 none, 1 or 2 one picture
-        // to each frame, 3 two, 4 three.
+        // to each frame, 3 two, 4 three, 5 four, 6 five (the rate).
         Target::FrameGeneration => match text.trim() {
             "0" => Some(0.0),
             "1" | "2" => Some(1.0),
             "3" => Some(2.0),
-            // The launcher offers up to 6x; the most generated is 4x, so 5x and 6x
-            // are that, not an unset variable that leaves the saved choice in charge.
-            "4" | "5" | "6" => Some(3.0),
-            t if t.eq_ignore_ascii_case("5x") || t.eq_ignore_ascii_case("6x") => Some(3.0),
+            "4" => Some(3.0),
+            "5" => Some(4.0),
+            "6" => Some(5.0),
             t => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(t)).map(|c| c.value),
         },
         // One of the title's sizes, by its text (`2560x1440`) or its common name (`1440p`, `4k`).

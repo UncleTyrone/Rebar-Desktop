@@ -1,0 +1,217 @@
+diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
+index ad20f8d..4727530 100644
+--- a/crates/larp-game/src/settings.rs
++++ b/crates/larp-game/src/settings.rs
+@@ -702,9 +702,9 @@ pub const SETTINGS: &[Setting] = &[
+         key: "frame_generation",
+         page: Page::Picture,
+         label: "Frame generation",
+-        about: "Pictures generated between the title's frames: one, two or three to each (2x to 4x; FSR is 2x; XeSS is 2x on NVIDIA/AMD and up to 4x on Intel Arc). Needs DLSS, FSR or XeSS upscaling.",
++        about: "Pictures generated between the title's frames: one to five to each (2x to 6x; DLSS goes as high as the card and driver allow, 6x on RTX 50; FSR is 2x; XeSS is 2x on NVIDIA/AMD and up to 4x on Intel Arc). Needs DLSS, FSR or XeSS upscaling.",
+         target: Target::FrameGeneration,
+-        choices: &[c("off", 0.0), c("2x", 1.0), c("3x", 2.0), c("4x", 3.0)],
++        choices: &[c("off", 0.0), c("2x", 1.0), c("3x", 2.0), c("4x", 3.0), c("5x", 4.0), c("6x", 5.0)],
+         when: When::Now,
+         env: Some("LARP_FRAME_GENERATION"),
+     },
+diff --git a/crates/larp-gpu/src/dlssfg.rs b/crates/larp-gpu/src/dlssfg.rs
+index f7a9e44..280b05a 100644
+--- a/crates/larp-gpu/src/dlssfg.rs
++++ b/crates/larp-gpu/src/dlssfg.rs
+@@ -98,8 +98,13 @@ pub use live::{Backend, Blocked, Cap, DlssStack, Live, live};
+ pub(crate) use live::OBSERVED;
+ use live::Refusal;
+ 
+-/// The most frames generated to one of the title's (a 4x rate).
+-const MOST_GENERATED: u32 = 3;
++/// The most frames generated to one of the title's (a 6x rate: DLSS multi frame
++/// generation on RTX 50). A card or driver that takes fewer is stepped down to
++/// what it takes ([`crate::streamline::stepped_down_max`]).
++pub(crate) const MOST_GENERATED: u32 = 5;
++
++/// The most frames XeSS generates to one of the title's (a 4x rate: Intel Arc's most).
++const XESS_MOST_GENERATED: u32 = 3;
+ 
+ /// The state our input copies are in between the lists that use them.
+ const INPUT_REST: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+@@ -245,7 +250,7 @@ pub fn default_generator() -> Generator {
+ }
+ 
+ /// The generator that generates when frames are asked for, and the most
+-/// frames it can generate to one of the title's (DLSS 1 to 3, FSR 1); or
++/// frames it can generate to one of the title's (DLSS 1 to 5, FSR 1); or
+ /// why there is no frame generation in this run (no upscaler of the
+ /// layer's, no camera hook, no Streamline, no AMD runtime, given up after
+ /// failures, ...).
+@@ -283,13 +288,13 @@ pub fn ask_generator(which: Option<u32>) {
+ }
+ 
+ /// Multiplier (`2..=4`) requested via `settings.ini` when `frame_generator = xess`
+-/// (`3`) and `frame_generation` is non-zero (`1..=3` generated frames), else `0`.
++/// (`3`) and `frame_generation` is non-zero (`1..` generated frames, held to XeSS's 3), else `0`.
+ pub(crate) fn asked_xess_multiplier() -> u32 {
+     if ASKED_GENERATOR.load(Relaxed) != 3 {
+         return 0;
+     }
+     let generated = ASKED.load(Relaxed);
+-    if (1..=3).contains(&generated) { generated + 1 } else { 0 }
++    if generated >= 1 { generated.min(XESS_MOST_GENERATED) + 1 } else { 0 }
+ }
+ 
+ /// XeSS presents in this run. The swap chain settles that when it is made.
+@@ -3285,6 +3290,19 @@ mod tests {
+         assert!(pending.is_empty());
+     }
+ 
++    /// RTX 50 generates up to five pictures to each of the title's (6x): the layer holds DLSS to that, not to
++    /// the four the first multi frame generation generated, and XeSS and FSR to their own most.
++    #[test]
++    fn dlss_goes_to_six_x_and_the_others_keep_their_most() {
++        use super::{Generator, MOST_GENERATED, XESS_MOST_GENERATED, most_for};
++        assert_eq!(MOST_GENERATED + 1, 6);
++        assert_eq!(most_for(Generator::Dlss, 5, 0), 5);
++        assert_eq!(most_for(Generator::Dlss, 1, 5), 5);
++        assert_eq!(most_for(Generator::Dlss, 9, 9), MOST_GENERATED);
++        assert_eq!(most_for(Generator::Fsr, 1, 5), 1);
++        assert_eq!(XESS_MOST_GENERATED + 1, 4);
++    }
++
+     #[test]
+     fn dlss_status_separates_configured_and_reported_frames() {
+         assert_eq!(dlss_status(3, 1, None), "DLSS: taken at the title's next present. 4x requested, cap 2x.");
+diff --git a/crates/larp-gpu/src/dlssfg/live.rs b/crates/larp-gpu/src/dlssfg/live.rs
+index 6c569fd..fd776b8 100644
+--- a/crates/larp-gpu/src/dlssfg/live.rs
++++ b/crates/larp-gpu/src/dlssfg/live.rs
+@@ -4,7 +4,7 @@
+ 
+ use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+ 
+-use super::{DLSS_MOST_SETTLED, GAVE_UP, Generator, MOST_GENERATED, OFFERED, most_now};
++use super::{DLSS_MOST_SETTLED, GAVE_UP, Generator, MOST_GENERATED, OFFERED, XESS_MOST_GENERATED, most_now};
+ use crate::streamline::{self, Cause};
+ 
+ /// The generators F10 offers. XeSS is not a [`Generator`]: its swap chain
+@@ -182,7 +182,7 @@ fn assess(dlss: Result<(u32, bool), Blocked>, fsr: Result<u32, Blocked>, xess: X
+         )
+     };
+     let xess = match xess {
+-        Xess::Presents(most) => Ok(Cap { most: most.min(MOST_GENERATED + 1), known: true }),
++        Xess::Presents(most) => Ok(Cap { most: most.min(XESS_MOST_GENERATED + 1), known: true }),
+         Xess::Failed => Err(Blocked::Unsupported("XeSS could not start in this session. The log has the details.")),
+         Xess::Idle { installed: true } => Err(Blocked::Startup),
+         Xess::Idle { installed: false } => Err(Blocked::NotInstalled),
+@@ -291,7 +291,8 @@ mod tests {
+         for (most, settled, cap) in [
+             (1, false, Cap { most: 2, known: false }), // RTX 50 before its first generated frame
+             (1, true, Cap { most: 2, known: true }),   // RTX 40 without the unlocker
+-            (3, false, Cap { most: 4, known: true }),
++            (3, false, Cap { most: 4, known: false }), // said 4x, not yet that it is the card's most
++            (5, false, Cap { most: 6, known: true }),  // RTX 50: 6x is the most there is
+         ] {
+             assert_eq!(assess(Ok((most, settled)), Ok(1), IDLE).of(Backend::Dlss), Ok(cap));
+         }
+diff --git a/crates/larp-gpu/src/streamline.rs b/crates/larp-gpu/src/streamline.rs
+index 7a86f3b..8d26cad 100644
+--- a/crates/larp-gpu/src/streamline.rs
++++ b/crates/larp-gpu/src/streamline.rs
+@@ -1228,7 +1228,7 @@ pub(crate) fn dlssg_rearm(count: u32) -> Option<u32> {
+     // next present retries instead of reporting a cache hit.
+     GIVEN.store(0, Relaxed);
+     dlssg(false, 1)?;
+-    let requested = count.clamp(1, 3);
++    let requested = count.clamp(1, crate::dlssfg::MOST_GENERATED);
+     let cap = STEPPED_DOWN_MAX.load(Relaxed);
+     Some(if cap > 0 { requested.min(cap) } else { requested })
+ }
+diff --git a/crates/larp-gpu/src/vram.rs b/crates/larp-gpu/src/vram.rs
+index 4a7bc34..c580428 100644
+--- a/crates/larp-gpu/src/vram.rs
++++ b/crates/larp-gpu/src/vram.rs
+@@ -313,9 +313,11 @@ impl Model {
+         let imported_dlss = !nvidia && s.frame_generator == "dlss";
+         let alternate = imported_dlss || matches!(s.frame_generator.as_str(), "fsr" | "xess");
+         if enabled
+-            && let Some(i) = ["2x", "3x", "4x"]
++            && let Some(i) = ["2x", "3x", "4x", "5x", "6x"]
+                 .iter()
+                 .position(|&mode| mode == s.frame_generation)
++                // 5x and 6x cost what 4x does, the dearest this estimate has.
++                .map(|i| i.min(2))
+         {
+             c.fg = self.fg[if imported_dlss { 0 } else { i }]
+                 + extra
+diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
+index 0b4a030..412cb05 100644
+--- a/crates/larp-hle/src/settings.rs
++++ b/crates/larp-hle/src/settings.rs
+@@ -289,15 +289,14 @@ fn env(s: &Setting) -> Option<(String, f64)> {
+         // Degrees, using the exact same parse + clamp policy as `larp_gpu::framewarp`.
+         Target::FrameWarpReach => larp_gpu::framewarp::parse_reach_env(&text).map(f64::from),
+         // The same, or the variable's numbers: 0 none, 1 or 2 one picture
+-        // to each frame, 3 two, 4 three.
++        // to each frame, 3 two, 4 three, 5 four, 6 five (the rate).
+         Target::FrameGeneration => match text.trim() {
+             "0" => Some(0.0),
+             "1" | "2" => Some(1.0),
+             "3" => Some(2.0),
+-            // The launcher offers up to 6x; the most generated is 4x, so 5x and 6x
+-            // are that, not an unset variable that leaves the saved choice in charge.
+-            "4" | "5" | "6" => Some(3.0),
+-            t if t.eq_ignore_ascii_case("5x") || t.eq_ignore_ascii_case("6x") => Some(3.0),
++            "4" => Some(3.0),
++            "5" => Some(4.0),
++            "6" => Some(5.0),
+             t => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(t)).map(|c| c.value),
+         },
+         // One of the title's sizes, by its text (`2560x1440`) or its common name (`1440p`, `4k`).
+diff --git a/crates/larp-hle/src/settings/menu/tests.rs b/crates/larp-hle/src/settings/menu/tests.rs
+index 2939cdb..e8ef61d 100644
+--- a/crates/larp-hle/src/settings/menu/tests.rs
++++ b/crates/larp-hle/src/settings/menu/tests.rs
+@@ -993,17 +993,17 @@ fn f10_never_shows_unloaded_dlss_frame_generation_as_active() {
+     s.menu.frame_gen.running = Some((larp_gpu::dlssfg::Backend::Fsr, 2));
+     select(&mut s, Tab::Graphics, rate);
+     let (value, tag, notice, applies, ..) = shown(&s);
+-    assert_eq!((value.as_str(), tag.unwrap().text.as_str(), applies.as_str()), ("4x", "2x maximum", "Now"));
++    assert_eq!((value.as_str(), tag.unwrap().text.as_str(), applies.as_str()), ("6x", "2x maximum", "Now"));
+     assert_eq!(notice.unwrap(), "Active at 2x. FSR supports up to 2x.");
+     let saved = std::fs::read_to_string(&s.path).unwrap();
+-    assert!(saved.contains("frame_generation = 4x") && saved.contains("frame_generator = fsr"), "{saved}");
++    assert!(saved.contains("frame_generation = 6x") && saved.contains("frame_generator = fsr"), "{saved}");
+ 
+-    // Back on Auto, with the unlocker loaded at launch, 4x just works.
++    // Back on Auto, with DLSS taking six frames to a title's (RTX 50), 6x just works.
+     select(&mut s, Tab::Graphics, kind);
+     assert!(act(&mut s, Action::Reset, now));
+-    s.menu.frame_gen.generators[0] = Ok(Cap { most: 4, known: true });
++    s.menu.frame_gen.generators[0] = Ok(Cap { most: 6, known: true });
+     s.menu.frame_gen.auto = Some(larp_gpu::dlssfg::Backend::Dlss);
+-    for (item, name) in [(kind, "Auto (DLSS)"), (rate, "4x")] {
++    for (item, name) in [(kind, "Auto (DLSS)"), (rate, "6x")] {
+         select(&mut s, Tab::Graphics, item);
+         let (value, tag, notice, applies, ready, _) = shown(&s);
+         assert_eq!((value.as_str(), tag, notice, applies.as_str(), ready.as_str()), (name, None, None, "Now", "DLSS, FSR"));
+@@ -1020,15 +1020,18 @@ fn f10_never_shows_unloaded_dlss_frame_generation_as_active() {
+     std::fs::remove_file(s.path).unwrap();
+ }
+ 
+-/// The launcher offers 5x and 6x. Past the 4x that is generated they are 4x, and the variable
+-/// still fixes the row; unread, it left the saved choice (often off) in charge.
++/// The launcher offers 5x and 6x, and they are what they say: four and five pictures generated to
++/// each frame. Unread, the variable left the saved choice (often off) in charge.
+ #[test]
+-fn the_launchers_5x_and_6x_are_the_most_generated_not_an_unset_variable() {
++fn the_launchers_5x_and_6x_generate_four_and_five_frames() {
+     if !isolated(&[("REBAR_FRAME_GENERATION", "6x")]) { return }
+     let s = open_menu();
+     let opts = crate::settings::options(&s.path, &s.file);
+     let opt = opts.iter().find(|o| o.def.key == "frame_generation").unwrap();
+-    assert_eq!(opt.env.as_ref().map(|e| e.1), Some(3.0));
++    assert_eq!(opt.env.as_ref().map(|e| e.1), Some(5.0));
++    let five = rebar_game::settings::SETTINGS.iter().find(|d| d.key == "frame_generation").unwrap();
++    let values: Vec<f64> = five.choices.iter().map(|c| c.value).collect();
++    assert_eq!(values, [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]);
+ }
+ 
+ /// The launcher sends the mode's name (`native`). Unread, the saved `upscaler_mode` stayed in charge
