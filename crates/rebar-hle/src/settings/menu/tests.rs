@@ -1042,6 +1042,18 @@ fn the_launchers_upscaler_mode_names_fix_the_row() {
     assert_eq!(opt.env.as_ref().map(|e| e.1), Some(1.0));
 }
 
+/// The launcher's resolution choices are names (`1440p`). Unread, the output size fell back to the
+/// default (4K) while the launcher said 1440p.
+#[test]
+fn the_launchers_resolution_names_fix_the_size() {
+    if !isolated(&[("REBAR_RESOLUTION", "1440p")]) { return }
+    let s = open_menu();
+    let opts = crate::settings::options(&s.path, &s.file);
+    let opt = opts.iter().find(|o| o.def.key == "resolution").unwrap();
+    let size = opt.env.as_ref().map(|e| rebar_game::settings::size_of(e.1));
+    assert_eq!(size, Some((2560, 1440)));
+}
+
 /// An environment pin hides "Applies", but not that nothing runs.
 #[test]
 fn a_pinned_generator_still_warns_when_it_is_not_loaded() {

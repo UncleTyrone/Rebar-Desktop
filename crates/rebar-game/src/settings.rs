@@ -253,15 +253,39 @@ pub fn ui_plane(width: u32, height: u32) -> (u32, u32) {
 }
 
 /// The size a `REBAR_RESOLUTION`-style text names, if it is one of the
-/// Resolution option's choices (case ignored, e.g. `2560x1600`).
+/// Resolution option's choices (case ignored, e.g. `2560x1600`), or the
+/// common name of one ([`resolution_name`]: `1440p`, `4k`).
 pub fn output_choice(text: &str) -> Option<(u32, u32)> {
     let def = SETTINGS
         .iter()
         .find(|s| matches!(s.target, Target::OutputSize { .. }))?;
+    let text = resolution_name(text).unwrap_or_else(|| text.trim());
     def.choices
         .iter()
-        .find(|c| c.text.eq_ignore_ascii_case(text.trim()))
+        .find(|c| c.text.eq_ignore_ascii_case(text))
         .map(|c| size_of(c.value))
+}
+
+/// The choice text a common resolution name stands for (`4k` and `2160p` are
+/// `3840x2160`, `1440p` is `2560x1440`, ...): what the launchers and
+/// `docs/environment-variables.md` call the sizes. Case ignored.
+pub fn resolution_name(text: &str) -> Option<&'static str> {
+    const NAMES: [(&str, &str); 12] = [
+        ("4k", "3840x2160"),
+        ("2160p", "3840x2160"),
+        ("1440p", "2560x1440"),
+        ("1080p", "1920x1080"),
+        ("936p", "1664x936"),
+        ("720p", "1280x720"),
+        ("2400p", "3840x2400"),
+        ("1600p", "2560x1600"),
+        ("1200p", "1920x1200"),
+        ("1050p", "1680x1050"),
+        ("800p", "1280x800"),
+        ("uhd", "3840x2160"),
+    ];
+    let text = text.trim();
+    NAMES.iter().find(|(name, _)| name.eq_ignore_ascii_case(text)).map(|&(_, size)| size)
 }
 
 /// When a changed value reaches the game.
@@ -1151,6 +1175,28 @@ mod tests {
         assert_eq!(output_choice(" 2560x1600 "), Some((2560, 1600)));
         assert!(!title_lists(2560, 1600));
         assert_eq!(output_choice("3441x1440"), None);
+    }
+
+    /// The launchers and the environment document call the sizes `1440p`, `4k`, ...: each is
+    /// one of the choices, not an unread value that leaves the default size.
+    #[test]
+    fn the_common_resolution_names_are_choices() {
+        for (name, size) in [
+            ("4k", (3840, 2160)),
+            ("2160P", (3840, 2160)),
+            ("1440p", (2560, 1440)),
+            (" 1080p ", (1920, 1080)),
+            ("936p", (1664, 936)),
+            ("720p", (1280, 720)),
+            ("1600p", (2560, 1600)),
+        ] {
+            assert_eq!(output_choice(name), Some(size), "{name}");
+        }
+        assert_eq!(output_choice("1441p"), None);
+        for name in ["4k", "1440p", "1080p", "936p", "720p", "2400p", "1200p", "1050p", "800p", "uhd"] {
+            let text = resolution_name(name).unwrap();
+            assert!(SETTINGS.iter().any(|s| s.choices.iter().any(|c| c.text == text)), "{name} -> {text}");
+        }
     }
 
     #[test]

@@ -300,8 +300,10 @@ fn env(s: &Setting) -> Option<(String, f64)> {
             t if t.eq_ignore_ascii_case("5x") || t.eq_ignore_ascii_case("6x") => Some(3.0),
             t => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(t)).map(|c| c.value),
         },
-        // One of the title's sizes, by its text (`2560x1440`).
-        Target::OutputSize { .. } => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(text.trim())).map(|c| c.value),
+        // One of the title's sizes, by its text (`2560x1440`) or its common name (`1440p`, `4k`).
+        Target::OutputSize { .. } => rebar_game::settings::output_choice(&text).and_then(|size| {
+            s.choices.iter().find(|c| rebar_game::settings::size_of(c.value) == size).map(|c| c.value)
+        }),
         // The levels down, 0 to 2 (0 or 1 for a switch), or one of the
         // option's own values.
         Target::TextureDetail | Target::FirstPerson => match text.trim() {
