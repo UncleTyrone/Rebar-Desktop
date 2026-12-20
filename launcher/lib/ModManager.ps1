@@ -233,14 +233,15 @@ function Import-RebarModsFromExeDir([string]$ExeDir) {
         if ([IO.File]::Exists($hook)) { [void](Copy-RebarModFile $hook ([IO.Path]::Combine($modsRoot, "ViceHook.dll")) $true) }
     }
     $besideMods = [IO.Path]::Combine($ExeDir, "mods")
-    if ([IO.Directory]::Exists($besideMods) -and -not (Test-RebarModsClone $ExeDir)) {
+    if ([IO.Directory]::Exists($besideMods)) {
         foreach ($file in @([IO.Directory]::GetFiles($besideMods))) {
             $leaf = [IO.Path]::GetFileName($file)
             $name = $leaf
             if ($name.EndsWith(".off", [StringComparison]::OrdinalIgnoreCase)) { $name = $name.Substring(0, $name.Length - 4) }
             $ext = [IO.Path]::GetExtension($name).ToLowerInvariant()
             if (@(".dll", ".asi") -notcontains $ext) { continue }
-            if (Copy-RebarModFile $file ([IO.Path]::Combine($modsRoot, $leaf)) $true) { $n++ }
+            $into = if ($ext -eq ".asi") { Get-RebarPluginsStoreDir } else { $modsRoot }
+            if (Copy-RebarModFile $file ([IO.Path]::Combine($into, $leaf)) $true) { $n++ }
         }
     }
     $n
@@ -289,6 +290,11 @@ function Update-RebarModManifestPaths {
                     elseif ((Get-RebarViseRuntimeNames) -contains $leaf) { $cand = [IO.Path]::Combine((Get-RebarViseStoreDir), $leaf) }
                     else { $cand = [IO.Path]::Combine($modsRoot, $leaf) }
                     if ($cand -ne "" -and [IO.File]::Exists($cand)) { $mapped = $cand }
+                    else {
+                        # An .asi mod and its .ini moved into plugins.
+                        $inPlug = [IO.Path]::Combine((Get-RebarPluginsStoreDir), $leaf)
+                        if ($parent -ine "plugins" -and [IO.File]::Exists($inPlug)) { $mapped = $inPlug }
+                    }
                 }
                 if ($mapped -ne $p) { $changed = $true }
                 $files.Add($mapped)
@@ -366,6 +372,45 @@ function Set-RebarModFileLink([string]$Source, [string]$Dest) {
     Copy-RebarModFile $Source $Dest
 }
 
+function Move-RebarLooseAsiToPlugins {
+    # .asi mods, and the .ini that goes with each, belong in Rebar\mods\plugins. One put loose in Rebar\mods (by
+    # an older version, or by hand) is moved there. A file already in plugins is never overwritten.
+    $root = Get-RebarModsRoot
+    if (-not [IO.Directory]::Exists($root)) { return 0 }
+    $files = @([IO.Directory]::GetFiles($root))
+    $stems = @{}
+    foreach ($f in $files) {
+        $name = [IO.Path]::GetFileName($f)
+        if ($name.EndsWith(".off", [StringComparison]::OrdinalIgnoreCase)) { $name = $name.Substring(0, $name.Length - 4) }
+        if ([IO.Path]::GetExtension($name).ToLowerInvariant() -eq ".asi") { $stems[[IO.Path]::GetFileNameWithoutExtension($name).ToLowerInvariant()] = $true }
+    }
+    if ($stems.Count -eq 0) { return 0 }
+    $plug = Get-RebarPluginsStoreDir
+    $moved = 0
+    foreach ($f in $files) {
+        if (Test-IsLinkedPath $f) { continue }
+        $leaf = [IO.Path]::GetFileName($f)
+        $name = $leaf
+        if ($name.EndsWith(".off", [StringComparison]::OrdinalIgnoreCase)) { $name = $name.Substring(0, $name.Length - 4) }
+        $ext = [IO.Path]::GetExtension($name).ToLowerInvariant()
+        $stem = [IO.Path]::GetFileNameWithoutExtension($name).ToLowerInvariant()
+        $isAsi = ($ext -eq ".asi")
+        $isIni = ($ext -eq ".ini" -and $leaf -ieq $name -and $stems.ContainsKey($stem))
+        if (-not ($isAsi -or $isIni)) { continue }
+        try {
+            [void][IO.Directory]::CreateDirectory($plug)
+            $dest = [IO.Path]::Combine($plug, $leaf)
+            if ([IO.File]::Exists($dest)) {
+                if (Test-RebarModFileSame $f $dest) { [IO.File]::Delete($f) }
+                continue
+            }
+            [IO.File]::Move($f, $dest)
+            $moved++
+        } catch { }
+    }
+    $moved
+}
+
 function Sync-RebarManagedMods([string]$Exe = "") {
     # Keep the durable store, then put the runtime files a selected build needs beside that exe.
     # An override root is a test or a private store. Do not vacuum the real PC,
@@ -405,6 +450,8 @@ function Sync-RebarManagedMods([string]$Exe = "") {
         $target = [string]$man.TargetDir
         if ($target -ne "") { [void](Import-RebarModsFromExeDir $target) }
     }
+    [void](Move-RebarLooseAsiToPlugins)
+    [void](Move-RebarLooseAsiToPlugins)
     Update-RebarModManifestPaths
     if ($exeDir -eq "") { return }
     if (Test-RebarViseStore) {
@@ -416,16 +463,14 @@ function Sync-RebarManagedMods([string]$Exe = "") {
             @{ Store = (Get-RebarProfilesStoreDir); Dest = "profiles" }
             @{ Store = (Get-RebarScriptsStoreDir); Dest = "scripts" }
         )
-    } elseif ([IO.Directory]::Exists((Get-RebarScriptsStoreDir))) {
+    } else {
         $trees = @(
             @{ Store = (Get-RebarScriptsStoreDir); Dest = "scripts" }
             @{ Store = (Get-RebarPluginsStoreDir); Dest = "plugins" }
         )
-    } else {
-        $trees = @()
     }
-    # The build folder gets its own copy of Rebar\mods: plugins, profiles, scripts, and the loose mod files
-    # under mods\ (.dll, .asi and their .ini), so whatever looks beside rebar.exe finds them.
+    # The build folder gets its own copy of Rebar\mods\plugins, profiles and scripts. .asi mods and their .ini
+    # live in plugins, in both places.
     $previous = New-Object 'System.Collections.Generic.HashSet[string]'
     $marker = Get-RebarModsCloneMarker $exeDir
     if ([IO.File]::Exists($marker)) {
@@ -435,7 +480,15 @@ function Sync-RebarManagedMods([string]$Exe = "") {
     foreach ($tree in $trees) {
         [void](Sync-RebarModClone ([string]$tree.Store) ([IO.Path]::Combine($exeDir, [string]$tree.Dest)) ([string]$tree.Dest) $true $previous $keep)
     }
-    [void](Sync-RebarModClone (Get-RebarModsRoot) ([IO.Path]::Combine($exeDir, "mods")) "mods" $false $previous $keep)
+    # An earlier version also copied the loose mod files into <build>\mods. They belong in plugins; take those back out.
+    $oldMods = [IO.Path]::Combine($exeDir, "mods")
+    foreach ($entry in @($previous | Where-Object { $_.StartsWith("mods/", [StringComparison]::OrdinalIgnoreCase) })) {
+        $p = [IO.Path]::Combine($oldMods, $entry.Substring(5))
+        if ([IO.File]::Exists($p) -and -not (Test-IsLinkedPath $p)) { try { [IO.File]::Delete($p) } catch { } }
+    }
+    if ([IO.Directory]::Exists($oldMods) -and -not (Test-IsLinkedPath $oldMods) -and @([IO.Directory]::GetFileSystemEntries($oldMods)).Count -eq 0) {
+        try { [IO.Directory]::Delete($oldMods) } catch { }
+    }
     try { [IO.File]::WriteAllLines($marker, [string[]]@($keep | Sort-Object)) } catch { }
 }
 
@@ -1590,16 +1643,19 @@ function Install-ModArchiveOrFile([string]$SourcePath, [string]$TargetModsDir, [
             throw "File verification failed for $ModName. Nothing was installed."
         }
     }
-    [void][IO.Directory]::CreateDirectory($TargetModsDir)
     $installed = New-Object System.Collections.Generic.List[string]
     # A download is saved under a temporary name; a loose file must land under the name the author gave it.
     $realName = if ($FileName -ne "") { [IO.Path]::GetFileName($FileName) } else { [IO.Path]::GetFileName($SourcePath) }
     $ext = [IO.Path]::GetExtension($realName).ToLowerInvariant()
     $allowedExts = @(".dll", ".asi", ".ini", ".json", ".toml", ".cfg", ".txt", ".luau", ".lua", ".gfx", ".mp3", ".wav", ".ogg", ".png")
+    $toPlugins = $false
 
     if ($ext -eq ".zip") {
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         $zip = [System.IO.Compression.ZipFile]::OpenRead($SourcePath)
+        $toPlugins = @($zip.Entries | Where-Object { $_.Name -match '(?i)\.asi$' }).Count -gt 0
+        $TargetModsDir = Get-RebarModInstallDir $TargetModsDir $toPlugins
+        [void][IO.Directory]::CreateDirectory($TargetModsDir)
         $stage = [IO.Path]::Combine([IO.Path]::GetTempPath(), "rebar-modstage-" + [Guid]::NewGuid().ToString("N"))
         [void][IO.Directory]::CreateDirectory($stage)
         try {
@@ -1635,6 +1691,8 @@ function Install-ModArchiveOrFile([string]$SourcePath, [string]$TargetModsDir, [
             try { [IO.Directory]::Delete($stage, $true) } catch { }
         }
     } elseif (@(".dll", ".asi", ".luau", ".ini") -contains $ext) {
+        $TargetModsDir = Get-RebarModInstallDir $TargetModsDir ($ext -eq ".asi")
+        [void][IO.Directory]::CreateDirectory($TargetModsDir)
         $leaf = $realName
         if (-not (Test-SafeZipEntryName $leaf $AllowViseXinput)) {
             throw "Blocked unsafe or system-proxy filename: $leaf"
@@ -1651,7 +1709,18 @@ function Install-ModArchiveOrFile([string]$SourcePath, [string]$TargetModsDir, [
 
     if ($installed.Count -eq 0) { throw "No installable mod files were found in the package." }
     $manifest = Save-ModManifest $ModId $ModName $Version $SourceLabel $installed.ToArray() $TargetModsDir $false
-    [pscustomobject]@{ Id = $ModId; Name = $ModName; Files = $installed.ToArray(); Manifest = $manifest }
+    [pscustomobject]@{ Id = $ModId; Name = $ModName; Files = $installed.ToArray(); Manifest = $manifest; TargetDir = $TargetModsDir }
+}
+
+function Get-RebarModInstallDir([string]$Dir, [bool]$HasAsi) {
+    # An .asi mod, with its .ini, belongs in VISE's plugins folder; a plain .dll mod stays in Rebar\mods.
+    if (-not $HasAsi) { return $Dir }
+    try {
+        $a = [IO.Path]::GetFullPath($Dir).TrimEnd('\')
+        $b = [IO.Path]::GetFullPath((Get-RebarModsRoot)).TrimEnd('\')
+        if ([string]::Equals($a, $b, [StringComparison]::OrdinalIgnoreCase)) { return (Get-RebarPluginsStoreDir) }
+    } catch { }
+    $Dir
 }
 
 # ---------------------------------------------------------------- Structured Visual + Raw INI Editor
@@ -1698,7 +1767,8 @@ function Get-ModIniFiles([string]$Exe, [string]$ExtraModsDir = "") {
 
 function Copy-ModIniToBuild([string]$Path, [string]$Exe) {
     # The build folder keeps its own copy of Rebar\mods (see Sync-RebarModClone). An .ini saved in Rebar\mods
-    # is written to the same place in that copy at once, so the build does not wait for the next sync.
+    # is written to the same place in that copy at once, so the build does not wait for the next sync. That is
+    # plugins, profiles and scripts: where an .asi mod's .ini lives.
     # Returns the copy's path, or "" when there is none to update.
     if ([string]::IsNullOrWhiteSpace($Path) -or [string]::IsNullOrWhiteSpace($Exe) -or -not [IO.File]::Exists($Exe)) { return "" }
     try {
@@ -1717,11 +1787,7 @@ function Copy-ModIniToBuild([string]$Path, [string]$Exe) {
                 $rel = $full.Substring($root.Length + 1); $destDir = [string]$p.Dest; break
             }
         }
-        if ($destDir -eq "") {
-            $modsRoot = [IO.Path]::GetFullPath((Get-RebarModsRoot)).TrimEnd('\')
-            if (-not [string]::Equals([IO.Path]::GetDirectoryName($full), $modsRoot, [StringComparison]::OrdinalIgnoreCase)) { return "" }
-            $rel = [IO.Path]::GetFileName($full); $destDir = "mods"
-        }
+        if ($destDir -eq "") { return "" }
         $folder = [IO.Path]::Combine($exeDir, $destDir)
         if (Test-IsLinkedPath $folder) { return "" }   # an older link: it already is the same file
         $dest = [IO.Path]::Combine($folder, $rel)
@@ -2677,10 +2743,11 @@ try {
     }
     $preserve = ([string]$Mod.TargetKind -eq "plugins" -or [string]$Mod.TargetKind -eq "gamedir")
     $res = Install-ModArchiveOrFile $tmp $target $Mod.Id $Mod.Name $asset.Tag $Mod.Source $false $asset.Sha256 $preserve $asset.Name
-    $extra = @(Install-ModCompanionFiles $asset $target)
+    $landed = if ($res.TargetDir) { [string]$res.TargetDir } else { $target }
+    $extra = @(Install-ModCompanionFiles $asset $landed)
     if ($extra.Count -gt 0) {
         $res.Files = @($res.Files) + $extra
-        [void](Save-ModManifest $Mod.Id $Mod.Name $asset.Tag $Mod.Source @($res.Files) $target $false)
+        [void](Save-ModManifest $Mod.Id $Mod.Name $asset.Tag $Mod.Source @($res.Files) $landed $false)
     }
     if ($Mod.Id -eq "truekeys" -and $DataDir -ne "") {
         [void](Set-VodkaBindingsEnabledForTrueKeys $DataDir $false)

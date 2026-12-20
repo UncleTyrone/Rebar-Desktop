@@ -334,29 +334,48 @@ try {
     Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "community-hook.asi"))) "while Rebar\mods keeps them"
     $storeXinput = [IO.Path]::Combine((Get-RebarViseStoreDir), "xinput1_4.dll")
     Assert-True ([IO.File]::ReadAllText([IO.Path]::Combine($nextDir, "xinput1_4.dll")) -eq [IO.File]::ReadAllText($storeXinput)) "the build's xinput1_4.dll matches Rebar\mods\vise"
-    # Loose mods and their .ini are copied into the build's own mods folder.
+    # An .asi mod and its .ini belong in plugins, in Rebar\mods and in the build. One put loose in Rebar\mods is moved.
     $modsRootDir = Get-RebarModsRoot
     [IO.File]::WriteAllText([IO.Path]::Combine($modsRootDir, "loose-mod.asi"), "asi")
     [IO.File]::WriteAllText([IO.Path]::Combine($modsRootDir, "loose-mod.ini"), "Gear = 1")
+    [IO.File]::WriteAllText([IO.Path]::Combine($modsRootDir, "plain-mod.dll"), "dll")
+    [IO.File]::WriteAllText([IO.Path]::Combine($modsRootDir, "other.ini"), "X = 1")
+    $oldBuildMods = [IO.Path]::Combine($nextDir, "mods")
+    [void][IO.Directory]::CreateDirectory($oldBuildMods)
     Sync-RebarManagedMods $nextExe
-    Assert-True ([IO.File]::Exists([IO.Path]::Combine($nextDir, "mods", "loose-mod.asi"))) "a loose .asi in Rebar\mods is copied into the build's mods folder"
-    Assert-True ([IO.File]::Exists([IO.Path]::Combine($nextDir, "mods", "loose-mod.ini"))) "and so is its .ini"
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "loose-mod.asi"))) "a loose .asi leaves Rebar\mods"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "loose-mod.asi"))) "and lands in Rebar\mods\plugins"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "loose-mod.ini"))) "with its .ini"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($nextDir, "plugins", "loose-mod.asi"))) "the build's plugins folder has the .asi"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($nextDir, "plugins", "loose-mod.ini"))) "and the .ini"
+    Assert-False ([IO.Directory]::Exists([IO.Path]::Combine($nextDir, "mods"))) "the build gets no mods folder of its own"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "plain-mod.dll"))) "a plain .dll mod stays in Rebar\mods"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "other.ini"))) "an .ini with no .asi of its name stays put"
+    # A new .asi install goes straight to plugins, its .ini beside it.
+    $asiSrc = [IO.Path]::Combine($tmp, "rebar-moddl-aaaa.asi")
+    [IO.File]::Copy($goodDll, $asiSrc, $true)
+    $asiInst = Install-ModArchiveOrFile $asiSrc $modsRootDir "asi-mod" "Asi Mod" "v1" "unit" $false "" $false "AsiMod.asi"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "AsiMod.asi"))) "an .asi installs into plugins under its real name"
+    Assert-Equal ((Get-RebarPluginsStoreDir).TrimEnd('\')) ([string]$asiInst.TargetDir).TrimEnd('\') "and reports plugins as where it landed"
+    [void](Remove-InstalledModByManifest "asi-mod")
     # Saving in the config editor updates the build's copy at once.
-    [void](Save-ModIniFile ([IO.Path]::Combine($modsRootDir, "loose-mod.ini")) "Gear = 7" $nextExe)
-    Assert-Equal "Gear = 7" ([IO.File]::ReadAllText([IO.Path]::Combine($nextDir, "mods", "loose-mod.ini"))) "an .ini saved in the editor is mirrored into the build's mods folder"
+    [void](Save-ModIniFile ([IO.Path]::Combine((Get-RebarPluginsStoreDir), "loose-mod.ini")) "Gear = 7" $nextExe)
+    Assert-Equal "Gear = 7" ([IO.File]::ReadAllText([IO.Path]::Combine($nextDir, "plugins", "loose-mod.ini"))) "an .ini saved in the editor is mirrored into the build's plugins folder"
     [IO.File]::WriteAllText([IO.Path]::Combine((Get-RebarScriptsStoreDir), "tune.ini"), "A = 1")
     Sync-RebarManagedMods $nextExe
     [void](Save-ModIniFile ([IO.Path]::Combine((Get-RebarScriptsStoreDir), "tune.ini")) "A = 2" $nextExe)
     Assert-Equal "A = 2" ([IO.File]::ReadAllText([IO.Path]::Combine($nextDir, "scripts", "tune.ini"))) "an .ini in scripts is mirrored into the build's scripts folder"
-    Assert-Equal "" (Copy-ModIniToBuild ([IO.Path]::Combine($nextDir, "mods", "loose-mod.ini")) $nextExe) "a file already inside the build is left alone"
+    Assert-Equal "" (Copy-ModIniToBuild ([IO.Path]::Combine($nextDir, "plugins", "loose-mod.ini")) $nextExe) "a file already inside the build is left alone"
     [IO.File]::Delete([IO.Path]::Combine((Get-RebarScriptsStoreDir), "tune.ini"))
     # Removing a mod from Rebar\mods removes the copy; a file the user adds to the build is taken into Rebar\mods.
-    [IO.File]::Delete([IO.Path]::Combine($modsRootDir, "loose-mod.asi"))
-    [IO.File]::Delete([IO.Path]::Combine($modsRootDir, "loose-mod.ini"))
+    [IO.File]::Delete([IO.Path]::Combine((Get-RebarPluginsStoreDir), "loose-mod.asi"))
+    [IO.File]::Delete([IO.Path]::Combine((Get-RebarPluginsStoreDir), "loose-mod.ini"))
+    [IO.File]::Delete([IO.Path]::Combine($modsRootDir, "plain-mod.dll"))
+    [IO.File]::Delete([IO.Path]::Combine($modsRootDir, "other.ini"))
     [IO.File]::Delete([IO.Path]::Combine((Get-RebarPluginsStoreDir), "community-hook.asi"))
     [IO.File]::WriteAllText([IO.Path]::Combine($nextDir, "plugins", "added-in-build.asi"), "asi")
     Sync-RebarManagedMods $nextExe
-    Assert-False ([IO.File]::Exists([IO.Path]::Combine($nextDir, "mods", "loose-mod.asi"))) "a mod removed from Rebar\mods is removed from the build"
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine($nextDir, "plugins", "loose-mod.asi"))) "a mod removed from Rebar\mods is removed from the build"
     Assert-False ([IO.File]::Exists([IO.Path]::Combine($nextDir, "plugins", "community-hook.asi"))) "a removed plugin is removed from the build too"
     Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "added-in-build.asi"))) "a plugin added in the build folder lands in Rebar\mods"
     [IO.File]::WriteAllText([IO.Path]::Combine((Get-RebarPluginsStoreDir), "community-hook.asi"), "asi")

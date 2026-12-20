@@ -27,10 +27,7 @@ function Get-ModFolders([string]$Exe, [string]$LocalAppData = "", [string]$Extra
     }
     if ($Exe -ne "") {
         $exeDir = [IO.Path]::GetDirectoryName($Exe)
-        # A build folder Rebar keeps a copy of Rebar\mods in is not listed: it would show every mod twice.
-        $cloned = $false
-        if ($exeDir -and (Get-Command -Name Test-RebarModsClone -CommandType Function -ErrorAction SilentlyContinue)) { $cloned = Test-RebarModsClone $exeDir }
-        if ($exeDir -and -not $cloned) { & $add ([IO.Path]::Combine($exeDir, "mods")) "beside rebar.exe" }
+        if ($exeDir) { & $add ([IO.Path]::Combine($exeDir, "mods")) "beside rebar.exe" }
     }
     $list.ToArray()
 }
