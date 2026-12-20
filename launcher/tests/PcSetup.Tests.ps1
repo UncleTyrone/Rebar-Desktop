@@ -128,7 +128,49 @@ $pick = Select-RebarProductRelease @(
 )
 Assert-equal "Rebar-v1.3.1-rc.3" ([string]$pick.tag_name) "product pick ignores plain v* and prefers rc.3 over test1"
 $exeAsset = Get-RebarReleaseAsset @([pscustomobject]@{ name = "notes.txt" }, [pscustomobject]@{ name = "rebar.exe" }, [pscustomobject]@{ name = "FULL.zip" }) ""
-Assert-equal "rebar.exe" ([string]$exeAsset.name) "one-file releases prefer rebar.exe over a zip"
+Assert-equal "rebar.exe" ([string]$exeAsset.name) "a release with no packaged zip still offers rebar.exe"
+$zipAsset = Get-RebarReleaseAsset @([pscustomobject]@{ name = "rebar.exe" }, [pscustomobject]@{ name = "rebar-0.8.1-release.zip" }, [pscustomobject]@{ name = "FULL.zip" }) ""
+Assert-equal "rebar-0.8.1-release.zip" ([string]$zipAsset.name) "packaged releases prefer the rebar zip"
+$prevInstallRoot = $env:REBAR_INSTALL_ROOT
+Remove-Item Env:REBAR_INSTALL_ROOT -ErrorAction SilentlyContinue
+Assert-equal "C:\Rebar\builds" (Get-RebarInstallRoot) "default install root is the lowercase C:\Rebar\builds folder"
+if ($null -eq $prevInstallRoot -or $prevInstallRoot -eq "") { Remove-Item Env:REBAR_INSTALL_ROOT -ErrorAction SilentlyContinue } else { $env:REBAR_INSTALL_ROOT = $prevInstallRoot }
+
+$zipRoot = New-TempDir "rebar-zip"
+$stage = [IO.Path]::Combine($zipRoot, "stage")
+$pkg = [IO.Path]::Combine($stage, "rebar-0.8.1-release")
+[void][IO.Directory]::CreateDirectory($pkg)
+[IO.File]::WriteAllText([IO.Path]::Combine($pkg, "INSTALL.bat"), "@echo off`r`n")
+[IO.File]::WriteAllText([IO.Path]::Combine($pkg, "rebar.exe"), "exe")
+[IO.File]::WriteAllText([IO.Path]::Combine($pkg, "README.txt"), "Rebar 0.8.1`r`n")
+$zipPath = [IO.Path]::Combine($zipRoot, "rebar-0.8.1-release.zip")
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[System.IO.Compression.ZipFile]::CreateFromDirectory($stage, $zipPath)
+$layout = Get-RebarReleaseZipLayout $zipPath
+Assert-equal "rebar-0.8.1-release" ([string]$layout.PackageName) "zip layout names the release folder"
+$prevRoot = $env:REBAR_INSTALL_ROOT
+$prevSkip = $env:REBAR_INSTALL_NOSHORTCUT
+$env:REBAR_INSTALL_ROOT = [IO.Path]::Combine($zipRoot, "install")
+$env:REBAR_INSTALL_NOSHORTCUT = "1"
+try {
+    $installed = Install-RebarReleaseZip $zipPath
+    Assert-True ([IO.File]::Exists([string]$installed.ExePath)) "install copies rebar.exe into the install root"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine([IO.Path]::GetDirectoryName([string]$installed.ExePath), "README.txt"))) "install copies the plain README"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine([IO.Path]::GetDirectoryName([string]$installed.ExePath), "INSTALL.bat"))) "install copies INSTALL.bat into the release folder"
+    Assert-equal "" ([string]$installed.Shortcut) "tests skip the desktop shortcut"
+} finally {
+    if ($null -eq $prevRoot -or $prevRoot -eq "") { Remove-Item Env:REBAR_INSTALL_ROOT -ErrorAction SilentlyContinue } else { $env:REBAR_INSTALL_ROOT = $prevRoot }
+    if ($null -eq $prevSkip -or $prevSkip -eq "") { Remove-Item Env:REBAR_INSTALL_NOSHORTCUT -ErrorAction SilentlyContinue } else { $env:REBAR_INSTALL_NOSHORTCUT = $prevSkip }
+}
+
+$badStage = [IO.Path]::Combine($zipRoot, "bad")
+[void][IO.Directory]::CreateDirectory($badStage)
+[IO.File]::WriteAllText([IO.Path]::Combine($badStage, "INSTALL.bat"), "@echo off`r`n")
+$badZip = [IO.Path]::Combine($zipRoot, "bad.zip")
+[System.IO.Compression.ZipFile]::CreateFromDirectory($badStage, $badZip)
+$badThrew = $false
+try { [void](Get-RebarReleaseZipLayout $badZip) } catch { $badThrew = $true }
+Assert-True $badThrew "a zip without the release folder is refused"
 Assert-True ((Get-RebarUpdateRepo) -ceq "UncleTyrone/rebar-main") "updates only query UncleTyrone/rebar-main"
 Assert-True ((Get-RebarUpdateUserAgent) -match '^Rebar-Launcher/') "user-agent starts with Rebar-Launcher"
 Assert-equal "Rebar-" (Get-RebarReleaseTagPrefix) "product tags use the Rebar- prefix"

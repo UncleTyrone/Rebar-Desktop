@@ -96,9 +96,11 @@ function Compare-RebarSemVer($A, $B) {
 }
 
 function Get-RebarReleaseAsset($Assets, [string]$Prefer) {
-    # Prefer rebar.exe (one-file Rebar releases), else a named Prefer match, else any non-source .zip.
+    # Prefer the packaged zip named rebar-<version>-release.zip, then rebar.exe, then Prefer, then any non-source zip.
     $list = @($Assets)
     if ($list.Count -eq 0) { return $null }
+    $pack = @($list | Where-Object { [string]$_.name -match '(?i)^rebar-.+-release\.zip$' })
+    if ($pack.Count -gt 0) { return $pack[0] }
     $exe = @($list | Where-Object { [string]$_.name -match '(?i)^rebar\.exe$' })
     if ($exe.Count -gt 0) { return $exe[0] }
     $exeAny = @($list | Where-Object { [string]$_.name -match '(?i)rebar.*\.exe$' })
@@ -114,6 +116,126 @@ function Get-RebarReleaseAsset($Assets, [string]$Prefer) {
         return $full[0]
     }
     $null
+}
+
+function Get-RebarInstallRoot {
+    $override = [string]$env:REBAR_INSTALL_ROOT
+    if ($override -ne "") { return $override }
+    "C:\Rebar\builds"
+}
+
+function Test-RebarZipEntryName([string]$Name) {
+    $n = ([string]$Name) -replace '\\', '/'
+    if ($n -eq "" -or $n.StartsWith("/") -or $n -match '^[A-Za-z]:') { return $false }
+    if ($n -match '(^|/)\.\.(/|$)') { return $false }
+    $true
+}
+
+function Get-RebarReleaseZipLayout([string]$ZipPath) {
+    if (-not [IO.File]::Exists($ZipPath)) { throw "The release zip was not found." }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
+    try {
+        $folders = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+        $hasExe = @{}
+        $hasInstall = @{}
+        foreach ($entry in $zip.Entries) {
+            $name = [string]$entry.FullName
+            if (-not (Test-RebarZipEntryName $name)) { throw "The release zip has an unsafe path: $name" }
+            $norm = $name -replace '\\', '/'
+            if ($norm -match '^(?i)(rebar-[^/]+-release)/(.+)$') {
+                [void]$folders.Add($Matches[1])
+                if ($Matches[2] -eq "rebar.exe") { $hasExe[$Matches[1]] = $true }
+                if ($Matches[2] -eq "INSTALL.bat") { $hasInstall[$Matches[1]] = $true }
+            }
+        }
+        $ready = @($folders | Where-Object { $hasExe.ContainsKey($_) -and $hasInstall.ContainsKey($_) })
+        if ($ready.Count -ne 1) { throw "The release zip needs one rebar-*-release folder with INSTALL.bat and rebar.exe." }
+        [pscustomobject]@{ PackageName = [string]$ready[0]; HasReadme = $true }
+    } finally { $zip.Dispose() }
+}
+
+function Save-RebarHttpFile([string]$Url, [string]$Dest) {
+    if ([string]$Url -eq "") { throw "No download URL." }
+    $parent = [IO.Path]::GetDirectoryName($Dest)
+    if ($parent -ne "" -and -not [IO.Directory]::Exists($parent)) { [void][IO.Directory]::CreateDirectory($parent) }
+    $req = [System.Net.HttpWebRequest]::Create($Url)
+    $req.Method = "GET"
+    $req.UserAgent = Get-RebarUpdateUserAgent
+    $req.Timeout = 120000
+    $req.ReadWriteTimeout = 120000
+    $req.AllowAutoRedirect = $true
+    $req.AutomaticDecompression = [System.Net.DecompressionMethods]::GZip -bor [System.Net.DecompressionMethods]::Deflate
+    $resp = $req.GetResponse()
+    try {
+        $src = $resp.GetResponseStream()
+        $dst = [IO.File]::Create($Dest)
+        try { $src.CopyTo($dst) } finally { $dst.Dispose(); $src.Dispose() }
+    } finally { $resp.Close() }
+    $Dest
+}
+
+function New-RebarDesktopShortcut([string]$RebarExe) {
+    if ([string]$env:REBAR_INSTALL_NOSHORTCUT -eq "1") { return "" }
+    $desk = [string]$env:REBAR_DESKTOP_DIR
+    if ($desk -eq "") { $desk = [Environment]::GetFolderPath("Desktop") }
+    if ($desk -eq "" -or -not [IO.Directory]::Exists($desk)) { throw "The desktop folder was not found." }
+    $lnk = [IO.Path]::Combine($desk, "Rebar.lnk")
+    if (Get-Command -Name New-RebarWindowsShortcut -CommandType Function -ErrorAction SilentlyContinue) {
+        return (New-RebarWindowsShortcut $lnk $RebarExe)
+    }
+    $shell = New-Object -ComObject WScript.Shell
+    $sc = $shell.CreateShortcut($lnk)
+    $sc.TargetPath = $RebarExe
+    $sc.Arguments = "launcher --play --exit-on-close"
+    $sc.WorkingDirectory = [IO.Path]::GetDirectoryName($RebarExe)
+    $sc.Description = "Rebar"
+    $sc.Save()
+    $lnk
+}
+
+function Install-RebarReleaseZip([string]$ZipPath, [string]$InstallRoot = "") {
+    if ($InstallRoot -eq "") { $InstallRoot = Get-RebarInstallRoot }
+    $layout = Get-RebarReleaseZipLayout $ZipPath
+    $name = [string]$layout.PackageName
+    $dest = [IO.Path]::Combine($InstallRoot, $name)
+    [void][IO.Directory]::CreateDirectory($dest)
+    $stage = Join-Path ([IO.Path]::GetTempPath()) ("rebar-install-" + [Guid]::NewGuid().ToString("N"))
+    [void][IO.Directory]::CreateDirectory($stage)
+    try {
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [System.IO.Compression.ZipFile]::ExtractToDirectory($ZipPath, $stage)
+        $srcExe = [IO.Path]::Combine($stage, $name, "rebar.exe")
+        $srcReadme = [IO.Path]::Combine($stage, $name, "README.txt")
+        $srcBat = [IO.Path]::Combine($stage, $name, "INSTALL.bat")
+        if (-not [IO.File]::Exists($srcExe)) { throw "The unpacked zip has no $name\rebar.exe." }
+        $destExe = [IO.Path]::Combine($dest, "rebar.exe")
+        try {
+            [IO.File]::Copy($srcExe, $destExe, $true)
+        } catch {
+            throw "Could not copy rebar.exe. Close Rebar and install again."
+        }
+        if ([IO.File]::Exists($srcReadme)) { [IO.File]::Copy($srcReadme, [IO.Path]::Combine($dest, "README.txt"), $true) }
+        if ([IO.File]::Exists($srcBat)) { [IO.File]::Copy($srcBat, [IO.Path]::Combine($dest, "INSTALL.bat"), $true) }
+        $lnk = New-RebarDesktopShortcut $destExe
+        [pscustomobject]@{ PackageName = $name; ExePath = $destExe; Shortcut = $lnk; InstallRoot = $InstallRoot }
+    } finally {
+        try { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue } catch { }
+    }
+}
+
+function Install-RebarUpdate($UpdateInfo) {
+    if ($null -eq $UpdateInfo) { throw "Check for updates first." }
+    $url = [string]$UpdateInfo.AssetUrl
+    if ($url -eq "") { throw "The latest release has no download." }
+    if ($url -notmatch '(?i)\.zip($|\?)') { throw "The latest release download is not a zip." }
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ("rebar-update-" + [Guid]::NewGuid().ToString("N") + ".zip")
+    try {
+        [void](Save-RebarHttpFile $url $tmp)
+        Install-RebarReleaseZip $tmp
+    } finally {
+        if ([IO.File]::Exists($tmp)) { try { [IO.File]::Delete($tmp) } catch { } }
+    }
 }
 
 function Select-RebarProductRelease($Releases) {
@@ -191,7 +313,7 @@ function Get-RebarUpdateInfo {
             $result.UpdateAvailable = -not [string]::Equals($semver, (ConvertFrom-RebarReleaseTag $CurrentVersion), [StringComparison]::OrdinalIgnoreCase)
         }
         $assets = @($rel.assets)
-        $asset = Get-RebarReleaseAsset $assets '(?i)FULL.*\.zip$'
+        $asset = Get-RebarReleaseAsset $assets '(?i)rebar-.+-release\.zip$'
         if ($null -ne $asset) {
             $result.AssetUrl = [string]$asset.browser_download_url
             if ($null -ne $asset.PSObject.Properties["size"]) { $result.AssetSize = [long]$asset.size }

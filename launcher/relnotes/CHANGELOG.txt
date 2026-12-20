@@ -1,0 +1,77 @@
+REBAR V0.8.1
+
+Launcher startup fix, native ultrawide Auto resolution, and a window that stays usable while it works.
+
+FIXED
+
+  * Ignore stray mod proxy DLLs such as winmm.dll beside the game so they no longer crash startup, while mods still load in the game itself.
+  * Keep the display's native resolution when Resolution is Auto and Ultrawide is on, instead of forcing 3440x1440.
+  * Combo boxes and text boxes no longer clip the bottoms of letters, including Curated Story Saves and Default.
+  * Config editor and keybinding text boxes show the full height of the letters.
+  * Text boxes show the whole line, including the last letters of a path.
+  * Dropdown text stays inside the box, so the right side of the letters stays visible.
+  * Finishing a runtime download no longer freezes the launcher before the ready dialog.
+  * VISE install uses the Windows runner bundle, so Rich Presence no longer fails on the Developer SDK zip.
+  * Opening Mods no longer fails while listing an installed mod.
+  * Port Status marks only vodka as Rebar upstream, not vodka-rdna.
+  * A fresh build is not marked as having GTA VI Rich Presence or VISE just because an older AppData copy or a leftover install record is still there.
+  * Installed Mods lists VISE, GTA VI Rich Presence, and other managed installs, not VISE's own plugin files.
+  * Photos has a Delete button that removes the selected screenshot or phone photo after you confirm.
+  * Picking a topic chip on Game Settings Quality, such as General or Water, keeps the page where it is instead of jumping to the top.
+
+IMPROVED
+
+  * The dusk intro is the first thing on screen when the launcher starts.
+  * The dusk intro plays smoothly: startup work waits until it ends and the intro keeps pace with the music.
+  * Every page opens at once and fills in as its content is ready. Game Settings builds its rows in small batches, Mods and Photos load in the background, and release notes appear card by card.
+  * Tool commands and runtime checks keep the window responsive instead of blocking clicks and minimize.
+  * Game Settings shows Profile and VRAM Fit above the category chips.
+  * Upscaling has Neural Rendering on or off and its resolution. The other in-game options vodka shows, overlay position, menu size, opacity, and the VRAM and streaming budgets, are on the matching Game Settings pages.
+  * Settings can remember the window size, install runtimes automatically, and point shader replacements at a folder of your own. The keybindings editor shows vodka's mouse and keyboard switches.
+  * Discord Rich Presence offers a one-click install of GTA VI Rich Presence, with VISE when it is missing. Rebar's application id is the fallback when that mod is not installed.
+  * Each release folder, and the zip that contains it, includes INSTALL.bat, rebar.exe, and a plain README of the changelog. INSTALL.bat copies that build to C:\Rebar\builds and makes a desktop shortcut named Rebar.
+  * The launcher checks for Rebar-v* releases when it starts and can install the matching zip.
+  * Release zips are written to packages. Normal builds stay in builds. One build run does both.
+  * Installed mods stay in Rebar\mods, so VISE, Rich Presence, and the other managed installs survive a new version folder.
+  * Installing VISE no longer fails when Rebar\mods\vise\xinput1_4.dll is already in use.
+
+REBAR V0.8.0
+
+Major CPU and VRAM gains, AMD RDNA 4 crash fixes, and launcher graphics updates.
+
+NEW
+
+  * NVIDIA Image Scaling sharpening, PS5 Pro as Series X plus the Pro detail set, and the calibrated VRAM model.
+  * Overlay themes from this release, including Ember, and Auto resolution that follows the monitor plus ultrawide native size.
+  * Offline shader preparation accepts --console so Series S prepares the same pipelines it uses in game.
+
+IMPROVED
+
+  * Parallel lighting and post-pass work, tighter VRAM tracking, and faster pipeline reuse on the CPU.
+  * Frame Generation status is clearer when the selected generator cannot run yet.
+  * VRAM estimates account for ray reconstruction, frame generation, neural rendering, and texture quality.
+
+FIXED
+
+  * AMD black terrain and RDNA 4 ray-query hangs, plus NVIDIA doubled reflections from the ping-pong exchange path.
+  * Dark or patchy mirror reflections when split lighting is on.
+  * Draw-record pool exhaustion and several streamed-texture and DirectStorage failures.
+
+REBAR V0.7.7
+
+Major launcher overhaul with unified community mods, one-click runtime downloads, and full graphics tuning.
+
+NEW
+
+  * Unified Mods Manager with Installed and Catalog tabs, one-click community mod installs, automatic browser download watcher, and a visual mod config editor.
+  * DLSS 5 Neural Rendering (RTX 50 signed and RTX 20/30/40 compatibility weights) with quick downloads in Game Settings.
+  * Universal MFG-Unlocker 1.7.3 for RTX 20/30/40 Multi Frame Generation with custom DLL support.
+  * Intel XeSS 3.0.2, NVIDIA Reflex 2 Frame Warp, DLSS Ray Reconstruction, DLSS INT8 Acceleration, and SDL3 controller support.
+  * Live VRAM Fit Estimator with one-click Trim-to-Fit and Undo, plus shareable Settings Profiles.
+  * Dark/Light/System themes, collapsible sidebar, UI scaling, 19-language support, story save manager, and in-game photo gallery.
+
+IMPROVED
+
+  * Consolidated missing runtime prompts into a single clean download flow.
+  * Pages now auto-load live data in the background on navigation without stalling startup.
+  * Shader preparation modes (Full, Balanced, Fast) and live hardware/driver diagnostics on PC Setup.

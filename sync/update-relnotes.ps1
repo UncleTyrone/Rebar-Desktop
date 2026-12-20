@@ -1,7 +1,8 @@
 # sync/update-relnotes.ps1: keep launcher What's New in step with the current Rebar version.
 # Reads the upstream CHANGELOG, writes any missing launcher\relnotes\vX.Y.Z.md, and refuses
 # to finish while the Cargo.toml version has no note. Existing notes are left alone so a
-# hand-written page is not replaced. ASCII, Windows PowerShell 5.1.
+# hand-written page is not replaced. Then writes launcher\relnotes\CHANGELOG.txt, the plain
+# changelog that build.ps1 copies into the package README. ASCII, Windows PowerShell 5.1.
 [CmdletBinding()]
 param(
     [string]$Repo = "",
@@ -117,6 +118,17 @@ if (-not (Test-Path -LiteralPath $need)) {
         throw "What's New is still missing $need after generation."
     }
     throw "What's New has no launcher\relnotes\v$current.md and CHANGELOG.md has no $current section."
+}
+
+$plain = Join-Path $notesDir "CHANGELOG.txt"
+$readmeLib = Join-Path $Repo "scripts\build\package-readme.ps1"
+if (-not (Test-Path -LiteralPath $readmeLib)) { throw "Missing $readmeLib" }
+. $readmeLib
+if ($DryRun) {
+    Write-Host "DryRun: would write $plain"
+} else {
+    [void](Write-RebarPlainChangelogFile $notesDir $plain)
+    Write-Host "wrote $plain"
 }
 
 Write-Host "What's New includes v$current ($($wrote.Count) new file(s))."

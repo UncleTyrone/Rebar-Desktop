@@ -4,26 +4,28 @@
 Build Rebar (rebar.exe) into builds\<name>\.
 
 .DESCRIPTION
-Compiles a release (or diag) rebar.exe and packages it into
-builds\rebar-<version>-<profile>\ (version from the workspace Cargo.toml).
-The WPF/PowerShell launcher is **embedded in rebar.exe** at compile time
+Compiles a release (or diag) rebar.exe, writes the normal build into
+builds\rebar-<version>-<profile>\ (version from the workspace Cargo.toml), and packages
+the zip into packages\rebar-<version>-<profile>.zip. The build folder holds INSTALL.bat,
+rebar.exe, and a plain README.txt. The zip contains that folder only. One run both
+builds and packages.
+
+The WPF/PowerShell launcher is embedded in rebar.exe at compile time
 (apps/rebar/build_rebar.rs); a double-click, or `rebar.exe launcher`, unpacks it into
-%LOCALAPPDATA%\rebar\launcher and opens it. No separate launcher folder is needed.
+%LOCALAPPDATA%\rebar\launcher and opens it.
 
-  builds\rebar-<version>-release\
-    rebar.exe           (the whole release)
-
-The launcher, larp's reference launcher files, the runtime fetch scripts (scripts\get) and the
-compiled replacement shaders are all packed into rebar.exe. rebar.exe unpacks the shaders to
-%LOCALAPPDATA%\rebar\shader-replace\<stamp> on first run when no shader-replace folder sits
-beside it (or REBAR_SHADER_REPLACE names one). The .bat launchers (bat\) stay in the repository.
-Rebar's code is the renamed larp tree (see sync\README.md); this script is Rebar's own.
+The launcher, reference launcher files, the runtime fetch scripts (scripts\get) and the
+compiled replacement shaders are packed into rebar.exe. The .bat launchers (bat\) stay
+in the repository. Rebar's code is the renamed vodka tree (see sync\README.md).
 
 .PARAMETER Profile
 Cargo profile: release (default) or diag (adds the diagnostics feature).
 
 .PARAMETER OutDir
-Root for packaged builds. Default: <repo>\builds
+Root for normal builds. Default: <repo>\builds
+
+.PARAMETER PackageDir
+Root for release zips. Default: <repo>\packages
 
 .PARAMETER Clean
 Delete OutDir entirely before packaging this build.
@@ -36,6 +38,7 @@ param(
     [ValidateSet("release", "diag")]
     [string]$Profile = "release",
     [string]$OutDir = "",
+    [string]$PackageDir = "",
     [switch]$Clean,
     [int]$Jobs = 0
 )
@@ -45,6 +48,7 @@ $ErrorActionPreference = "Stop"
 
 $Repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 if ($OutDir -eq "") { $OutDir = Join-Path $Repo "builds" }
+if ($PackageDir -eq "") { $PackageDir = Join-Path $Repo "packages" }
 
 function Get-GitShortHash([string]$Dir) {
     try {
@@ -91,6 +95,64 @@ function Get-FileSha256([string]$Path) {
     (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 
+function Write-RebarInstallBat([string]$Path, [string]$PackageName) {
+    $shortcut = 'powershell -NoProfile -ExecutionPolicy Bypass -Command "$dest=$env:DEST; $desk=$env:REBAR_DESKTOP_DIR; if (-not $desk) { $desk=[Environment]::GetFolderPath(''Desktop'') }; $s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $desk ''Rebar.lnk'')); $s.TargetPath=(Join-Path $dest ''rebar.exe''); $s.Arguments=''launcher --play --exit-on-close''; $s.WorkingDirectory=$dest; $s.Description=''Rebar''; $s.Save()"'
+    $lines = @(
+        "@echo off",
+        "setlocal EnableExtensions",
+        "set `"HERE=%~dp0`"",
+        "set `"NAME=$PackageName`"",
+        "set `"SRC=%HERE%`"",
+        "if not `"%REBAR_INSTALL_ROOT%`"==`"`" (set `"DESTROOT=%REBAR_INSTALL_ROOT%`") else (set `"DESTROOT=C:\Rebar\builds`")",
+        "set `"DEST=%DESTROOT%\%NAME%`"",
+        "if not exist `"%SRC%rebar.exe`" (",
+        "  echo Could not find rebar.exe beside INSTALL.bat.",
+        "  exit /b 1",
+        ")",
+        "if not exist `"%DESTROOT%`" mkdir `"%DESTROOT%`"",
+        "if not exist `"%DEST%`" mkdir `"%DEST%`"",
+        "copy /Y `"%SRC%rebar.exe`" `"%DEST%\rebar.exe`" >nul",
+        "if errorlevel 1 (",
+        "  echo Could not copy rebar.exe. Close Rebar and run INSTALL.bat again.",
+        "  exit /b 1",
+        ")",
+        "if exist `"%SRC%README.txt`" copy /Y `"%SRC%README.txt`" `"%DEST%\README.txt`" >nul",
+        "if exist `"%SRC%INSTALL.bat`" copy /Y `"%SRC%INSTALL.bat`" `"%DEST%\INSTALL.bat`" >nul",
+        "if `"%REBAR_INSTALL_NOSHORTCUT%`"==`"1`" goto :done",
+        $shortcut,
+        ":done",
+        "echo Installed Rebar to %DEST%",
+        "echo Desktop shortcut: Rebar",
+        "exit /b 0",
+        ""
+    )
+    $text = ($lines -join "`r`n")
+    [IO.File]::WriteAllText($Path, $text, [System.Text.Encoding]::ASCII)
+}
+
+function New-RebarReleaseZip([string]$PackageDir, [string]$PackageName, [string]$ZipPath) {
+    $stage = Join-Path ([IO.Path]::GetTempPath()) ("rebar-zip-" + [Guid]::NewGuid().ToString("N"))
+    [void][IO.Directory]::CreateDirectory($stage)
+    try {
+        $inner = Join-Path $stage $PackageName
+        [void][IO.Directory]::CreateDirectory($inner)
+        Copy-Item -LiteralPath (Join-Path $PackageDir "INSTALL.bat") -Destination (Join-Path $inner "INSTALL.bat") -Force
+        Copy-Item -LiteralPath (Join-Path $PackageDir "rebar.exe") -Destination (Join-Path $inner "rebar.exe") -Force
+        Copy-Item -LiteralPath (Join-Path $PackageDir "README.txt") -Destination (Join-Path $inner "README.txt") -Force
+        if (Test-Path -LiteralPath $ZipPath) { Remove-Item -LiteralPath $ZipPath -Force }
+        Add-Type -AssemblyName System.IO.Compression
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $zip = [System.IO.Compression.ZipFile]::Open($ZipPath, [System.IO.Compression.ZipArchiveMode]::Create)
+        try {
+            [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Join-Path $inner "INSTALL.bat"), ($PackageName + "/INSTALL.bat"))
+            [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Join-Path $inner "rebar.exe"), ($PackageName + "/rebar.exe"))
+            [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Join-Path $inner "README.txt"), ($PackageName + "/README.txt"))
+        } finally { $zip.Dispose() }
+    } finally {
+        try { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue } catch { }
+    }
+}
+
 Write-Host "Rebar build -> $OutDir  (profile=$Profile)"
 
 if ($Jobs -eq 0) {
@@ -135,6 +197,7 @@ try {
     New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
     $name = Get-PackageName $Profile
+    $ver = Get-RebarVersion $Repo
     $sha = Get-FileSha256 $exeSrc
     $pkg = Join-Path $OutDir $name
     Write-Host ">> packaging $pkg (overwrite in place)"
@@ -142,20 +205,36 @@ try {
     # Copy over existing files so a running rebar.exe does not block the whole package.
     Copy-Item -LiteralPath $exeSrc -Destination (Join-Path $pkg "rebar.exe") -Force
 
-    # A release is the exe alone. The launcher, larp's reference launcher files, the runtime fetch scripts and
-    # the compiled replacement shaders are all packed into rebar.exe (apps/rebar/build_rebar.rs) and unpacked
-    # under %LOCALAPPDATA%\rebar on first use. The .bat launchers (bat\) and docs stay in the repository.
-    # Anything an earlier layout left in the package folder is removed (a locked file only warns).
-    Get-ChildItem -LiteralPath $pkg -Force | Where-Object { $_.Name -ne "rebar.exe" } | ForEach-Object {
+    . (Join-Path $PSScriptRoot "package-readme.ps1")
+    $notesDir = Join-Path $Repo "launcher\relnotes"
+    [void](Write-RebarPlainChangelogFile $notesDir (Join-Path $notesDir "CHANGELOG.txt"))
+    $readme = New-RebarPackageReadme $ver $name $notesDir
+    [IO.File]::WriteAllText((Join-Path $pkg "README.txt"), $readme, [System.Text.Encoding]::ASCII)
+
+    # Keep rebar.exe, INSTALL.bat, and the plain README. Anything an earlier layout left in
+    # the package folder is removed (a locked file only warns).
+    Get-ChildItem -LiteralPath $pkg -Force | Where-Object { $_.Name -ne "rebar.exe" -and $_.Name -ne "README.txt" -and $_.Name -ne "INSTALL.bat" } | ForEach-Object {
         try { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction Stop }
         catch { Write-Warning "could not remove $($_.FullName): $($_.Exception.Message)" }
     }
 
+    $installBat = Join-Path $pkg "INSTALL.bat"
+    Write-RebarInstallBat $installBat $name
+    $looseBat = Join-Path $OutDir "INSTALL.bat"
+    if (Test-Path -LiteralPath $looseBat) { Remove-Item -LiteralPath $looseBat -Force }
+    $oldZip = Join-Path $OutDir "$name.zip"
+    if (Test-Path -LiteralPath $oldZip) { Remove-Item -LiteralPath $oldZip -Force }
+    New-Item -ItemType Directory -Force -Path $PackageDir | Out-Null
+    $zipPath = Join-Path $PackageDir "$name.zip"
+    Write-Host ">> writing $zipPath"
+    New-RebarReleaseZip $pkg $name $zipPath
+
     $mb = [math]::Round((Get-Item -LiteralPath (Join-Path $pkg "rebar.exe")).Length / 1MB, 1)
     Write-Host ""
     Write-Host "Done: $pkg"
-    Write-Host "  rebar.exe only ($mb MB, launcher, reference files, fetch scripts and shaders embedded)"
-    Write-Host "  version $(Get-RebarVersion $Repo), git $(Get-GitShortHash $Repo), SHA-256 $sha"
+    Write-Host "  INSTALL.bat, rebar.exe ($mb MB), and README.txt"
+    Write-Host "  $zipPath  ($name\INSTALL.bat, rebar.exe, README.txt)"
+    Write-Host "  version $ver, git $(Get-GitShortHash $Repo), SHA-256 $sha"
 } finally {
     Pop-Location
 }

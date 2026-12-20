@@ -7,7 +7,7 @@ Rebar is a fork of [`skuza-oss/vodka`](https://github.com/skuza-oss/vodka), mech
 1. `sync\take-vodka.ps1` pulls fresh commits from `skuza-oss/vodka` into `D:\GTA 6\sources\vodka` and fetches `upstream` into `src\rebar`.
 2. In a temporary worktree under `%TEMP%`, it checks out the previous renamed upstream commit and runs `git merge -s ours --no-commit <vodka-sha>`, recording vodka's real commit SHA as an ancestor so GitHub always shows **0 commits behind `skuza-oss/vodka:main`**.
 3. `sync\vodka-sync.py` extracts `<vodka-sha>` via `git archive`, drops vodka-only colliding directories (`launcher/`, `scripts/`, `.github/`, `.agents/`, `evals/`, `README.md`, `CHANGELOG.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `AGENTS.md`) except the engine data files `launcher/src/theme.css` and `launcher/src/vram-model.json` and the engine evidence helpers in `scripts/evidence/`, applies `sync\patches\*.patch` (`0001-unlimited-fps.patch`), and mechanically renames `larp` and `vodka` to `rebar`.
-4. `take-vodka.ps1` merges the renamed commit into `main`, automatically repins `crates\rebar-gpu\tests\v072_cache_compat.rs` if renamed Rust source text shifted a BLAKE3 pin, runs `sync\update-relnotes.ps1` so launcher What's New has a note for the new version, and verifies `git rev-list --left-right --count upstream/main...main` is `0` on the left.
+4. `take-vodka.ps1` merges the renamed commit into `main`, automatically repins `crates\rebar-gpu\tests\v072_cache_compat.rs` if renamed Rust source text shifted a BLAKE3 pin, runs `sync\update-relnotes.ps1` so launcher What's New has a note for the new version and `launcher\relnotes\CHANGELOG.txt` matches those notes, and verifies `git rev-list --left-right --count upstream/main...main` is `0` on the left.
 
 ## Commands
 

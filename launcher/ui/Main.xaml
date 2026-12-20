@@ -1738,8 +1738,10 @@
                     <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                       <Button x:Name="UpdateCheck" Content="Check for updates" MinHeight="30" Height="30" Padding="12,0" FontSize="12"
                               ToolTip="Query GitHub for UncleTyrone/Rebar releases tagged Rebar-v*"/>
-                      <Button x:Name="UpdateOpen" Style="{StaticResource Primary}" Content="Open release" MinHeight="30" Height="30" Padding="12,0" FontSize="12" Margin="8,0,0,0"
-                              ToolTip="Open the release page or download the FULL zip"/>
+                      <Button x:Name="UpdateInstall" Style="{StaticResource Primary}" Content="Install update" MinHeight="30" Height="30" Padding="12,0" FontSize="12" Margin="8,0,0,0"
+                              ToolTip="Download the latest rebar zip and install it into C:\Rebar\builds"/>
+                      <Button x:Name="UpdateOpen" Content="Open release" MinHeight="30" Height="30" Padding="12,0" FontSize="12" Margin="8,0,0,0"
+                              ToolTip="Open the release page"/>
                     </StackPanel>
                   </StackPanel>
                 </HeaderedContentControl>

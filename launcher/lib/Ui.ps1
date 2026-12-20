@@ -2335,6 +2335,7 @@ function Connect-RebarHandlers($App) {
         foreach ($ev in "Checked", "Unchecked") { Add-UiHandler $e.ModsDisableAll $ev "Invoke-UiModsDisableAll" }
     }
     if ($e.ContainsKey("UpdateCheck")) { Add-UiHandler $e.UpdateCheck "Click" "Invoke-UiUpdateCheck" }
+    if ($e.ContainsKey("UpdateInstall")) { Add-UiHandler $e.UpdateInstall "Click" "Invoke-UiUpdateInstall" }
     if ($e.ContainsKey("UpdateOpen")) { Add-UiHandler $e.UpdateOpen "Click" "Invoke-UiUpdateOpen" }
     if ($e.ContainsKey("GameSettingsSave")) { Add-UiHandler $e.GameSettingsSave "Click" "Invoke-UiGameSettingsSave" }
     if ($e.ContainsKey("GameSettingsReload")) { Add-UiHandler $e.GameSettingsReload "Click" "Invoke-UiGameSettingsReload" }
@@ -2558,6 +2559,7 @@ function Invoke-UiWindowLoaded($App, $Control, $Info) {
             }) | Out-Null
         } catch { }
     }
+    if (-not [bool]$App.Headless) { Start-UiUpdateCheck $App $true }
     if ($App.OfferLegacyRoot -ne "") { Request-LegacyRoot $App }
     if ($App.Notes.Count -gt 0) {
         [void](Show-RebarDialog -Title "Saved settings reset" -Kind "warn" -Message "Some saved values were invalid and reset to defaults. Review them in Settings." -Details ($App.Notes -join "`r`n"))
@@ -6979,6 +6981,13 @@ function Update-UpdatePanel($App) {
     $info = $App.UpdateInfo
     $ver = Get-RebarVersion
     $App.El.UpdateCurrent.Text = "Installed: Rebar $ver"
+    if ($App.El.ContainsKey("UpdateInstall")) {
+        $canInstall = $false
+        if ($null -ne $info -and [string]$info.Error -eq "" -and [bool]$info.UpdateAvailable -and [string]$info.AssetUrl -match '(?i)\.zip($|\?)') {
+            $canInstall = $true
+        }
+        $App.El.UpdateInstall.IsEnabled = $canInstall
+    }
     if ($null -eq $info) {
         $App.El.UpdateLatest.Text = "Not checked yet."
         $App.El.UpdateNotes.Text = "Checks GitHub for the latest Rebar releases."
@@ -7004,24 +7013,70 @@ function Update-UpdatePanel($App) {
     Update-UiOutdatedBanner $App
 }
 
-function Invoke-UiUpdateCheck($App, $Control, $Info) {
-    Set-Status $App "Checking GitHub for updates..." "info"
-    $info = Get-RebarUpdateInfo (Get-RebarVersion)
+function Start-UiUpdateCheck($App, [bool]$Quiet = $false) {
+    if ([bool]$App.UpdateCheckRunning) { return }
+    $App.UpdateCheckRunning = $true
+    $App.UpdateCheckQuiet = $Quiet
+    if (-not $Quiet) { Set-Status $App "Checking GitHub for updates..." "info" }
+    [void](Start-UiJob $App "update-check" 'param($Ver) Get-RebarUpdateInfo $Ver' @((Get-RebarVersion)) "Complete-UiUpdateCheck")
+}
+
+function Complete-UiUpdateCheck($App, $Output, [string]$ErrorText) {
+    $App.UpdateCheckRunning = $false
+    $quiet = [bool]$App.UpdateCheckQuiet
+    if ($ErrorText -ne "") {
+        if (-not $quiet) { Set-Status $App "Update check failed: $ErrorText" "bad" }
+        return
+    }
+    $info = $Output
+    if ($info -is [System.Array] -and $info.Count -gt 0) { $info = $info[$info.Count - 1] }
     $App.UpdateInfo = $info
     Update-UpdatePanel $App
-    if ([string]$info.Error -ne "") { Set-Status $App "Update check failed: $($info.Error)" "bad"; return }
+    if ($null -eq $info) { return }
+    if ([string]$info.Error -ne "") {
+        if (-not $quiet) { Set-Status $App "Update check failed: $($info.Error)" "bad" }
+        return
+    }
     if ([bool]$info.UpdateAvailable) { Set-Status $App "Rebar $($info.LatestVersion) is available." "ok" }
-    else { Set-Status $App "Rebar $($info.CurrentVersion) is up to date." "ok" }
+    elseif (-not $quiet) { Set-Status $App "Rebar $($info.CurrentVersion) is up to date." "ok" }
+}
+
+function Invoke-UiUpdateCheck($App, $Control, $Info) {
+    Start-UiUpdateCheck $App $false
+}
+
+function Invoke-UiUpdateInstall($App, $Control, $Info) {
+    if ([bool]$App.UpdateInstallRunning) { Set-Status $App "An update is already installing." "warn"; return }
+    if ($null -eq $App.UpdateInfo) { Set-Status $App "Check for updates first." "warn"; return }
+    $info = $App.UpdateInfo
+    if (-not [bool]$info.UpdateAvailable) { Set-Status $App "Rebar $($info.CurrentVersion) is up to date." "ok"; return }
+    if ([string]$info.AssetUrl -eq "") { Set-Status $App "The latest release has no zip to install." "warn"; return }
+    $ans = Show-RebarDialog -Title "Install update" -Kind "question" `
+        -Message "Install Rebar $($info.LatestVersion) into $(Get-RebarInstallRoot)?" `
+        -Details "This downloads the release zip, copies rebar.exe and README.txt, and updates the desktop shortcut named Rebar." `
+        -Buttons @("Install", "Cancel")
+    if ($ans -ne "Install") { return }
+    $App.UpdateInstallRunning = $true
+    Set-Status $App "Downloading and installing Rebar $($info.LatestVersion)..." "info"
+    [void](Start-UiJob $App "update-install" 'param($Info) Install-RebarUpdate $Info' @($info) "Complete-UiUpdateInstall")
+}
+
+function Complete-UiUpdateInstall($App, $Output, [string]$ErrorText) {
+    $App.UpdateInstallRunning = $false
+    if ($ErrorText -ne "") { Set-Status $App "Update install failed: $ErrorText" "bad"; return }
+    $result = $Output
+    if ($result -is [System.Array] -and $result.Count -gt 0) { $result = $result[$result.Count - 1] }
+    if ($null -eq $result) { Set-Status $App "Update install failed." "bad"; return }
+    Set-Status $App "Installed Rebar to $($result.ExePath). Start it from the Rebar shortcut." "ok"
+    [void](Show-RebarDialog -Title "Update installed" -Kind "info" -Buttons @("OK") `
+        -Message "Rebar is installed at $($result.ExePath)." `
+        -Details "Close this launcher and open the Rebar desktop shortcut to use the new build.")
 }
 
 function Invoke-UiUpdateOpen($App, $Control, $Info) {
-    if ($null -eq $App.UpdateInfo) { $App.UpdateInfo = Get-RebarUpdateInfo (Get-RebarVersion) }
+    if ($null -eq $App.UpdateInfo) { Set-Status $App "Check for updates first." "warn"; return }
     try {
-        if ($null -ne $App.UpdateInfo -and [bool]$App.UpdateInfo.UpdateAvailable -and [string]$App.UpdateInfo.AssetUrl -ne "") {
-            Open-RebarReleaseAsset $App.UpdateInfo
-        } else {
-            Open-RebarReleasePage $App.UpdateInfo
-        }
+        Open-RebarReleasePage $App.UpdateInfo
         Set-Status $App "Opened the Rebar release page." "info"
     } catch {
         Set-Status $App $_.Exception.Message "bad"
