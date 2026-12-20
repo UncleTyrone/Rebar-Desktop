@@ -220,6 +220,102 @@ function Update-RebarModManifestPaths {
     }
 }
 
+function Get-RebarFileIdentity([string]$Path) {
+    # "volume:index" of a file: two names of one hard-linked file have the same identity. "" when unreadable.
+    if (-not ('RebarFileId' -as [type])) {
+        Add-Type -TypeDefinition @"
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+public static class RebarFileId {
+    [StructLayout(LayoutKind.Sequential)] struct FT { public uint L; public uint H; }
+    [StructLayout(LayoutKind.Sequential)] struct BHFI { public uint Attr; public FT C; public FT A; public FT W; public uint Serial; public uint SizeH; public uint SizeL; public uint Links; public uint IndexH; public uint IndexL; }
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle h, out BHFI i);
+    public static string Get(string path) {
+        try {
+            using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) {
+                BHFI i;
+                if (!GetFileInformationByHandle(fs.SafeFileHandle, out i)) { return ""; }
+                return i.Serial + ":" + i.IndexH + ":" + i.IndexL;
+            }
+        } catch { return ""; }
+    }
+}
+"@
+    }
+    if (-not [IO.File]::Exists($Path)) { return "" }
+    [RebarFileId]::Get($Path)
+}
+
+function Copy-RebarModTreeMissing([string]$Source, [string]$Dest) {
+    # Copies only the files $Dest lacks (never overwrites), so a folder about to be replaced by a link keeps
+    # anything that only it had. Linked folders are not followed.
+    if (-not [IO.Directory]::Exists($Source)) { return 0 }
+    if ((Get-Command -Name Test-IsLinkedPath -CommandType Function -ErrorAction SilentlyContinue) -and (Test-IsLinkedPath $Source)) { return 0 }
+    [void][IO.Directory]::CreateDirectory($Dest)
+    $n = 0
+    foreach ($file in @([IO.Directory]::GetFiles($Source))) {
+        $to = [IO.Path]::Combine($Dest, [IO.Path]::GetFileName($file))
+        if (-not [IO.File]::Exists($to) -and (Copy-RebarModFile $file $to)) { $n++ }
+    }
+    foreach ($dir in @([IO.Directory]::GetDirectories($Source))) {
+        $n += Copy-RebarModTreeMissing $dir ([IO.Path]::Combine($Dest, [IO.Path]::GetFileName($dir)))
+    }
+    $n
+}
+
+function Set-RebarModDirLink([string]$Store, [string]$Dest) {
+    # The build folder's plugins, profiles or scripts folder IS the one in Rebar\mods: a junction, not a copy, so
+    # the files live and run from Rebar\mods and nothing is duplicated per build. When a junction cannot be made
+    # (not NTFS, a locked folder) the folder is copied as before. Returns "link" or "copy".
+    if (-not [IO.Directory]::Exists($Store)) { return "none" }
+    if ([IO.Directory]::Exists($Dest) -and (Test-NtfsJunction $Dest)) {
+        $now = ""
+        try { $now = [string](@((Get-Item -LiteralPath $Dest -Force).Target)[0]) } catch { }
+        $a = $now.TrimEnd('\').ToLowerInvariant()
+        $b = $Store.TrimEnd('\').ToLowerInvariant()
+        if ($a -eq $b -or $a -eq ("\??\" + $b)) { return "link" }
+        try { [void](Remove-NtfsJunction $Dest) } catch { return "copy" }
+    } elseif ([IO.Directory]::Exists($Dest)) {
+        # An earlier copy: keep what only it has, then replace it.
+        try {
+            [void](Copy-RebarModTreeMissing $Dest $Store)
+            [IO.Directory]::Delete($Dest, $true)
+        } catch {
+            [void](Copy-RebarModTree $Store $Dest)
+            return "copy"
+        }
+    } elseif ([IO.File]::Exists($Dest)) {
+        return "copy"
+    }
+    try {
+        [void](New-NtfsJunction $Dest $Store)
+        return "link"
+    } catch {
+        [void](Copy-RebarModTree $Store $Dest)
+        return "copy"
+    }
+}
+
+function Set-RebarModFileLink([string]$Source, [string]$Dest) {
+    # A VISE runtime file (xinput1_4.dll, vise_core.dll, ...) must sit beside rebar.exe for Windows to find it.
+    # It is a hard link to the file in Rebar\mods when both are on one volume (one file, not two), else a copy.
+    if (-not [IO.File]::Exists($Source)) { return $false }
+    $id = Get-RebarFileIdentity $Source
+    if ($id -ne "" -and (Get-RebarFileIdentity $Dest) -eq $id) { return $true }
+    if ([IO.File]::Exists($Dest)) {
+        try { [IO.File]::Delete($Dest) } catch { return (Copy-RebarModFile $Source $Dest) }   # in use: keep it, as before
+    }
+    $dir = [IO.Path]::GetDirectoryName($Dest)
+    if ($dir -ne "" -and -not [IO.Directory]::Exists($dir)) { [void][IO.Directory]::CreateDirectory($dir) }
+    try {
+        [void](New-Item -ItemType HardLink -Path $Dest -Target $Source -ErrorAction Stop)
+        return $true
+    } catch {
+        return (Copy-RebarModFile $Source $Dest)
+    }
+}
+
 function Sync-RebarManagedMods([string]$Exe = "") {
     # Keep the durable store, then put the runtime files a selected build needs beside that exe.
     # An override root is a test or a private store. Do not vacuum the real PC,
@@ -263,14 +359,14 @@ function Sync-RebarManagedMods([string]$Exe = "") {
     if ($exeDir -eq "") { return }
     if (Test-RebarViseStore) {
         foreach ($name in @(Get-RebarViseRuntimeNames)) {
-            [void](Copy-RebarModFile ([IO.Path]::Combine((Get-RebarViseStoreDir), $name)) ([IO.Path]::Combine($exeDir, $name)))
+            [void](Set-RebarModFileLink ([IO.Path]::Combine((Get-RebarViseStoreDir), $name)) ([IO.Path]::Combine($exeDir, $name)))
         }
-        [void](Copy-RebarModTree (Get-RebarPluginsStoreDir) ([IO.Path]::Combine($exeDir, "plugins")))
-        [void](Copy-RebarModTree (Get-RebarProfilesStoreDir) ([IO.Path]::Combine($exeDir, "profiles")))
-        [void](Copy-RebarModTree (Get-RebarScriptsStoreDir) ([IO.Path]::Combine($exeDir, "scripts")))
+        [void](Set-RebarModDirLink (Get-RebarPluginsStoreDir) ([IO.Path]::Combine($exeDir, "plugins")))
+        [void](Set-RebarModDirLink (Get-RebarProfilesStoreDir) ([IO.Path]::Combine($exeDir, "profiles")))
+        [void](Set-RebarModDirLink (Get-RebarScriptsStoreDir) ([IO.Path]::Combine($exeDir, "scripts")))
     } elseif ([IO.Directory]::Exists((Get-RebarScriptsStoreDir))) {
-        [void](Copy-RebarModTree (Get-RebarScriptsStoreDir) ([IO.Path]::Combine($exeDir, "scripts")))
-        [void](Copy-RebarModTree (Get-RebarPluginsStoreDir) ([IO.Path]::Combine($exeDir, "plugins")))
+        [void](Set-RebarModDirLink (Get-RebarScriptsStoreDir) ([IO.Path]::Combine($exeDir, "scripts")))
+        [void](Set-RebarModDirLink (Get-RebarPluginsStoreDir) ([IO.Path]::Combine($exeDir, "plugins")))
     }
 }
 

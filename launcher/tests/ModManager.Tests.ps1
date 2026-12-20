@@ -283,6 +283,26 @@ try {
     Sync-RebarManagedMods $nextExe
     Assert-True ([IO.File]::Exists([IO.Path]::Combine($nextDir, "xinput1_4.dll"))) "the next build receives VISE from Rebar\mods"
     Assert-True ([IO.File]::Exists([IO.Path]::Combine($nextDir, "plugins", "community-hook.asi"))) "user plugins survive with the managed install"
+    # The files run from Rebar\mods: the build folder holds links, not a second copy.
+    Assert-True (Test-NtfsJunction ([IO.Path]::Combine($nextDir, "plugins"))) "the build's plugins folder is a link to Rebar\mods\plugins"
+    Assert-True (Test-NtfsJunction ([IO.Path]::Combine($nextDir, "scripts"))) "the build's scripts folder is a link to Rebar\mods\scripts"
+    $storeXinput = [IO.Path]::Combine((Get-RebarViseStoreDir), "xinput1_4.dll")
+    Assert-True ((Get-RebarFileIdentity $storeXinput) -ne "" -and (Get-RebarFileIdentity $storeXinput) -eq (Get-RebarFileIdentity ([IO.Path]::Combine($nextDir, "xinput1_4.dll")))) "the build's xinput1_4.dll is the very file in Rebar\mods\vise"
+    [IO.File]::WriteAllText([IO.Path]::Combine($nextDir, "plugins", "added-in-build.asi"), "asi")
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "added-in-build.asi"))) "a plugin added through the build folder lands in Rebar\mods"
+    Sync-RebarManagedMods $nextExe
+    Assert-True (Test-NtfsJunction ([IO.Path]::Combine($nextDir, "plugins"))) "syncing again keeps the link"
+    # A build folder from before (real copies) is converted without losing what only it had.
+    $oldDir = [IO.Path]::Combine($tmp, "keep-old")
+    [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($oldDir, "plugins"))
+    [IO.File]::WriteAllText([IO.Path]::Combine($oldDir, "rebar.exe"), "rebar")
+    [IO.File]::WriteAllText([IO.Path]::Combine($oldDir, "plugins", "only-in-old-build.asi"), "asi")
+    Sync-RebarManagedMods ([IO.Path]::Combine($oldDir, "rebar.exe"))
+    Assert-True (Test-NtfsJunction ([IO.Path]::Combine($oldDir, "plugins"))) "an old copied plugins folder becomes a link"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "only-in-old-build.asi"))) "a file only the old copy had is kept in Rebar\mods"
+    foreach ($d in @($oldDir, $nextDir)) {
+        foreach ($sub in @("plugins", "profiles", "scripts")) { [void](Remove-NtfsJunction ([IO.Path]::Combine($d, $sub))) }
+    }
     $nextApp = @{ Settings = [pscustomobject]@{ Exe = $nextExe } }
     $nextPage = @(Get-InstalledModsPageEntries $nextApp | ForEach-Object { [string]$_.Name })
     Assert-True ($nextPage -contains "VISE Plugin Loader") "Installed Mods still lists VISE on the new build"
