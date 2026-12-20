@@ -928,40 +928,7 @@
                   <TextBlock x:Name="UpscalerResPreview" Foreground="{DynamicResource Teal}" FontSize="11.5" FontWeight="SemiBold" Margin="0,4,0,0" Text=""/>
                 </StackPanel>
               </HeaderedContentControl>
-              <HeaderedContentControl Style="{StaticResource Card}" Header="Categories">
-                <StackPanel>
-                  <TextBlock x:Name="GameSettingsPath" Style="{StaticResource Caption}" FontSize="11" Margin="0,0,0,10"
-                             TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
-                             ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
-                             Text=""/>
-                  <!-- One row, never scrolled: a narrow window scales the chips down instead. -->
-                  <Viewbox x:Name="GamePageSegmentFit" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left">
-                    <Border x:Name="GamePageSegmentTrack" Style="{StaticResource SegmentTrack}" Padding="2" MinHeight="34" HorizontalAlignment="Left">
-                      <Grid x:Name="GamePageSegmentHost">
-                        <Border x:Name="GamePageSegmentPill" Style="{StaticResource SegmentPill}" Width="1">
-                          <Border.RenderTransform><TranslateTransform X="0" Y="0"/></Border.RenderTransform>
-                        </Border>
-                        <StackPanel x:Name="GamePageSegmentButtons" Orientation="Horizontal"/>
-                      </Grid>
-                    </Border>
-                  </Viewbox>
-                  <!-- A long page (Quality) is split into topics: a second row of chips, shown only there. -->
-                  <Viewbox x:Name="GameTopicFit" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left" Margin="0,8,0,0" Visibility="Collapsed">
-                    <Border x:Name="GameTopicSegmentTrack" Style="{StaticResource SegmentTrack}" Padding="2" MinHeight="30" HorizontalAlignment="Left">
-                      <Grid x:Name="GameTopicSegmentHost">
-                        <Border x:Name="GameTopicSegmentPill" Style="{StaticResource SegmentPill}" Width="1">
-                          <Border.RenderTransform><TranslateTransform X="0" Y="0"/></Border.RenderTransform>
-                        </Border>
-                        <StackPanel x:Name="GameTopicSegmentButtons" Orientation="Horizontal"/>
-                      </Grid>
-                    </Border>
-                  </Viewbox>
-                  <TextBlock x:Name="GamePageLede" Style="{StaticResource Caption}" FontSize="11.5" Margin="0,12,0,0"
-                             Text="Advanced options for this launch profile."/>
-                </StackPanel>
-              </HeaderedContentControl>
-
-              <HeaderedContentControl Style="{StaticResource Card}" Header="Profile &amp; VRAM Fit" Margin="0,16,0,0">
+              <HeaderedContentControl Style="{StaticResource Card}" Header="Profile &amp; VRAM Fit" Margin="0,0,0,14">
                 <StackPanel>
                   <DockPanel>
                     <Button x:Name="GameUseRecommended" DockPanel.Dock="Right" Content="Use recommended" Style="{StaticResource Primary}" Padding="14,0" Margin="8,0,0,0" VerticalAlignment="Center"
@@ -1008,6 +975,39 @@
                 </StackPanel>
               </HeaderedContentControl>
 
+              <HeaderedContentControl Style="{StaticResource Card}" Header="Categories" Margin="0,0,0,0">
+                <StackPanel>
+                  <TextBlock x:Name="GameSettingsPath" Style="{StaticResource Caption}" FontSize="11" Margin="0,0,0,10"
+                             TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                             ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                             Text=""/>
+                  <!-- One row, never scrolled: a narrow window scales the chips down instead. -->
+                  <Viewbox x:Name="GamePageSegmentFit" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                    <Border x:Name="GamePageSegmentTrack" Style="{StaticResource SegmentTrack}" Padding="2" MinHeight="34" HorizontalAlignment="Left">
+                      <Grid x:Name="GamePageSegmentHost">
+                        <Border x:Name="GamePageSegmentPill" Style="{StaticResource SegmentPill}" Width="1">
+                          <Border.RenderTransform><TranslateTransform X="0" Y="0"/></Border.RenderTransform>
+                        </Border>
+                        <StackPanel x:Name="GamePageSegmentButtons" Orientation="Horizontal"/>
+                      </Grid>
+                    </Border>
+                  </Viewbox>
+                  <!-- A long page (Quality) is split into topics: a second row of chips, shown only there. -->
+                  <Viewbox x:Name="GameTopicFit" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left" Margin="0,8,0,0" Visibility="Collapsed">
+                    <Border x:Name="GameTopicSegmentTrack" Style="{StaticResource SegmentTrack}" Padding="2" MinHeight="30" HorizontalAlignment="Left">
+                      <Grid x:Name="GameTopicSegmentHost">
+                        <Border x:Name="GameTopicSegmentPill" Style="{StaticResource SegmentPill}" Width="1">
+                          <Border.RenderTransform><TranslateTransform X="0" Y="0"/></Border.RenderTransform>
+                        </Border>
+                        <StackPanel x:Name="GameTopicSegmentButtons" Orientation="Horizontal"/>
+                      </Grid>
+                    </Border>
+                  </Viewbox>
+                  <TextBlock x:Name="GamePageLede" Style="{StaticResource Caption}" FontSize="11.5" Margin="0,12,0,0"
+                             Text="Advanced options for this launch profile."/>
+                </StackPanel>
+              </HeaderedContentControl>
+
               <HeaderedContentControl Style="{StaticResource Card}" Header="Options" Margin="0,16,0,0">
                 <StackPanel>
                   <StackPanel x:Name="ShaderHeapPanel" Visibility="Collapsed">
@@ -1027,7 +1027,7 @@
                       <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                       <TextBlock Text="Set to" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
                       <StackPanel Grid.Column="1" Orientation="Horizontal">
-                        <ComboBox x:Name="ShaderHeapPicker" MinHeight="32" Height="32" FontSize="12" MinWidth="260" VerticalAlignment="Center"
+                        <ComboBox x:Name="ShaderHeapPicker" MinHeight="36" Height="36" FontSize="12" MinWidth="260" VerticalAlignment="Center"
                                   ToolTip="Any size rebar.exe nv-profile offers, past the recommendation if you like"/>
                         <Button x:Name="ShaderHeapApply" Content="Apply" Style="{StaticResource Primary}" Padding="14,0" Margin="8,0,0,0" VerticalAlignment="Center"
                                 ToolTip="Runs rebar.exe nv-profile with the chosen size, elevated (Windows asks for administrator rights)"/>
@@ -1038,9 +1038,26 @@
                     <TextBlock x:Name="ShaderHeapNote" Style="{StaticResource Caption}" FontSize="11.5" TextWrapping="Wrap" Text=""/>
                     <Border Height="1" Margin="0,14,0,14" Background="{DynamicResource Line}" Opacity="0.6"/>
                   </StackPanel>
+                  <StackPanel x:Name="ShaderReplacePanel" Visibility="Collapsed">
+                    <Grid Margin="0,0,0,10">
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                      <TextBlock Text="Shader replacements folder" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Top"
+                                 ToolTip="Leave empty to use the built-in shader-replace folder. A folder of your own is passed as REBAR_SHADER_REPLACE."/>
+                      <StackPanel Grid.Column="1">
+                        <TextBlock x:Name="ShaderReplaceText" FontSize="12.5" TextWrapping="Wrap" Text="Built-in shader-replace folder."/>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                          <Button x:Name="ShaderReplaceBrowse" Content="Choose folder..." Padding="12,0" MinHeight="30" Height="30" VerticalAlignment="Center"
+                                  ToolTip="Use a shader replacements folder of your own"/>
+                          <Button x:Name="ShaderReplaceClear" Content="Use built-in" Padding="12,0" MinHeight="30" Height="30" Margin="8,0,0,0" VerticalAlignment="Center"
+                                  ToolTip="Stop using a custom folder and go back to the built-in shader-replace folder"/>
+                        </StackPanel>
+                      </StackPanel>
+                    </Grid>
+                    <Border Height="1" Margin="0,14,0,14" Background="{DynamicResource Line}" Opacity="0.6"/>
+                  </StackPanel>
                   <StackPanel x:Name="UpscalingAddonsPanel" Visibility="Collapsed">
                     <TextBlock Style="{StaticResource Caption}" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,10"
-                               Text="Optional upscaler and neural rendering runtimes: DLSS 5 Neural Rendering, DLSS Ray Reconstruction, DLSS INT8 (RTX 20/30), and Intel XeSS."/>
+                               Text="Optional upscaler and neural rendering runtimes: DLSS 5 Neural Rendering, DLSS Ray Reconstruction, DLSS INT8 (RTX 20/30), and Intel XeSS. Neural Rendering on or off, and its resolution, are the rows below."/>
                     <Grid Margin="0,0,0,10">
                       <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                       <TextBlock Text="DLSS 5 Neural Rendering" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Top"
@@ -1421,7 +1438,7 @@
                     </Button>
                     <ComboBox x:Name="PrepareModePicker" MinWidth="106" MinHeight="32" Height="32" FontSize="11.5" Margin="0,0,6,6" VerticalAlignment="Center"
                               ToolTip="Shader preparation mode for rebar.exe prepare-shaders (Full, Balanced, Fast)"/>
-                    <Button x:Name="PrepareShadersStart" Content="Prepare shaders" Padding="12,0" Margin="0,0,8,6" MinHeight="32" Height="32"
+                    <Button x:Name="PrepareShadersStart" Content="Prepare shaders" Padding="12,0" Margin="0,0,8,6" MinHeight="36" Height="36"
                             ToolTip="Run rebar.exe prepare-shaders with the selected preparation mode on the game folder"/>
                     <Button x:Name="PreloadBrowseGame" Content="Browse game folder..." Padding="10,0" Margin="0,0,0,6" ToolTip="Select the folder containing game_scarlett_master.exe"/>
                   </WrapPanel>
@@ -1693,7 +1710,11 @@
                   </Grid>
                   <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                     <CheckBox x:Name="StartMaximizedCheck" Content="Start launcher maximized" VerticalAlignment="Center"/>
-                    <Button x:Name="OpenWelcomeWizardBtn" Content="Setup Guide" MinHeight="28" Height="28" Padding="12,0" FontSize="12" Margin="18,0,0,0"/>
+                    <CheckBox x:Name="RememberWindowStateCheck" Content="Remember window size and position" VerticalAlignment="Center" Margin="0,8,0,0"
+                              ToolTip="Restore the launcher window size, position and maximized state the next time it opens."/>
+                    <CheckBox x:Name="AutoRuntimesCheck" Content="Install runtimes automatically" VerticalAlignment="Center" Margin="0,8,0,0"
+                              ToolTip="Downloads the components this GPU and these settings need, such as DLSS or FSR, before you play. DLSS 5 Neural Rendering weights stay a separate download."/>
+                    <Button x:Name="OpenWelcomeWizardBtn" Content="Setup Guide" MinHeight="28" Height="28" Padding="12,0" FontSize="12" Margin="0,10,0,0" HorizontalAlignment="Left"/>
                   </StackPanel>
                   <TextBlock x:Name="PortableModeStatus" Style="{StaticResource Caption}" FontSize="11" Margin="0,8,0,0" Text=""/>
                 </StackPanel>

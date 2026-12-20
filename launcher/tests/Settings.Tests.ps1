@@ -63,6 +63,9 @@ Assert-False ([bool]$s.DiscordRpcEnabled) "Discord Rich Presence starts off unti
 Assert-Equal "" ([string]$s.DiscordAppId) "the fallback application id is offered in the window, not written until it is chosen"
 Assert-Equal (Get-LauncherDefaultsVersion) $s.DefaultsVersion "the defaults carry the launcher's defaults version"
 Assert-True ($s.GuardOn -and $s.GuardGB -eq 0.6) "the memory guard is on at 0.6 GB"
+Assert-True ([bool]$s.RememberWindowState) "the launcher remembers its window size by default, as vodka does"
+Assert-True ([bool]$s.AutoRuntimes) "runtimes install automatically by default, as vodka does"
+Assert-Equal "" ([string]$s.ShaderReplaceDir) "shader replacements start in the built-in folder"
 Assert-Equal @("series-x", "series-s") @(Get-Consoles | Sort-Object -Descending) "the consoles come from the profiles' own run lines"
 
 # ---------------------------------------------------------------- environment
@@ -239,6 +242,14 @@ $body = [IO.File]::ReadAllText($cmd)
 Assert-True ($body -match 'set "REBAR_CONTROLS=mnk"' -and $body -match 'rebar\.exe run ' -and $body -match '--console series-s --execute') "the .cmd carries the environment and the run line"
 $ps1 = Export-LaunchScript $ex $folders (Join-Path $fdir "go.ps1") "ps1"
 Assert-True (([IO.File]::ReadAllText($ps1)) -match '\$env:REBAR_CONTROLS = ''mnk''') "the .ps1 sets the environment too"
+$srDir = Join-Path $fdir "my-shaders"
+[void][IO.Directory]::CreateDirectory($srDir)
+$srSet = New-RebarSettings
+$srSet.ShaderReplaceDir = $srDir
+$srEnv = Get-GameEnvironment $srSet $folders -NoRuntimes
+Assert-Equal $srDir ([string]$srEnv["REBAR_SHADER_REPLACE"]) "a chosen shader replacements folder is passed as REBAR_SHADER_REPLACE"
+Set-SwitchValue $srSet "REBAR_SHADER_REPLACE" "0"
+Assert-Equal "0" ([string](Get-GameEnvironment $srSet $folders -NoRuntimes)["REBAR_SHADER_REPLACE"]) "Off still wins over a chosen folder"
 $jsonPath = Join-Path $fdir "preset.json"
 Set-SwitchValue $ex "REBAR_MOUSE_CAMERA" "smooth"
 Export-SwitchPresetJson $ex $jsonPath
@@ -291,7 +302,27 @@ $switchKeys = @($catalog | Where-Object { $null -ne $_.env -and [string]$_.env -
 Assert-True ($switchKeys -contains "first_person") "first_person has a switch"
 Assert-Equal "" (@($iniRows | Where-Object { $switchKeys -contains [string]$_.iniKey } | ForEach-Object { $_.iniKey }) -join ",") "an option with a switch is the switch's row only"
 $fov = @($iniRows | Where-Object { $_.iniKey -eq "first_person_fov" })
-Assert-True ($fov.Count -eq 1 -and $fov[0].page -eq "ingame-view" -and $fov[0].section -eq "picture" -and $fov[0].key -eq "ini:first_person_fov") "the field of view is an In-game: view row, in [picture]"
+Assert-True ($fov.Count -eq 1 -and $fov[0].page -eq "picture" -and $fov[0].section -eq "picture" -and $fov[0].key -eq "ini:first_person_fov") "the field of view is a Picture row, in [picture]"
+$nr = @($iniRows | Where-Object { $_.iniKey -eq "neural_rendering" })
+$nrScale = @($iniRows | Where-Object { $_.iniKey -eq "neural_rendering_scale" })
+Assert-True ($nr.Count -eq 1 -and $nr[0].page -eq "upscaling") "Neural Rendering is on Upscaling"
+Assert-Equal "Neural Rendering" ([string]$nr[0].label) "the Upscaling row is named Neural Rendering"
+Assert-True ($nrScale.Count -eq 1 -and $nrScale[0].page -eq "upscaling") "Neural Rendering resolution is on Upscaling"
+Assert-Equal 0 @($iniRows | Where-Object { $_.page -eq "ingame-view" }).Count "every mapped in-game option vodka shows has left the leftover In-game page"
+Assert-Equal "shaders" $pageOfRow["REBAR_SHADER_REPLACE"] "shader replacements are on Shaders"
+Assert-Equal "0" (@(@($rows | Where-Object { $_.key -eq "REBAR_SHADER_REPLACE" })[0].values | Where-Object { [string]$_.value -eq "0" })[0].value) "shader replacements can be turned off"
+Assert-Equal "Off,On" (@($nr[0].values | Select-Object -Skip 1 | ForEach-Object { $_.label }) -join ",") "Neural Rendering can be turned off or on"
+Assert-Equal "100%,75%,50%,25%" (@($nrScale[0].values | Select-Object -Skip 1 | ForEach-Object { $_.value }) -join ",") "Neural Rendering resolution offers the F10 scales"
+Assert-Equal "frame-generation" (@($iniRows | Where-Object { $_.iniKey -eq "frame_warp" })[0].page) "Frame Warp is on Frame gen"
+Assert-Equal "display" (@($iniRows | Where-Object { $_.iniKey -eq "gamma" })[0].page) "Gamma is on Display"
+Assert-Equal "controls" (@($iniRows | Where-Object { $_.iniKey -eq "left_stick_sensitivity" })[0].page) "stick sensitivity is on Controls"
+Assert-Equal "workarounds" (@($iniRows | Where-Object { $_.iniKey -eq "rain_fix" })[0].page) "the F10 rain fix is on Fixes"
+Assert-Equal "performance" $pageOfRow["--card-budget"] "the VRAM limit is on Performance"
+Assert-Equal "performance" $pageOfRow["--stream-budget"] "the texture streaming budget is on Performance"
+Assert-Equal "picture" $pageOfRow["REBAR_OVERLAY_OPACITY"] "overlay opacity is on Picture"
+Assert-Equal "picture" $pageOfRow["REBAR_MENU_SCALE"] "settings menu size is on Picture"
+Assert-Equal "picture" $pageOfRow["REBAR_PANEL_POSITION"] "overlay position is on Picture"
+Assert-False ($pageOfRow.ContainsKey("REBAR_PANEL_OPACITY") -or $pageOfRow.ContainsKey("REBAR_PANEL_CORNER")) "overlay rows use the switches the game reads"
 Assert-True (@($iniRows | Where-Object { $_.page -eq "ingame-quality" }).Count -ge 20 -and @($iniRows | Where-Object { $_.page -eq "ingame-quality" -and [string]$_.about -notmatch '^Untested' }).Count -eq 0) "the untested options are on In-game: quality, said to be untested"
 Assert-Equal "Off,On" (@(@($iniRows | Where-Object { $_.iniKey -eq "motion_blur" })[0].values | Select-Object -Skip 1 | ForEach-Object { $_.label }) -join ",") "a switch option shows Off and On"
 Assert-True ((Test-IniGamePage "ingame-view") -and -not (Test-IniGamePage "display")) "the in-game pages are known as settings.ini pages"
@@ -309,8 +340,9 @@ Assert-Equal "raytracing" (Get-IniRowTopic "rt_local_shadows") "ray-traced shado
 Assert-Equal "texture-distance" (Get-IniRowTopic "texture_distance_far_1") "texture distances have their own topic"
 Assert-Equal "general" (Get-IniRowTopic "desired_fps") "the rest is General"
 $order2 = @(Get-GamePageOrder)
-Assert-True ($order2.IndexOf("ingame-view") -gt $order2.IndexOf("diagnostics") -and $order2.IndexOf("ingame-quality") -eq $order2.Count - 1) "they come after the switches' pages"
-Assert-True ((Get-GamePageBlurb "ingame-view") -match 'settings\.ini' -and (Get-GamePageBlurb "ingame-view") -notmatch 'profile') "their lede says where they are saved"
+Assert-True ($order2.IndexOf("ingame-quality") -eq $order2.Count - 1) "Quality stays last"
+Assert-True ((Get-GamePageBlurb "upscaling") -match 'settings\.ini') "Upscaling says Neural Rendering is saved with the in-game lines"
+Assert-True ((Get-GamePageBlurb "ingame-quality") -match 'settings\.ini' -and (Get-GamePageBlurb "ingame-quality") -notmatch 'profile') "their lede says where they are saved"
 
 $iniDir = New-TempDir "settings ini [s]"
 $iniFile = [IO.Path]::Combine($iniDir, "sub", "settings.ini")

@@ -7,6 +7,16 @@ Assert-Equal "0.0015" $defs["AimSensitivity"] "default AimSensitivity matches mn
 Assert-Equal "tap" $defs["SprintMode"] "default SprintMode is tap"
 Assert-Equal "auto" $defs["VehicleAutoCenter"] "default VehicleAutoCenter is auto"
 Assert-Equal "auto" $defs["Prompts"] "default Prompts is auto"
+Assert-Equal "1" $defs["NativeAim"] "default NativeAim is on, as vodka"
+Assert-Equal "1" $defs["NativeActions"] "default NativeActions is on, as vodka"
+Assert-Equal "1" $defs["AutoPadLayout"] "default AutoPadLayout is on, as vodka"
+Assert-Equal "1" $defs["WheelWeaponSwitch"] "default WheelWeaponSwitch is on, as vodka"
+$editor = [IO.File]::ReadAllText((Join-Path $RebarAppRoot "lib\Bindings.ps1"))
+foreach ($k in "NativeAim", "NativeActions", "AutoPadLayout", "WheelWeaponSwitch", "SprintMode") {
+    Assert-True ($editor.Contains("Key = `"$k`"")) "the keybindings editor shows $k"
+}
+Assert-False ($editor -match 'TextBox; \$tb\.Text = \[string\]\$vals\[[^\]]+\]; \$tb\.Height = 2[0-9]') "keybinding text boxes are not shorter than a full line of letters"
+Assert-True (([regex]::Matches($editor, '\$tb\.Height = 36')).Count -ge 2) "keybinding text boxes are tall enough for the letters"
 
 $tmp = New-TempDir "bindings"
 $ini = [IO.Path]::Combine($tmp, "bindings.ini")

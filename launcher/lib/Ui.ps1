@@ -1103,7 +1103,7 @@ function Update-UpscalingAddonsPanel($App) {
         $parts = New-Object System.Collections.Generic.List[string]
         if ($null -ne $nr -and $nr.Present) { $parts.Add("RTX 50 signed present ($($nr.Where))") }
         if ($null -ne $nrc -and $nrc.Present) { $parts.Add("RTX 20/30/40 openNR present ($($nrc.Where))") }
-        $e.UpscalingDlssNrText.Text = if ($parts.Count -gt 0) { ($parts -join "; ") + ". Enable Neural Rendering below." } else { "Not downloaded (~745 MB, experimental). Pick RTX 50 signed or RTX 20/30/40 openNR." }
+        $e.UpscalingDlssNrText.Text = if ($parts.Count -gt 0) { ($parts -join "; ") + ". Turn Neural Rendering on or off, and pick its resolution, in the rows below." } else { "Not downloaded (~745 MB, experimental). Pick RTX 50 signed or RTX 20/30/40 openNR, then turn Neural Rendering on below." }
     }
     if ($e.ContainsKey("UpscalingDlssNrFetch")) { $e.UpscalingDlssNrFetch.IsEnabled = $haveDir -and ($null -eq $nr -or -not $nr.Present) }
     if ($e.ContainsKey("UpscalingDlssNrCompatFetch")) { $e.UpscalingDlssNrCompatFetch.IsEnabled = $haveDir -and ($null -eq $nrc -or -not $nrc.Present) }
@@ -1119,6 +1119,134 @@ function Update-UpscalingAddonsPanel($App) {
         $e.UpscalingXessText.Text = if ($null -eq $xe) { "Not checked." } elseif ($xe.Present) { "Installed ($($xe.Where))." } else { "Not installed - download for Intel XeSS upscaling and Frame Generation." }
     }
     if ($e.ContainsKey("UpscalingXessFetch")) { $e.UpscalingXessFetch.IsEnabled = $haveDir -and ($null -eq $xe -or -not $xe.Present) }
+    Update-NeuralRenderingRows $App
+}
+
+function Get-UiNeuralRenderingChoice($App) {
+    if ($null -ne $App.GameF1Controls -and $App.GameF1Controls.ContainsKey("ini:neural_rendering")) {
+        return [string](Get-GameSettingValue $App.GameF1Controls["ini:neural_rendering"])
+    }
+    if ($null -ne $App.IniValues -and $App.IniValues.ContainsKey("neural_rendering")) { return [string]$App.IniValues["neural_rendering"] }
+    ""
+}
+
+function Set-UiGameSettingRowEnabled($App, [string]$Key, [bool]$On, [string]$OffHint) {
+    if ($null -eq $App.GameF1Controls -or -not $App.GameF1Controls.ContainsKey($Key)) { return }
+    $entry = $App.GameF1Controls[$Key]
+    $entry.Grid.IsEnabled = $On
+    $entry.Grid.Opacity = $(if ($On) { 1.0 } else { 0.55 })
+    if (-not $On) { $entry.Grid.ToolTip = $OffHint } else { $entry.Grid.ToolTip = $null }
+}
+
+function Get-UiGameSettingChoice($App, [string]$Key) {
+    if ($null -ne $App.GameF1Controls -and $App.GameF1Controls.ContainsKey($Key)) {
+        return [string](Get-GameSettingValue $App.GameF1Controls[$Key])
+    }
+    if ($Key.StartsWith("ini:") -and $null -ne $App.IniValues) {
+        $ini = $Key.Substring(4)
+        if ($App.IniValues.ContainsKey($ini)) { return [string]$App.IniValues[$ini] }
+    }
+    if ($null -ne $App.Settings) { return [string](Get-SwitchValue $App.Settings $Key) }
+    ""
+}
+
+function Update-NeuralRenderingRows($App) {
+    # vodka leaves Neural Rendering resolution, Frame Warp reach, and upscaler mode/sharpening
+    # alone until the setting they depend on is on.
+    if ($null -eq $App.GameF1Controls) { return }
+    $nrOn = (Get-UiNeuralRenderingChoice $App) -eq "on"
+    Set-UiGameSettingRowEnabled $App "ini:neural_rendering_scale" $nrOn "Turn on Neural Rendering first."
+    $warpOn = (Get-UiGameSettingChoice $App "ini:frame_warp") -eq "on"
+    Set-UiGameSettingRowEnabled $App "REBAR_FRAME_WARP_MAX_DEG" $warpOn "Turn on Reflex 2 Frame Warp first."
+    $up = (Get-UiGameSettingChoice $App "REBAR_UPSCALER").ToLowerInvariant()
+    $upOn = $up -eq "" -or $up -eq "dlss" -or $up -eq "fsr" -or $up -eq "xess" -or $up -eq "1" -or $up -eq "2" -or $up -eq "3" -or $up -eq "4"
+    Set-UiGameSettingRowEnabled $App "REBAR_UPSCALER_SCALE" $upOn "Choose DLSS, FSR or XeSS to adjust this."
+    Set-UiGameSettingRowEnabled $App "REBAR_SHARPENING" $upOn "Choose DLSS, FSR or XeSS to adjust this."
+    Set-UiGameSettingRowEnabled $App "REBAR_SHARPENER" $upOn "Choose DLSS, FSR or XeSS to adjust this."
+}
+
+function Update-ShaderReplacePanel($App) {
+    $e = $App.El
+    if (-not $e.ContainsKey("ShaderReplacePanel")) { return }
+    $dir = ""
+    if ($App.Settings.Contains("ShaderReplaceDir")) { $dir = ([string]$App.Settings.ShaderReplaceDir).Trim() }
+    if ($e.ContainsKey("ShaderReplaceText")) {
+        if ($dir -eq "") { $e.ShaderReplaceText.Text = "Built-in shader-replace folder." }
+        elseif ([IO.Directory]::Exists($dir)) { $e.ShaderReplaceText.Text = "Using $dir" }
+        else { $e.ShaderReplaceText.Text = "Folder missing: $dir" }
+    }
+    if ($e.ContainsKey("ShaderReplaceClear")) { $e.ShaderReplaceClear.IsEnabled = $dir -ne "" }
+}
+
+function Invoke-UiShaderReplaceBrowse($App, $Control, $Info) {
+    $pick = Get-AppOverride $App "PickFolder"
+    $chosen = ""
+    if ($null -ne $pick) { $chosen = [string](& $pick "ShaderReplace") }
+    elseif (-not $App.Headless) {
+        $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
+        $dlg.Description = "Shader replacements folder"
+        if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { $chosen = [string]$dlg.SelectedPath }
+    }
+    $chosen = Format-FolderPath $chosen
+    if ($chosen -eq "" -or -not (Test-FullFolderPath $chosen)) { return }
+    $App.Settings.ShaderReplaceDir = $chosen
+    Save-AppSettings $App
+    Update-ShaderReplacePanel $App
+    Set-Status $App "Shader replacements folder set." "ok"
+}
+
+function Invoke-UiShaderReplaceClear($App, $Control, $Info) {
+    $App.Settings.ShaderReplaceDir = ""
+    Save-AppSettings $App
+    Update-ShaderReplacePanel $App
+    Set-Status $App "Shader replacements use the built-in folder." "ok"
+}
+
+function Restore-UiWindowPlacement($App) {
+    if ($App.Headless -or $null -eq $App.Window) { return }
+    $s = $App.Settings
+    if ($s.Contains("RememberWindowState") -and [bool]$s.RememberWindowState) {
+        $w = [double]$s.WindowWidth; $h = [double]$s.WindowHeight
+        if ($w -ge 800 -and $h -ge 500) {
+            $App.Window.WindowStartupLocation = [System.Windows.WindowStartupLocation]::Manual
+            $App.Window.Left = [double]$s.WindowLeft
+            $App.Window.Top = [double]$s.WindowTop
+            $App.Window.Width = $w
+            $App.Window.Height = $h
+        }
+        if ([bool]$s.WindowMaximized) { $App.Window.WindowState = [System.Windows.WindowState]::Maximized }
+    }
+    if ([bool]$s.StartMaximized) { $App.Window.WindowState = [System.Windows.WindowState]::Maximized }
+}
+
+function Save-UiWindowPlacement($App) {
+    if ($App.Headless -or $null -eq $App.Window) { return }
+    if (-not $App.Settings.Contains("RememberWindowState") -or -not [bool]$App.Settings.RememberWindowState) { return }
+    $max = [string]$App.Window.WindowState -eq "Maximized"
+    $App.Settings.WindowMaximized = $max
+    $box = if ($max) { $App.Window.RestoreBounds } else { New-Object System.Windows.Rect $App.Window.Left, $App.Window.Top, $App.Window.Width, $App.Window.Height }
+    if ($box.Width -ge 800 -and $box.Height -ge 500) {
+        $App.Settings.WindowLeft = [double]$box.Left
+        $App.Settings.WindowTop = [double]$box.Top
+        $App.Settings.WindowWidth = [double]$box.Width
+        $App.Settings.WindowHeight = [double]$box.Height
+    }
+}
+
+function Invoke-UiAutoRuntimesBeforeLaunch($App) {
+    # vodka's Install runtimes automatically: fetch what this launch needs, except the experimental NR weights.
+    if (-not $App.Settings.Contains("AutoRuntimes") -or -not [bool]$App.Settings.AutoRuntimes) { return $true }
+    try { Update-RuntimeSdkStatus $App } catch { return $true }
+    $launchEnv = Get-GameEnvironment $App.Settings $App.Folders
+    $need = @()
+    try { $need = @(Get-RuntimeLaunchWarnings $App.RuntimeSdks $launchEnv) } catch { $need = @() }
+    $exp = Get-ExperimentalRuntimeIds
+    $ids = @($need | ForEach-Object { [string]$_.Item.Id } | Where-Object { (Get-FetchableRuntimeIds) -contains $_ -and $exp -notcontains $_ } | Select-Object -Unique)
+    if ($ids.Count -eq 0) { return $true }
+    Start-RuntimeFetch $App $ids
+    if ($App.Headless) { return $true }
+    Set-Status $App "Downloading the runtimes this launch needs. Play again when the download finishes." "info"
+    $false
 }
 
 function Update-FrameGenAddonsPanel($App) {
@@ -1986,7 +2114,7 @@ function New-RebarWindow {
         DefaultsReset = $false
         HostExe = ""
         SettingsPath = ""
-        UpdateInfo = $null; PcSetupChecks = @(); PcSetupSaveSources = @(); PcSetupLoading = $false; PcSetupLoaded = $false; PcSetupSourcesLoading = $false; PcSetupSourcesLoaded = $false
+        UpdateInfo = $null; UpdateCheckRunning = $false; UpdateCheckQuiet = $false; UpdateInstallRunning = $false; PcSetupChecks = @(); PcSetupSaveSources = @(); PcSetupLoading = $false; PcSetupLoaded = $false; PcSetupSourcesLoading = $false; PcSetupSourcesLoaded = $false
         # Sub-tabs & catalog/async state (initialized up front for StrictMode safety)
         ModsSubTab = "Installed"; SavesSubTab = "Backups"
         PortwatchModsCatalog = $null; Gta6ModsCatalog = @(); UnifiedModsCatalog = $null
@@ -2133,6 +2261,7 @@ function New-RebarWindow {
             Complete-UiStartupUi $app
         }
         try {
+            Restore-UiWindowPlacement $app
             $app.Window.Show()
             try { $app.Window.UpdateLayout() } catch { }
             if ($null -ne $app.Intro -and [bool]$app.Intro.Running) {
@@ -2314,6 +2443,12 @@ function Connect-RebarHandlers($App) {
     if ($e.ContainsKey("StartMaximizedCheck")) {
         foreach ($ev in "Checked", "Unchecked") { Add-UiHandler $e.StartMaximizedCheck $ev "Invoke-UiStartMaximizedChanged" }
     }
+    if ($e.ContainsKey("RememberWindowStateCheck")) {
+        foreach ($ev in "Checked", "Unchecked") { Add-UiHandler $e.RememberWindowStateCheck $ev "Invoke-UiRememberWindowStateChanged" }
+    }
+    if ($e.ContainsKey("AutoRuntimesCheck")) {
+        foreach ($ev in "Checked", "Unchecked") { Add-UiHandler $e.AutoRuntimesCheck $ev "Invoke-UiAutoRuntimesChanged" }
+    }
     if ($e.ContainsKey("OpenWelcomeWizardBtn")) { Add-UiHandler $e.OpenWelcomeWizardBtn "Click" "Invoke-UiOpenWelcomeWizard" }
     if ($e.ContainsKey("OutdatedBannerBtn")) { Add-UiHandler $e.OutdatedBannerBtn "Click" "Invoke-UiUpdateOpen" }
     foreach ($rf in "RelFilterAll", "RelFilterNew", "RelFilterImproved", "RelFilterFixed", "RelFilterChanged") {
@@ -2345,6 +2480,8 @@ function Connect-RebarHandlers($App) {
     if ($e.ContainsKey("GameUseRecommended")) { Add-UiHandler $e.GameUseRecommended "Click" "Invoke-UiApplyDynamicProfile" }
     if ($e.ContainsKey("ShaderHeapApply")) { Add-UiHandler $e.ShaderHeapApply "Click" "Invoke-UiShaderHeapApply" }
     if ($e.ContainsKey("ShaderHeapRefresh")) { Add-UiHandler $e.ShaderHeapRefresh "Click" "Invoke-UiShaderHeapRefresh" }
+    if ($e.ContainsKey("ShaderReplaceBrowse")) { Add-UiHandler $e.ShaderReplaceBrowse "Click" "Invoke-UiShaderReplaceBrowse" }
+    if ($e.ContainsKey("ShaderReplaceClear")) { Add-UiHandler $e.ShaderReplaceClear "Click" "Invoke-UiShaderReplaceClear" }
     if ($e.ContainsKey("GameRebarRecommend")) { Add-UiHandler $e.GameRebarRecommend "Click" "Invoke-UiRebarRecommend" }
     if ($e.ContainsKey("FrameGenOptiInstall")) { Add-UiHandler $e.FrameGenOptiInstall "Click" "Invoke-UiOptiScalerInstall" }
     if ($e.ContainsKey("FrameGenOptiSetup")) { Add-UiHandler $e.FrameGenOptiSetup "Click" "Invoke-UiOptiScalerSetup" }
@@ -2986,6 +3123,7 @@ function Invoke-UiWindowClosing($App, $Control, $Info) {
             [void](Complete-Run $App.Run)
         }
     }
+    Save-UiWindowPlacement $App
     Read-PlayView $App
     Read-SwitchGrid $App
     Save-AppSettings $App
@@ -4050,13 +4188,16 @@ function Set-GameF1PageVisible($App, [string]$Page, [switch]$AnimatePill, [switc
         if ($blurb -eq "") { $blurb = Get-GamePageTitle $Page }
         $App.El.GamePageLede.Text = $blurb
     }
-    # The Shaders category shows the NVIDIA shader heap panel above its switches.
+    # The Shaders category shows the NVIDIA shader heap panel and the replacements folder above its switches.
     if ($App.El.ContainsKey("ShaderHeapPanel")) { $App.El.ShaderHeapPanel.Visibility = $(if ($isHeap) { "Visible" } else { "Collapsed" }) }
     if ($isHeap) { Update-ShaderHeapPanel $App }
+    if ($App.El.ContainsKey("ShaderReplacePanel")) { $App.El.ShaderReplacePanel.Visibility = $(if ($isHeap) { "Visible" } else { "Collapsed" }) }
+    if ($isHeap) { Update-ShaderReplacePanel $App }
     # Upscaling shows DLSS 5 Neural Rendering, Ray Reconstruction, INT8, and Intel XeSS quick-download panel.
     $isUp = $Page -eq (Get-UpscalingAddonsPageKey)
     if ($App.El.ContainsKey("UpscalingAddonsPanel")) { $App.El.UpscalingAddonsPanel.Visibility = $(if ($isUp) { "Visible" } else { "Collapsed" }) }
-    if ($isUp) { try { Update-UpscalingAddonsPanel $App } catch { } }
+        if ($isUp) { try { Update-UpscalingAddonsPanel $App } catch { } }
+    try { Update-NeuralRenderingRows $App } catch { }
     # Frame gen shows its add-ons (MFG Unlocker, Streamline, Reflex 2 Frame Warp, XeSS FG, OptiScaler) above its switches.
     $isFg = $Page -eq (Get-FrameGenAddonsPageKey)
     if ($App.El.ContainsKey("FrameGenAddonsPanel")) { $App.El.FrameGenAddonsPanel.Visibility = $(if ($isFg) { "Visible" } else { "Collapsed" }) }
@@ -4298,16 +4439,21 @@ function Invoke-GameSettingsRevert($App, [string]$Page) {
     # A page of settings.ini rows puts its options back to default in the file instead; "every page"
     # (Reset all) is the switches only, so the in-game menu's file is changed only page by page.
     $n = 0
-    if ($Page -ne "" -and (Test-IniGamePage $Page)) {
+    # Reset all stays the switches only, so the in-game menu's file is changed only page by page.
+    if ($Page -ne "") {
         $changes = [ordered]@{}; $sections = @{}
         $held = if ($null -ne $App.IniValues) { $App.IniValues } else { @{} }
         foreach ($r in @(Get-GameSettingRows)) {
             if ([string]$r.page -cne $Page) { continue }
+            if ([string](Get-CatalogProp $r "store" "switch") -ne "ini") { continue }
             $k = [string]$r.iniKey
             if ($held.ContainsKey($k) -and [string]$held[$k] -ne "") { $changes[$k] = ""; $sections[$k] = [string]$r.section }
         }
-        $done = Save-UiIniSettings $App ([pscustomobject]@{ Changes = $changes; Sections = $sections })
-        return [Math]::Max(0, $done)
+        if ($changes.Count -gt 0) {
+            $done = Save-UiIniSettings $App ([pscustomobject]@{ Changes = $changes; Sections = $sections })
+            $n += [Math]::Max(0, $done)
+        }
+        if (Test-IniGamePage $Page) { return $n }
     }
     foreach ($r in @(Get-GameSettingRows)) {
         if ([string](Get-CatalogProp $r "store" "switch") -eq "ini") { continue }
@@ -4356,6 +4502,7 @@ function Invoke-UiGameSettingChanged($App, $Control, $Info) {
     if ($App.El.ContainsKey("GameSettingsStatus")) {
         $App.El.GameSettingsStatus.Text = "Unsaved changes."
     }
+    try { Update-NeuralRenderingRows $App } catch { }
 }
 
 function Invoke-UiGameSettingSegmentChecked($App, $Control, $Info) {
@@ -4372,6 +4519,7 @@ function Invoke-UiGameSettingSegmentChecked($App, $Control, $Info) {
         Update-SegmentPill $App ("GameSetting:" + $key) -Animate
     }
     Invoke-UiGameSettingChanged $App $Control $Info
+    try { Update-NeuralRenderingRows $App } catch { }
 }
 
 function Invoke-UiGameSettingSegmentSized($App, $Control, $Info) {
@@ -5000,6 +5148,7 @@ function Invoke-UiLaunch($App, $Control, $Info) {
                 return
             }
         }
+        if (-not (Invoke-UiAutoRuntimesBeforeLaunch $App)) { return }
         if (-not (Confirm-UiLaunchWarnings $App)) { return }
     }
     # Before the first launch, and whenever a key game file changed since the last passing check.

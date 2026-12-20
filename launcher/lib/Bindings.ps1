@@ -217,15 +217,31 @@ function Show-BindingsEditorDialog($App) {
     $sp = New-Object System.Windows.Controls.StackPanel
 
     $boxes = @{}
-    # Scalar MnK rows
-    foreach ($scKey in @("Enabled", "AimSensitivity", "Sensitivity", "InvertY", "Prompts", "SprintMode", "VehicleAutoCenter", "KeyboardDriving", "MenuMouse")) {
+    # Scalar MnK rows vodka's Controls and Key bindings pages expose.
+    $scalarRows = @(
+        [pscustomobject]@{ Key = "Enabled"; Label = "Mouse and keyboard pad" },
+        [pscustomobject]@{ Key = "NativeAim"; Label = "Raw mouse aim" },
+        [pscustomobject]@{ Key = "AimSensitivity"; Label = "Aim sensitivity" },
+        [pscustomobject]@{ Key = "Sensitivity"; Label = "Weapon wheel sensitivity" },
+        [pscustomobject]@{ Key = "InvertY"; Label = "Invert Y axis" },
+        [pscustomobject]@{ Key = "MenuMouse"; Label = "Mouse cursor in menus" },
+        [pscustomobject]@{ Key = "WheelWeaponSwitch"; Label = "Scroll wheel switches weapons" },
+        [pscustomobject]@{ Key = "Prompts"; Label = "Button icons" },
+        [pscustomobject]@{ Key = "NativeActions"; Label = "Extra PC keys" },
+        [pscustomobject]@{ Key = "AutoPadLayout"; Label = "Match controller layout" },
+        [pscustomobject]@{ Key = "KeyboardDriving"; Label = "Keyboard vehicle controls" },
+        [pscustomobject]@{ Key = "VehicleAutoCenter"; Label = "Vehicle camera auto-center" },
+        [pscustomobject]@{ Key = "SprintMode"; Label = "Sprint input" }
+    )
+    foreach ($sc in $scalarRows) {
+        $scKey = [string]$sc.Key
         $row = New-Object System.Windows.Controls.Grid
         $row.Margin = New-Object System.Windows.Thickness(0, 2, 0, 4)
         $c1 = New-Object System.Windows.Controls.ColumnDefinition; $c1.Width = New-Object System.Windows.GridLength(220)
         $c2 = New-Object System.Windows.Controls.ColumnDefinition; $c2.Width = New-Object System.Windows.GridLength(1, [System.Windows.GridUnitType]::Star)
         [void]$row.ColumnDefinitions.Add($c1); [void]$row.ColumnDefinitions.Add($c2)
-        $lb = New-Object System.Windows.Controls.TextBlock; $lb.Text = $scKey; $lb.Foreground = Get-UiBrush $App "Teal"; $lb.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
-        $tb = New-Object System.Windows.Controls.TextBox; $tb.Text = [string]$vals[$scKey]; $tb.Height = 26; $tb.Tag = "Enter sensitivity value..."
+        $lb = New-Object System.Windows.Controls.TextBlock; $lb.Text = [string]$sc.Label; $lb.Foreground = Get-UiBrush $App "Teal"; $lb.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+        $tb = New-Object System.Windows.Controls.TextBox; $tb.Text = [string]$vals[$scKey]; $tb.Height = 36; $tb.MinHeight = 36
         [System.Windows.Controls.Grid]::SetColumn($tb, 1)
         [void]$row.Children.Add($lb); [void]$row.Children.Add($tb)
         [void]$sp.Children.Add($row)
@@ -241,8 +257,8 @@ function Show-BindingsEditorDialog($App) {
         $c3 = New-Object System.Windows.Controls.ColumnDefinition; $c3.Width = [System.Windows.GridLength]::Auto
         [void]$row.ColumnDefinitions.Add($c1); [void]$row.ColumnDefinitions.Add($c2); [void]$row.ColumnDefinitions.Add($c3)
         $lb = New-Object System.Windows.Controls.TextBlock; $lb.Text = "$($act.Label) ($($act.Key))"; $lb.Foreground = Get-UiBrush $App "Text"; $lb.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
-        $tb = New-Object System.Windows.Controls.TextBox; $tb.Text = [string]$vals[$act.Key]; $tb.Height = 26; $tb.Tag = "Press Record or type key..."
-        $rb = New-Object System.Windows.Controls.Button; $rb.Content = "Record"; $rb.Height = 26; $rb.Padding = New-Object System.Windows.Thickness(10, 0, 10, 0); $rb.Margin = New-Object System.Windows.Thickness(6, 0, 0, 0)
+        $tb = New-Object System.Windows.Controls.TextBox; $tb.Text = [string]$vals[$act.Key]; $tb.Height = 36; $tb.MinHeight = 36; $tb.Tag = "Press Record or type key..."
+        $rb = New-Object System.Windows.Controls.Button; $rb.Content = "Record"; $rb.Height = 36; $rb.MinHeight = 36; $rb.Padding = New-Object System.Windows.Thickness(10, 0, 10, 0); $rb.Margin = New-Object System.Windows.Thickness(6, 0, 0, 0)
         $rb.Tag = @{ Box = $tb; Label = $act.Label; Win = $win }
         $rb.add_Click({
             param($s, $ev)

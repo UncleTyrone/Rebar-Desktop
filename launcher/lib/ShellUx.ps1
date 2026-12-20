@@ -83,6 +83,12 @@ function Sync-UiShellPreferences($App) {
         if ($e.ContainsKey("StartMaximizedCheck")) {
             $e.StartMaximizedCheck.IsChecked = [bool]$s.StartMaximized
         }
+        if ($e.ContainsKey("RememberWindowStateCheck")) {
+            $e.RememberWindowStateCheck.IsChecked = [bool](-not $s.Contains("RememberWindowState") -or $s.RememberWindowState)
+        }
+        if ($e.ContainsKey("AutoRuntimesCheck")) {
+            $e.AutoRuntimesCheck.IsChecked = [bool](-not $s.Contains("AutoRuntimes") -or $s.AutoRuntimes)
+        }
         if ($e.ContainsKey("PortableModeStatus")) {
             if (Test-RebarPortableMode ([string]$App.Settings.Exe) ([string]$App.AppRoot)) {
                 $e.PortableModeStatus.Text = "Portable mode active - storing data in $(Get-RebarHomeDir)"
@@ -157,6 +163,18 @@ function Invoke-UiScaleChanged($App, $Control, $Info) {
 function Invoke-UiStartMaximizedChanged($App, $Control, $Info) {
     if ($App.Loading) { return }
     $App.Settings.StartMaximized = [bool]$App.El.StartMaximizedCheck.IsChecked
+    Save-AppSettings $App
+}
+
+function Invoke-UiRememberWindowStateChanged($App, $Control, $Info) {
+    if ($App.Loading) { return }
+    $App.Settings.RememberWindowState = [bool]$App.El.RememberWindowStateCheck.IsChecked
+    Save-AppSettings $App
+}
+
+function Invoke-UiAutoRuntimesChanged($App, $Control, $Info) {
+    if ($App.Loading) { return }
+    $App.Settings.AutoRuntimes = [bool]$App.El.AutoRuntimesCheck.IsChecked
     Save-AppSettings $App
 }
 

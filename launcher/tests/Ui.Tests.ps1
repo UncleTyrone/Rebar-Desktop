@@ -431,6 +431,9 @@ Update-RuntimeSdkStatus $app
     Assert-Equal "Visible" ([string]$app.El.ShaderHeapPanel.Visibility) "the Shaders category shows the shader heap panel"
     $visibleKeys = @($app.GameF1Controls.Keys | Where-Object { [string]$app.GameF1Controls[$_].Grid.Visibility -eq "Visible" })
     Assert-True ($visibleKeys -contains "REBAR_PRELOAD_THREADS") "and, beside it, the shader preload threads"
+    Assert-True ($app.El.ContainsKey("ShaderReplacePanel")) "Main.xaml has ShaderReplacePanel"
+    Assert-Equal "Visible" ([string]$app.El.ShaderReplacePanel.Visibility) "Shaders also shows the replacements folder"
+    Assert-True ($visibleKeys -contains "REBAR_SHADER_REPLACE") "and the shader replacements switch"
     Assert-Equal "Visible" ([string]$app.El.GameSettingsActions.Visibility) "Save / Reset all stay there for the switches"
     Assert-True ($app.El.GameSettingsReset.IsEnabled) "and Reset this category"
     Assert-True ($app.El.ShaderHeapNow.Text -match 'default 512 MiB' -and $app.El.ShaderHeapNow.Text -match 'too small') "it shows the heap now: the driver default, too small"
@@ -546,8 +549,22 @@ Assert-Equal "streamline" ([string]$e.FrameGenStreamlineFetch.Tag) "the Streamli
 Set-GameF1PageVisible $app "frame-generation"
 Assert-Equal "Visible" ([string]$e.FrameGenAddonsPanel.Visibility) "the add-ons panel shows on the frame generation page"
 Assert-True ([string]$e.FrameGenOptiText.Text -ne "") "and says what it found"
+Set-GameF1PageVisible $app "upscaling"
+Assert-True ($e.ContainsKey("UpscalingAddonsPanel")) "Main.xaml has UpscalingAddonsPanel"
+Assert-Equal "Visible" ([string]$e.UpscalingAddonsPanel.Visibility) "the Upscaling page shows the DLSS 5 download panel"
+Assert-True ($app.GameF1Controls.ContainsKey("ini:neural_rendering")) "Upscaling has Neural Rendering on or off"
+Assert-True ($app.GameF1Controls.ContainsKey("ini:neural_rendering_scale")) "and Neural Rendering resolution"
+Assert-Equal "Visible" ([string]$app.GameF1Controls["ini:neural_rendering"].Grid.Visibility) "Neural Rendering is on the Upscaling page"
+Assert-Equal "Visible" ([string]$app.GameF1Controls["ini:neural_rendering_scale"].Grid.Visibility) "so is its resolution"
+Assert-False ([bool]$app.GameF1Controls["ini:neural_rendering_scale"].Grid.IsEnabled) "resolution stays off until Neural Rendering is on"
+Set-GameSettingValue $app.GameF1Controls["ini:neural_rendering"] "on"
+Update-NeuralRenderingRows $app
+Assert-True ([bool]$app.GameF1Controls["ini:neural_rendering_scale"].Grid.IsEnabled) "turning Neural Rendering on enables its resolution"
+Set-GameSettingValue $app.GameF1Controls["ini:neural_rendering"] "off"
+Update-NeuralRenderingRows $app
 Set-GameF1PageVisible $app "picture"
 Assert-Equal "Collapsed" ([string]$e.FrameGenAddonsPanel.Visibility) "and only there"
+Assert-Equal "Collapsed" ([string]$e.UpscalingAddonsPanel.Visibility) "the DLSS 5 panel is only on Upscaling"
 # Categories: one row, never scrolled; the long Quality page is split into topics.
 Assert-True ($e.GamePageSegmentFit -is [System.Windows.Controls.Viewbox] -and [string]$e.GamePageSegmentFit.StretchDirection -eq "DownOnly") "the category chips shrink to fit instead of scrolling"
 Assert-Equal "0" ([string]$e.PageGameScroll.Margin.Right) "the Game page's scroll bar is inside the clipped area, so it shows"
@@ -582,7 +599,7 @@ $oldDataDir = [string]$app.Folders.DataDir
 $iniData = [IO.Path]::Combine($root, "ini-data")
 $app.Folders.DataDir = $iniData
 try {
-    $iniRow = @($gameRows | Where-Object { [string]$_.store -eq "ini" -and @($_.values).Count -ge 2 }) | Select-Object -First 1
+    $iniRow = @($gameRows | Where-Object { [string]$_.store -eq "ini" -and [string]$_.page -eq "picture" -and @($_.values).Count -ge 2 }) | Select-Object -First 1
     Assert-True ($null -ne $iniRow) "the Game page has settings.ini rows"
     Assert-True $app.GameF1Controls.ContainsKey([string]$iniRow.key) "with a control"
     Load-GameSettingsIntoUi $app

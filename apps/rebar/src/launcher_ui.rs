@@ -406,7 +406,14 @@ mod tests {
     /// spells them, when a change reaches the game, and the switch that wins over it.
     fn game_settings_json() -> String {
         use rebar_game::settings::{Page, SETTINGS, When};
-        let mut out = String::from("{\r\n  \"about\": \"Generated from rebar_game::settings::SETTINGS by the test the_game_settings_catalog_is_current in apps/rebar/src/launcher_ui.rs; do not edit by hand.\",\r\n  \"settings\": [\r\n");
+        let mut out = String::from("{\r\n  \"about\": \"Generated from rebar_game::settings::SETTINGS and the F10 panel options by the test the_game_settings_catalog_is_current in apps/rebar/src/launcher_ui.rs; do not edit by hand.\",\r\n  \"settings\": [\r\n");
+        // Host panel options F10 also offers. Kept in step with rebar_hle settings panels.
+        let panel: [(&str, &str, &str, &[&str], &str); 3] = [
+            ("panel_position", "Performance overlay position", "Choose which corner of the screen shows F9.", &["top-left", "top-right", "bottom-left", "bottom-right"], "REBAR_PANEL_POSITION"),
+            ("menu_scale", "Settings menu size", "Resize the F10 menu and its text. The menu stays centered.", &["75%", "80%", "85%", "90%", "95%", "100%", "105%", "110%", "115%"], "REBAR_MENU_SCALE"),
+            ("overlay_opacity", "Overlay opacity", "Lower values show more of the game behind F9, F10 and notices. Text stays solid.", &["40%", "45%", "50%", "55%", "60%", "65%", "70%", "75%", "80%", "85%", "90%", "95%", "100%"], "REBAR_OVERLAY_OPACITY"),
+        ];
+        let total = SETTINGS.len() + panel.len();
         for (i, s) in SETTINGS.iter().enumerate() {
             let section = match s.page {
                 Page::Picture => "picture",
@@ -428,7 +435,21 @@ mod tests {
                 choices.join(", "),
                 json_string(&when),
                 env,
-                if i + 1 < SETTINGS.len() { "," } else { "" }
+                if i + 1 < total { "," } else { "" }
+            ));
+        }
+        for (i, (key, label, about, choices, env)) in panel.iter().enumerate() {
+            let choice_json: Vec<String> = choices.iter().map(|c| json_string(c)).collect();
+            out.push_str(&format!(
+                "    {{ \"key\": {}, \"section\": {}, \"label\": {}, \"about\": {}, \"choices\": [{}], \"when\": {}, \"env\": {} }}{}\r\n",
+                json_string(key),
+                json_string("picture"),
+                json_string(label),
+                json_string(about),
+                choice_json.join(", "),
+                json_string("Takes effect at once."),
+                json_string(env),
+                if SETTINGS.len() + i + 1 < total { "," } else { "" }
             ));
         }
         out.push_str("  ]\r\n}\r\n");

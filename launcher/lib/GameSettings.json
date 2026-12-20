@@ -1,5 +1,5 @@
 {
-  "about": "Generated from rebar_game::settings::SETTINGS by the test the_game_settings_catalog_is_current in apps/rebar/src/launcher_ui.rs; do not edit by hand.",
+  "about": "Generated from rebar_game::settings::SETTINGS and the F10 panel options by the test the_game_settings_catalog_is_current in apps/rebar/src/launcher_ui.rs; do not edit by hand.",
   "settings": [
     { "key": "resolution", "section": "picture", "label": "Resolution", "about": "Output size the title renders at: its window, its back buffers and the targets sized from the output (the render size is a part of it).", "choices": ["3840x2400", "3840x2160", "3440x1440", "2560x1600", "2560x1440", "1920x1200", "1920x1080", "1680x1050", "1664x936", "1280x800", "1280x720"], "when": "Takes effect at the next start (the title makes its window and back buffers at this size once, at start).", "env": "REBAR_RESOLUTION" },
     { "key": "display_mode", "section": "picture", "label": "Window mode", "about": "Borderless: fills the whole monitor with Direct Flip and instant Alt+Tab (default). Windowed: standard movable window with a frame. Alt+Enter toggles while playing.", "choices": ["borderless", "windowed"], "when": "Takes effect at once.", "env": "REBAR_DISPLAY_MODE" },
@@ -126,6 +126,9 @@
     { "key": "map_msaa", "section": "untested", "label": "Map multisampling", "about": "Multisampling of the map.", "choices": ["off", "on"], "when": "Takes effect at once.", "env": null },
     { "key": "vrs_enabled", "section": "untested", "label": "Variable-rate shading", "about": "Variable-rate shading.", "choices": ["off", "on"], "when": "Takes effect at once.", "env": null },
     { "key": "timecycle_quality", "section": "untested", "label": "Time-of-day quality", "about": "Quality of the time-of-day effects.", "choices": ["low", "medium", "high", "ultra"], "when": "Takes effect at once.", "env": null },
-    { "key": "manual_mip_bias", "section": "untested", "label": "Texture level bias", "about": "Texture level bias added by hand (below 0 sharper, above 0 blurrier).", "choices": ["-2", "-1", "-0.5", "0", "0.5", "1"], "when": "Takes effect at once.", "env": null }
+    { "key": "manual_mip_bias", "section": "untested", "label": "Texture level bias", "about": "Texture level bias added by hand (below 0 sharper, above 0 blurrier).", "choices": ["-2", "-1", "-0.5", "0", "0.5", "1"], "when": "Takes effect at once.", "env": null },
+    { "key": "panel_position", "section": "picture", "label": "Performance overlay position", "about": "Choose which corner of the screen shows F9.", "choices": ["top-left", "top-right", "bottom-left", "bottom-right"], "when": "Takes effect at once.", "env": "REBAR_PANEL_POSITION" },
+    { "key": "menu_scale", "section": "picture", "label": "Settings menu size", "about": "Resize the F10 menu and its text. The menu stays centered.", "choices": ["75%", "80%", "85%", "90%", "95%", "100%", "105%", "110%", "115%"], "when": "Takes effect at once.", "env": "REBAR_MENU_SCALE" },
+    { "key": "overlay_opacity", "section": "picture", "label": "Overlay opacity", "about": "Lower values show more of the game behind F9, F10 and notices. Text stays solid.", "choices": ["40%", "45%", "50%", "55%", "60%", "65%", "70%", "75%", "80%", "85%", "90%", "95%", "100%"], "when": "Takes effect at once.", "env": "REBAR_OVERLAY_OPACITY" }
   ]
 }
