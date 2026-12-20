@@ -59,6 +59,8 @@ FIXED
   * Port Status marks only vodka as Rebar upstream, not vodka-rdna.
   * A fresh build is not marked as having GTA VI Rich Presence or VISE just because an older AppData copy or a leftover install record is still there.
   * Frame generation set to 5x or 6x in the launcher was ignored and the game then showed frame generation off. It is now taken, and generates 5x and 6x with DLSS as above.
+  * Uninstall on an installed mod, and Restore on a save backup, no longer fail with 'The variable $where? cannot be retrieved' before their question shows.
+  * Opening Game Settings no longer reads the displays and their HDR state each time, and a PC where that read fails (no HDR, a remote session) no longer gets an error dialog. The list is read once a session and again only with Refresh.
   * Choosing PS5 Pro no longer switches Ray Reconstruction on behind the launcher's back: it sets the Ray Reconstruction switch the launcher shows, and leaving PS5 Pro turns it off again.
 
 REBAR V0.8.0
