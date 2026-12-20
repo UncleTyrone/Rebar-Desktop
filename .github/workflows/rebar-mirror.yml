@@ -2,7 +2,11 @@
 # Secret: GTAHUB_TOKEN (Forgejo token with repository read/write). MIRROR2_TOKEN is accepted as a fallback.
 # Without a token the jobs say so and do nothing.
 # The GTAHub repository currently holds a different history, so main and tags are force-pushed.
-# Published GitHub releases (notes and assets) are copied through the Forgejo API.
+# Releases are mirrored on a release push only: a pushed Rebar-v* tag or a published GitHub release
+# (notes and assets, copied through the Forgejo API). A normal push to a branch mirrors only the
+# branches and tags, as before. A pushed Rebar-v* tag makes the mirror release at once (from the
+# GitHub release when it exists, else from that version's launcher/relnotes note); publishing the
+# GitHub release later adds its assets to it.
 # To copy an older release again, run the workflow by hand with its tag.
 name: Mirror
 
@@ -63,28 +67,48 @@ jobs:
   mirror-release:
     name: Mirror GitHub release
     needs: mirror-git
-    if: github.repository == 'UncleTyrone/rebar-main' && (github.event_name == 'release' || inputs.tag != '')
+    if: >-
+      github.repository == 'UncleTyrone/rebar-main' &&
+      (github.event_name == 'release' || inputs.tag != '' ||
+      (github.ref_type == 'tag' && startsWith(github.ref_name, 'Rebar-v')))
     runs-on: ubuntu-latest
     steps:
-      - name: Copy release notes and assets to git.gtahub.st
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Copy release notes and assets
         env:
           GTAHUB_TOKEN: ${{ secrets.GTAHUB_TOKEN }}
           MIRROR2_TOKEN: ${{ secrets.MIRROR2_TOKEN }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+          EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
           TOKEN="${GTAHUB_TOKEN:-$MIRROR2_TOKEN}"
           if [ -z "$TOKEN" ]; then
-            echo "GTAHUB_TOKEN is not set; skipping the GTAHub release mirror."
+            echo "GTAHUB_TOKEN is not set; skipping the release mirror."
             exit 0
           fi
           API="${MIRROR_API}/releases"
           AUTH="Authorization: token ${TOKEN}"
 
-          REL=$(gh release view "$TAG" -R "$REPO" --json tagName,name,body,isPrerelease)
-          PAYLOAD=$(jq '{tag_name: .tagName, name: .name, body: .body, prerelease: .isPrerelease, draft: false}' <<<"$REL")
+          HAVE_GH=1
+          if REL=$(gh release view "$TAG" -R "$REPO" --json tagName,name,body,isPrerelease 2>/dev/null); then
+            PAYLOAD=$(jq '{tag_name: .tagName, name: .name, body: .body, prerelease: .isPrerelease, draft: false}' <<<"$REL")
+          elif [ "$EVENT" = "push" ]; then
+            # The tag was pushed before its GitHub release exists: make the mirror release from the tag
+            # and the version's launcher note; the published release adds its assets later.
+            HAVE_GH=0
+            VER="${TAG#Rebar-v}"
+            BODY=$(git show "refs/tags/${TAG}:launcher/relnotes/v${VER}.md" 2>/dev/null || true)
+            PAYLOAD=$(jq -n --arg t "$TAG" --arg b "$BODY" '{tag_name: $t, name: $t, body: $b, prerelease: false, draft: false}')
+          else
+            echo "::error::No GitHub release $TAG in $REPO"
+            exit 1
+          fi
 
           REL_ID=$(curl -sS -X POST -H "$AUTH" -H "Content-Type: application/json" -d "$PAYLOAD" "$API" | jq -r '.id // empty')
           if [ -z "$REL_ID" ]; then
@@ -93,6 +117,11 @@ jobs:
           if [ -z "$REL_ID" ]; then
             echo "::error::Could not create or find release $TAG at git.gtahub.st/UncleTyrone/rebar-main"
             exit 1
+          fi
+
+          if [ "$HAVE_GH" = "0" ]; then
+            echo "Created the mirror release $TAG from the tag; its assets follow when the GitHub release is published."
+            exit 0
           fi
 
           HAVE=$(curl -fsS -H "$AUTH" "${API}/${REL_ID}/assets" | jq -r '.[].name')
