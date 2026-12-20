@@ -1529,7 +1529,8 @@ foreach ($case in @(@("1.0.0", $false), @((Get-RebarVersion), $false))) {
         Update-GameSettingsView $regApp
         $firstCount = @($regApp.GameF1Controls.Keys).Count
         Assert-True ($firstCount -gt 0 -and $firstCount -lt 50) "interactive Game Settings builds only active section ($firstCount rows)"
-        Set-GameF1PageVisible $regApp "display"
+        Assert-Equal "display" ([string]$regApp.GameF1Page) "Game Settings opens on Display"
+        Set-GameF1PageVisible $regApp "picture"
         Assert-True (@($regApp.GameF1Controls.Keys).Count -gt $firstCount) "switching Game Settings section lazily builds its rows"
         $regApp.Headless = $true
 

@@ -2168,7 +2168,7 @@ function New-RebarWindow {
         IntroMusicKind = $null; IntroMusicPath = ""; IntroMusicRetry = $null; IntroMusicRetryN = 0
         IntroMusicPaused = $false; IntroMusicVolume = 0.9; IntroMusicVolumeUi = $false; IntroVolumeSaveTimer = $null
         BrandHeld = $false
-        GameF1Page = "picture"; GameF1Topic = ""; GameF1TopicPage = ""; GameF1Controls = @{}; GameF1Built = $false; GameF1RowCount = 0; GameF1RowsByPage = @{}; GameF1PagesBuilt = @{}; ShaderHeapView = $null; IniValues = @{}
+        GameF1Page = "display"; GameF1Topic = ""; GameF1TopicPage = ""; GameF1Controls = @{}; GameF1Built = $false; GameF1RowCount = 0; GameF1RowsByPage = @{}; GameF1PagesBuilt = @{}; ShaderHeapView = $null; IniValues = @{}
         VramTrimUndo = $null; ProfilesStore = $null
         DefaultsReset = $false
         HostExe = ""
