@@ -5245,6 +5245,12 @@ function Invoke-UiPlayOptionChanged($App, $Control, $Info) {
                     if ($App.GameF1Built) { Load-GameSettingsIntoUi $App }
                 } catch { }
             }
+            $switches = Get-ConsoleQualitySwitchChanges $prevConsole $nowConsole $App.Settings $nvidia
+            foreach ($k in @($switches.Keys)) { Set-SwitchValue $App.Settings $k ([string]$switches[$k]) }
+            if (@($switches.Keys).Count -gt 0) {
+                try { Set-SwitchGrid $App } catch { }
+                if ($App.GameF1Built) { try { Update-GameSettingsView $App } catch { } }
+            }
             if ($nowConsole -eq "ps5-pro" -and $null -ne $facts -and [double]$facts.VramGb -gt 0 -and [double]$facts.VramGb -lt 11.5) {
                 Set-Status $App "PS5 Pro detail needs 12 GB VRAM." "warn"
             }

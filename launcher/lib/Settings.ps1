@@ -360,7 +360,9 @@ function Get-ConsoleQualityIniChanges([string]$Previous, [string]$Now, $IniValue
     $detail = Get-ProDetailIni
     if ($now -eq "ps5-pro") {
         foreach ($k in @($detail.Keys)) { $changes[$k] = [string]$detail[$k] }
-        $changes["ray_reconstruction"] = $(if ($Nvidia) { "on" } else { "default" })
+        # Ray Reconstruction is the REBAR_RR switch (Get-ConsoleQualitySwitchChanges), never a hidden
+        # settings.ini value: the game would show it on while the launcher shows it off. Clear any left.
+        $changes["ray_reconstruction"] = "default"
         $changes["reflex"] = $(if ($Nvidia) { "boost" } else { "default" })
         return $changes
     }
@@ -369,11 +371,28 @@ function Get-ConsoleQualityIniChanges([string]$Previous, [string]$Now, $IniValue
             $cur = if ($null -ne $IniValues -and $IniValues.ContainsKey($k)) { ([string]$IniValues[$k]).Trim().ToLowerInvariant() } else { "" }
             if ($cur -eq ([string]$detail[$k]).ToLowerInvariant()) { $changes[$k] = "default" }
         }
-        foreach ($pair in @(@("ray_reconstruction", $(if ($Nvidia) { "on" } else { "default" })), @("reflex", $(if ($Nvidia) { "boost" } else { "default" })))) {
+        foreach ($pair in @(@("reflex", $(if ($Nvidia) { "boost" } else { "default" })))) {
             $k = [string]$pair[0]; $want = [string]$pair[1]
             $cur = if ($null -ne $IniValues -and $IniValues.ContainsKey($k)) { ([string]$IniValues[$k]).Trim().ToLowerInvariant() } else { "" }
             if ($cur -eq $want) { $changes[$k] = "default" }
         }
+    }
+    $changes
+}
+
+function Get-ConsoleQualitySwitchChanges([string]$Previous, [string]$Now, $Settings, [bool]$Nvidia) {
+    # Grid switches (name -> value, "" = back to the profile) to set when the Play console chip changes to
+    # or from PS5 Pro: PS5 Pro turns Ray Reconstruction on for an NVIDIA card, where the launcher shows it,
+    # and leaving PS5 Pro turns it off again only if it is still the value the chip set.
+    $prev = ([string]$Previous).Trim().ToLowerInvariant()
+    $now = ([string]$Now).Trim().ToLowerInvariant()
+    $changes = [ordered]@{}
+    if ($prev -eq $now) { return $changes }
+    if ($now -eq "ps5-pro") {
+        if ($Nvidia) { $changes["REBAR_RR"] = "1" }
+    } elseif ($prev -eq "ps5-pro") {
+        $cur = if ($null -ne $Settings) { (Get-SwitchValue $Settings "REBAR_RR").Trim().ToLowerInvariant() } else { "" }
+        if ($cur -in @("1", "on", "true", "yes")) { $changes["REBAR_RR"] = "" }
     }
     $changes
 }

@@ -417,4 +417,18 @@ Assert-True (-not $v.CanApply -and $v.Now -match 'Not an NVIDIA card') "off NVID
 Assert-True ($null -eq (Get-RecommendedSettingsLead "1.2.3" "1.2.3") -and (Get-RecommendedSettingsLead "" "1.2.3") -match 'ready') "the question is asked once per version"
 Assert-True ((Get-HwProbeText "") -match '^HW: ') "the hardware line is read"
 
+# The PS5 Pro chip sets Ray Reconstruction where the launcher shows it (the REBAR_RR switch), never as a hidden settings.ini value.
+$cs = New-RebarSettings
+$ini = Get-ConsoleQualityIniChanges "series-x" "ps5-pro" @{} $true
+Assert-Equal "default" ([string]$ini["ray_reconstruction"]) "PS5 Pro leaves no hidden ray_reconstruction in the ini"
+$sw = Get-ConsoleQualitySwitchChanges "series-x" "ps5-pro" $cs $true
+Assert-Equal "1" ([string]$sw["REBAR_RR"]) "PS5 Pro on NVIDIA turns the REBAR_RR switch on"
+Assert-Equal 0 @((Get-ConsoleQualitySwitchChanges "series-x" "ps5-pro" $cs $false).Keys).Count "and not on another card"
+Set-SwitchValue $cs "REBAR_RR" "1"
+$sw = Get-ConsoleQualitySwitchChanges "ps5-pro" "series-x" $cs $true
+Assert-True ($sw.Contains("REBAR_RR") -and [string]$sw["REBAR_RR"] -eq "") "leaving PS5 Pro turns it back off while it is still the chip's value"
+Set-SwitchValue $cs "REBAR_RR" "0"
+Assert-Equal 0 @((Get-ConsoleQualitySwitchChanges "ps5-pro" "series-x" $cs $true).Keys).Count "and leaves a value the user set off alone"
+Assert-Equal 0 @((Get-ConsoleQualitySwitchChanges "ps5-pro" "ps5-pro" $cs $true).Keys).Count "no change of console, no change"
+
 } finally { $env:REBAR_LAUNCHER_HOME = $oldHome }
