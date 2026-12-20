@@ -22,6 +22,7 @@ IMPROVED
   * Tool commands and runtime checks keep the window responsive instead of blocking clicks and minimize.
   * Game Settings shows Profile and VRAM Fit above the category chips.
   * Start-up questions, such as missing runtimes, wait until the intro and the first page are done instead of opening over them.
+  * Dialogs fade in smoothly, without the dark box around them, and no longer clip their shadow.
 
 FIXED
 

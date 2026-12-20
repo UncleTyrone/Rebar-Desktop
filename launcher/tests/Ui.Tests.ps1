@@ -569,6 +569,10 @@ Assert-equal "Reset all" ([string]$e.GameSettingsResetAll.Content) "Options row 
 $app.Animate = $true
 $confirmDlg = New-RebarDialogWindow -Title "Reset Memory" -Message "Reset?" -Kind "question" -Buttons @("Reset category", "Cancel")
 Assert-True (Test-UiBrushIsFlowing $confirmDlg.Root.TryFindResource("Sunset")) "dialog Primary Sunset is a flowing brush, not the static Theme copy"
+$confirmBg = $confirmDlg.Window.Background
+Assert-True ($confirmBg -is [System.Windows.Media.SolidColorBrush] -and $confirmBg.Color.A -eq 0) "a dialog window is fully transparent around its card (no dark box)"
+$deferred = New-RebarDialogWindow -Title "t" -Message "m" -Buttons @("OK") -DeferFlows
+Assert-False (Test-UiBrushIsFlowing $deferred.Root.TryFindResource("Sunset")) "a dialog that is about to animate in starts its accent flow only after it settles"
 # ---------------------------------------------------------------- Game page: settings.ini rows, the add-ons panel, recommend
 foreach ($name in @("FrameGenAddonsPanel", "FrameGenOptiText", "FrameGenOptiInstall", "FrameGenOptiMultiplier", "FrameGenOptiSetup", "FrameGenOptiRemove", "FrameGenMfgText", "FrameGenMfgFetch", "FrameGenMfgRemove", "FrameGenStreamlineText", "FrameGenStreamlineFetch", "FrameGenAddonsRefresh", "FrameGenAddonsGuide", "GameRebarRecommend")) {
     Assert-True $e.ContainsKey($name) "Main.xaml names $name"

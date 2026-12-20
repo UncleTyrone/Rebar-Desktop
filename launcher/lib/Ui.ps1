@@ -136,18 +136,18 @@ function Invoke-UiDispatcherError($App, $Control, $Info) {
 function Get-DialogXaml {
     @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        WindowStyle="None" AllowsTransparency="True" Background="#990A0812" ShowInTaskbar="False" ResizeMode="NoResize"
-        SizeToContent="Height" Width="600" WindowStartupLocation="CenterOwner" UseLayoutRounding="True">
-  <Grid x:Name="Root" Margin="28">
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False" ResizeMode="NoResize"
+        SizeToContent="Height" Width="632" WindowStartupLocation="CenterOwner" UseLayoutRounding="True">
+  <Grid x:Name="Root" Margin="44">
     <Grid.RenderTransform>
       <TransformGroup>
-        <ScaleTransform x:Name="DlgScale" ScaleX="1" ScaleY="1" CenterX="270" CenterY="80"/>
+        <ScaleTransform x:Name="DlgScale" ScaleX="1" ScaleY="1" CenterX="272" CenterY="80"/>
         <TranslateTransform x:Name="DlgSlide"/>
       </TransformGroup>
     </Grid.RenderTransform>
     <Border x:Name="DlgCard" CornerRadius="0" Background="{DynamicResource CardFill}" BorderBrush="{StaticResource LineHot}" BorderThickness="1" TextElement.Foreground="{StaticResource Text}" TextElement.FontFamily="{StaticResource UiFont}" TextElement.FontSize="13" ClipToBounds="True">
       <Border.Effect>
-        <DropShadowEffect BlurRadius="28" ShadowDepth="10" Direction="270" Opacity="0.55" Color="#FF4FA3"/>
+        <DropShadowEffect BlurRadius="24" ShadowDepth="6" Direction="270" Opacity="0.45" Color="#FF4FA3"/>
       </Border.Effect>
       <StackPanel>
         <Border Height="4" CornerRadius="0" Margin="0">
@@ -178,7 +178,7 @@ function Get-DialogXaml {
 function New-RebarDialogWindow {
     # The dialog window, not shown. The first button is the primary one; the last is the answer
     # when the dialog is closed with Esc. Returns Window, Root and Names.
-    param([string]$Title, [string]$Message, [string]$Details = "", [string]$Kind = "info", [string[]]$Buttons = @("OK"))
+    param([string]$Title, [string]$Message, [string]$Details = "", [string]$Kind = "info", [string[]]$Buttons = @("OK"), [switch]$DeferFlows)
     $app = Get-RebarApp
     $animate = $true
     $theme = ""
@@ -218,7 +218,9 @@ function New-RebarDialogWindow {
         [void]$n.ButtonRow.Children.Add($b)
     }
     # Primary Background={DynamicResource Sunset} - dialog Theme copy is static until flows start.
-    Start-UiDialogAccentFlows $app $n.Root
+    # -DeferFlows: the flowing accent starts once the dialog has settled (Show-RebarDialogWindow), so the
+    # appear animation is the only thing moving.
+    if (-not $DeferFlows) { Start-UiDialogAccentFlows $app $n.Root }
     $dlg.Root.Tag = $Buttons[$Buttons.Count - 1]
     $dlg.Root.add_KeyDown({ param($s, $e) if ($e.Key -eq [System.Windows.Input.Key]::Escape) { $s.Close() } })
     $n.Root.add_MouseLeftButtonDown({
@@ -318,28 +320,48 @@ function Show-RebarDialogWindow {
     try {
     $Title = [string]$Request.Title; $Message = [string]$Request.Message; $Details = [string]$Request.Details
     $Kind = [string]$Request.Kind; $Buttons = [string[]]@($Request.Buttons)
-    $dlg = New-RebarDialogWindow -Title $Title -Message $Message -Details $Details -Kind $Kind -Buttons $Buttons
+    $deferFlows = ($null -ne $app -and [bool]$app.Animate)
+    $dlg = New-RebarDialogWindow -Title $Title -Message $Message -Details $Details -Kind $Kind -Buttons $Buttons -DeferFlows:$deferFlows
     if ($null -ne $app -and $null -ne $app.Window -and $app.Window.IsVisible) { $dlg.Window.Owner = $app.Window }
     else { $dlg.Window.WindowStartupLocation = "CenterScreen" }
     $dlg.Window.add_Closed({
             if ($slot.Held) { $slot.Held = $false; Exit-RebarDialogTurn $slot.App }
         }.GetNewClosure())
     if ($null -ne $app -and $app.Animate) {
+        # Hidden from the first frame (no flash of the full dialog before the fade), and rendered once into a
+        # bitmap while it moves: the shadow and the flowing accent are not redrawn every animation frame.
+        $dlg.Window.Content.Opacity = 0
+        $cache = New-Object System.Windows.Media.BitmapCache
+        $cache.EnableClearType = $false
+        $cache.SnapsToDevicePixels = $true
+        $dlg.Window.Content.CacheMode = $cache
         $dlg.Window.add_ContentRendered({
                 param($s, $e)
                 $root = $s.Content
                 if ($null -eq $root) { return }
                 $op = [System.Windows.UIElement]::OpacityProperty
-                $root.Opacity = 0
-                Set-UiAnimation -Target $root -Property $op -From 0 -To 1 -Ms 280
+                Set-UiAnimation -Target $root -Property $op -From 0 -To 1 -Ms 200 -Ease
                 $tg = $root.RenderTransform
                 if ($tg -is [System.Windows.Media.TransformGroup] -and $tg.Children.Count -ge 2) {
                     $scale = $tg.Children[0]
                     $slide = $tg.Children[1]
-                    Set-UiAnimation -Target $scale -Property ([System.Windows.Media.ScaleTransform]::ScaleXProperty) -From 0.92 -To 1 -Ms 360 -Ease
-                    Set-UiAnimation -Target $scale -Property ([System.Windows.Media.ScaleTransform]::ScaleYProperty) -From 0.92 -To 1 -Ms 360 -Ease
-                    Set-UiAnimation -Target $slide -Property ([System.Windows.Media.TranslateTransform]::YProperty) -From 16 -To 0 -Ms 360 -Ease
+                    Set-UiAnimation -Target $scale -Property ([System.Windows.Media.ScaleTransform]::ScaleXProperty) -From 0.96 -To 1 -Ms 240 -Ease
+                    Set-UiAnimation -Target $scale -Property ([System.Windows.Media.ScaleTransform]::ScaleYProperty) -From 0.96 -To 1 -Ms 240 -Ease
+                    Set-UiAnimation -Target $slide -Property ([System.Windows.Media.TranslateTransform]::YProperty) -From 10 -To 0 -Ms 240 -Ease
                 }
+                # Back to live drawing once it has settled, so the text is sharp (ClearType) at rest.
+                $t = New-Object System.Windows.Threading.DispatcherTimer
+                $t.Interval = [TimeSpan]::FromMilliseconds(300)
+                $t.Tag = $root
+                $t.add_Tick({
+                        param($tt, $ee)
+                        try {
+                            $tt.Stop()
+                            $tt.Tag.CacheMode = $null
+                            Start-UiDialogAccentFlows (Get-RebarApp) $tt.Tag
+                        } catch { }
+                    })
+                $t.Start()
             })
     }
     [void]$dlg.Window.ShowDialog()
@@ -984,28 +1006,6 @@ function Test-ShouldPromptRecommended($App) {
     $exe -ne "" -and [IO.File]::Exists($exe)
 }
 
-function Get-AppOverride($App, [string]$Key) {
-    # Optional App hashtable keys (tests inject script blocks). StrictMode-safe.
-    if ($null -eq $App) { return $null }
-    if ($App -is [hashtable] -or $App -is [System.Collections.IDictionary]) {
-        if (-not $App.ContainsKey($Key)) { return $null }
-        return $App[$Key]
-    }
-    Get-CatalogProp $App $Key $null
-}
-
-function Get-UiNvHeapMb($App, $Facts) {
-    # The NVIDIA shader heap rebar.exe gets now (Get-NvHeapMb), -1 when not NVIDIA or unknown. Tests
-    # inject App.NvHeapProbe; headless without it never runs nv-profile.
-    if ($null -eq $Facts -or -not (Test-NvidiaGpu ([string]$Facts.Gpu))) { return -1 }
-    $probe = Get-AppOverride $App "NvHeapProbe"
-    if ($null -ne $probe) { return [int](& $probe) }
-    if ($App.Headless) { return -1 }
-    Get-NvHeapMb ([string]$App.Settings.Exe)
-}
-
-function Set-UiNvShaderHeap($App, [int]$Mb) {
-    # Sets the NVIDIA driver shader heap for rebar.exe to $Mb MiB (`nv-profile --mb`), or back to the
 function Request-UiRecommendationPrompt($App) {
     # The start-up questions (missing runtimes, profile, ...) never open over the intro or while the launcher is
     # still settling: wait for the intro to be gone (and its fade), the boot to finish and the page to be built,
@@ -1031,6 +1031,28 @@ function Request-UiRecommendationPrompt($App) {
     $timer.Start()
 }
 
+function Get-AppOverride($App, [string]$Key) {
+    # Optional App hashtable keys (tests inject script blocks). StrictMode-safe.
+    if ($null -eq $App) { return $null }
+    if ($App -is [hashtable] -or $App -is [System.Collections.IDictionary]) {
+        if (-not $App.ContainsKey($Key)) { return $null }
+        return $App[$Key]
+    }
+    Get-CatalogProp $App $Key $null
+}
+
+function Get-UiNvHeapMb($App, $Facts) {
+    # The NVIDIA shader heap rebar.exe gets now (Get-NvHeapMb), -1 when not NVIDIA or unknown. Tests
+    # inject App.NvHeapProbe; headless without it never runs nv-profile.
+    if ($null -eq $Facts -or -not (Test-NvidiaGpu ([string]$Facts.Gpu))) { return -1 }
+    $probe = Get-AppOverride $App "NvHeapProbe"
+    if ($null -ne $probe) { return [int](& $probe) }
+    if ($App.Headless) { return -1 }
+    Get-NvHeapMb ([string]$App.Settings.Exe)
+}
+
+function Set-UiNvShaderHeap($App, [int]$Mb) {
+    # Sets the NVIDIA driver shader heap for rebar.exe to $Mb MiB (`nv-profile --mb`), or back to the
     # driver's default for $Mb 0 (`nv-profile --remove`), elevated: Windows asks for administrator
     # rights. Then reads it back. True when it now is what was asked.
     $exe = [string]$App.Settings.Exe
@@ -7529,6 +7551,22 @@ function Invoke-UiUpdateInstall($App, $Control, $Info) {
         -Details "This downloads the release zip and copies rebar.exe and README.txt. You are asked about the desktop shortcut next." `
         -Buttons @("Install", "Cancel")
     if ($ans -ne "Install") { return }
+    # Always ask first. A shortcut already on the desktop is not asked about: the user is told it will be updated.
+    $makeShortcut = $false
+    if ([string]$env:REBAR_INSTALL_NOSHORTCUT -ne "1") {
+        $lnkPath = Get-RebarDesktopShortcutPath
+        if ($lnkPath -ne "") {
+            if ([IO.File]::Exists($lnkPath)) {
+                [void](Show-RebarDialog -Title "Updating your desktop shortcut" -Kind "info" -Buttons @("OK") `
+                    -Message "A Rebar shortcut is already on your desktop. It will be updated to start the new version." -Details $lnkPath)
+                $makeShortcut = $true
+            } else {
+                $sc = Show-RebarDialog -Title "Desktop shortcut" -Kind "question" -Buttons @("Add shortcut", "No thanks") `
+                    -Message "Add a Rebar shortcut to your desktop?"
+                $makeShortcut = ($sc -eq "Add shortcut")
+            }
+        }
+    }
     $App.UpdateInstallRunning = $true
     Set-Status $App "Downloading and installing Rebar $($info.LatestVersion)..." "info"
     [void](Start-UiJob $App "update-install" 'param($Info, $Shortcut) Install-RebarUpdate $Info ([bool]$Shortcut)' @($info, $makeShortcut) "Complete-UiUpdateInstall")
@@ -7576,22 +7614,6 @@ function Set-SettingsView($App) {
     $e.ShotEvery.IsEnabled = [bool]$s.KeepLogs -and [bool]$s.Evidence
     $e.GuardGB.IsEnabled = [bool]$s.GuardOn
     $e.BackupKeep.IsEnabled = [bool]$s.BackupOn
-    # Always ask first. A shortcut already on the desktop is not asked about: the user is told it will be updated.
-    $makeShortcut = $false
-    if ([string]$env:REBAR_INSTALL_NOSHORTCUT -ne "1") {
-        $lnkPath = Get-RebarDesktopShortcutPath
-        if ($lnkPath -ne "") {
-            if ([IO.File]::Exists($lnkPath)) {
-                [void](Show-RebarDialog -Title "Updating your desktop shortcut" -Kind "info" -Buttons @("OK") `
-                    -Message "A Rebar shortcut is already on your desktop. It will be updated to start the new version." -Details $lnkPath)
-                $makeShortcut = $true
-            } else {
-                $sc = Show-RebarDialog -Title "Desktop shortcut" -Kind "question" -Buttons @("Add shortcut", "No thanks") `
-                    -Message "Add a Rebar shortcut to your desktop?"
-                $makeShortcut = ($sc -eq "Add shortcut")
-            }
-        }
-    }
     $saves = Get-SavesDir ([string]$App.Folders.DataDir) (Get-TitleId ([string]$App.Folders.GameDir))
     if ($saves -eq "") { $e.SavesPath.Text = "unknown: no title id in the game folder's MicrosoftGame.config"; $e.SavesOpen.IsEnabled = $false }
     else { $e.SavesPath.Text = $saves; $e.SavesOpen.IsEnabled = $true }
