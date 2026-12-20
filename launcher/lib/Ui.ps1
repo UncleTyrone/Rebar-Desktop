@@ -2520,7 +2520,7 @@ function Connect-RebarHandlers($App) {
     if ($e.ContainsKey("PortwatchOpenSite")) { Add-UiHandler $e.PortwatchOpenSite "Click" "Invoke-UiPortwatchOpenUrl" }
     if ($e.ContainsKey("PortwatchReportTest")) { Add-UiHandler $e.PortwatchReportTest "Click" "Invoke-UiPortwatchOpenUrl" }
     if ($e.ContainsKey("DisplayMonitorPicker")) { Add-UiHandler $e.DisplayMonitorPicker "SelectionChanged" "Invoke-UiMonitorPicked" }
-    if ($e.ContainsKey("DisplayHdrRefresh")) { Add-UiHandler $e.DisplayHdrRefresh "Click" "Update-DisplayHdrUi" }
+    if ($e.ContainsKey("DisplayHdrRefresh")) { Add-UiHandler $e.DisplayHdrRefresh "Click" "Invoke-UiDisplayRefresh" }
     if ($e.ContainsKey("OpenBindingsEditorBtn")) { Add-UiHandler $e.OpenBindingsEditorBtn "Click" "Invoke-UiOpenBindingsEditor" }
     if ($e.ContainsKey("BenchImportA")) { Add-UiHandler $e.BenchImportA "Click" "Invoke-UiBenchImport" }
     if ($e.ContainsKey("BenchImportB")) { Add-UiHandler $e.BenchImportB "Click" "Invoke-UiBenchImport" }

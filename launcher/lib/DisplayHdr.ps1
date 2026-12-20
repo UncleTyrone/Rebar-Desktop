@@ -240,12 +240,27 @@ function Get-UpscalerResolutionPreview([int]$OutputWidth, [int]$OutputHeight, [s
 }
 
 function Update-DisplayHdrUi($App, [switch]$Cached) {
+    # Opening a page never reads the displays again: -Cached reuses the list read earlier in the session
+    # (at start-up or the first time), and only the Refresh button reads it afresh. A PC that cannot be
+    # read (no HDR, a remote session, the native call failing) gets a plain list and one quiet attempt,
+    # never an error dialog and never a new attempt on every page open.
+    try { Update-DisplayHdrUiCore $App -Cached:$Cached }
+    catch {
+        try {
+            $App["Monitors"] = @()
+            $App["MonitorsAt"] = [datetime]::UtcNow
+            if ($App.El.ContainsKey("DisplayHdrStatus")) { $App.El.DisplayHdrStatus.Text = "Display details are not available on this PC." }
+        } catch { }
+    }
+}
+
+function Update-DisplayHdrUiCore($App, [switch]$Cached) {
     $e = $App.El
-    # -Cached (a page open) reuses the monitor list read in the last 60 s.
     $monitors = $null
-    if ($Cached -and $App.ContainsKey("MonitorsAt") -and $null -ne $App["Monitors"] -and ([datetime]::UtcNow - [datetime]$App["MonitorsAt"]).TotalSeconds -lt 60) { $monitors = @($App["Monitors"]) }
+    if ($Cached -and $App.ContainsKey("MonitorsAt") -and $null -ne $App["Monitors"]) { $monitors = @($App["Monitors"]) }
     if ($null -eq $monitors) {
-        $monitors = @(Get-DisplayMonitors)
+        $monitors = @()
+        try { $monitors = @(Get-DisplayMonitors) } catch { $monitors = @() }
         $App["Monitors"] = $monitors
         $App["MonitorsAt"] = [datetime]::UtcNow
     }
@@ -291,6 +306,11 @@ function Update-DisplayHdrUi($App, [switch]$Cached) {
     Update-UpscalerResolutionPreviewUi $App
 }
 
+function Invoke-UiDisplayRefresh($App, $Control, $Info) {
+    # The Refresh button is the one place the displays are read again.
+    Update-DisplayHdrUi $App
+}
+
 function Update-UpscalerResolutionPreviewUi($App) {
     $e = $App.El
     if (-not $e.ContainsKey("UpscalerResPreview")) { return }
@@ -319,5 +339,5 @@ function Invoke-UiMonitorPicked($App, $Control, $Info) {
     $id = if ($null -ne $mon) { [string]$mon.Id } else { "" }
     $App.Settings.PreferredMonitorId = $id
     Save-AppSettings $App
-    Update-DisplayHdrUi $App
+    Update-DisplayHdrUi $App -Cached
 }

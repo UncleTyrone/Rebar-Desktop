@@ -1579,6 +1579,16 @@ foreach ($case in @(@("1.0.0", $false), @((Get-RebarVersion), $false))) {
         Assert-True ([object]::ReferenceEquals($firstSdk, $plApp.RuntimeSdks)) "a cached runtime check reuses the last result"
         Update-DisplayHdrUi $plApp
         Update-DisplayHdrUi $plApp -Cached
+        # Opening a page never reads the displays again; only Refresh does. A PC that cannot be read gets no dialog.
+        $monsBefore = $plApp["Monitors"]
+        $atBefore = $plApp["MonitorsAt"]
+        $plApp["MonitorsAt"] = [datetime]::UtcNow.AddHours(-5)
+        $plApp["Monitors"] = @([pscustomobject]@{ Index = 0; Id = "X"; Name = "Primary"; Primary = $true; Width = 800; Height = 600; DisplayLabel = "Marker display" })
+        Update-DisplayHdrUi $plApp -Cached
+        Assert-Equal "Marker display" ([string]@($plApp["Monitors"])[0].DisplayLabel) "a page open reuses the displays read earlier, however long ago"
+        Invoke-UiDisplayRefresh $plApp $null $null
+        Assert-True (@($plApp["Monitors"]).Count -eq 0 -or [string]@($plApp["Monitors"])[0].DisplayLabel -ne "Marker display") "Refresh reads the displays again"
+        Assert-Equal $errBefore ([int]$plApp.Errors.Count) "the display reads raise no error"
         foreach ($part in @("Banner", "View", "Ini")) { Show-ModsSubTab $plApp "Installed" -SkipSync -Part $part }
         Show-SavesSubTab $plApp "Backups" -Part Tab
         foreach ($part in @("Slots", "Lists", "Misc")) { Update-SaveManagerUi $plApp -Part $part }
