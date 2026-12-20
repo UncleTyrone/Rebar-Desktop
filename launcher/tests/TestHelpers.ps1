@@ -12,6 +12,10 @@ function Invoke-RebarTests([string]$TestsDir, [string]$AppRoot) {
     $RebarTestLog = New-Object System.Collections.Generic.List[object]
     $RebarTestTemp = New-Object System.Collections.Generic.List[string]
     $RebarAppRoot = $AppRoot
+    $prevModsRoot = $env:REBAR_MODS_ROOT
+    $testModsRoot = Join-Path $env:TEMP ("rebar-selftest-mods-" + [guid]::NewGuid().ToString("n"))
+    [void][IO.Directory]::CreateDirectory($testModsRoot)
+    $env:REBAR_MODS_ROOT = $testModsRoot
     $files = @(Get-ChildItem -LiteralPath $TestsDir -Filter "*.Tests.ps1" -File | Sort-Object Name)
     foreach ($file in $files) {
         $RebarTestFile = $file.Name
@@ -31,6 +35,9 @@ function Invoke-RebarTests([string]$TestsDir, [string]$AppRoot) {
         $mine = @($RebarTestLog | Select-Object -Skip $before)
         Write-Host ("{0}: {1} passed, {2} failed" -f $file.Name, @($mine | Where-Object { $_.Ok }).Count, @($mine | Where-Object { -not $_.Ok }).Count)
     }
+    if ($null -eq $prevModsRoot -or [string]$prevModsRoot -eq "") { Remove-Item Env:REBAR_MODS_ROOT -ErrorAction SilentlyContinue }
+    else { $env:REBAR_MODS_ROOT = $prevModsRoot }
+    if ([IO.Directory]::Exists($testModsRoot)) { Remove-Item -LiteralPath $testModsRoot -Recurse -Force -ErrorAction SilentlyContinue }
     $failed = @($RebarTestLog | Where-Object { -not $_.Ok })
     $passed = $RebarTestLog.Count - $failed.Count
     if ($files.Count -eq 0) { $failed = @([pscustomobject]@{ File = "(none)"; Ok = $false; What = "no *.Tests.ps1 in $TestsDir" }) }

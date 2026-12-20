@@ -796,7 +796,7 @@
                         <Button x:Name="ModsIniOpenFolder" Content="Folder" MinHeight="28" Height="28" Padding="10,0" FontSize="11" Margin="0,0,6,0"/>
                         <Button x:Name="ModsIniSave" Style="{StaticResource Primary}" Content="Save" MinHeight="28" Height="28" Padding="14,0" FontSize="11"/>
                       </StackPanel>
-                      <ComboBox x:Name="ModsIniPicker" MinHeight="32" Height="32" VerticalAlignment="Center"/>
+                      <ComboBox x:Name="ModsIniPicker" MinHeight="36" Height="36" VerticalAlignment="Center"/>
                     </DockPanel>
                     <Border Style="{StaticResource Well}" Padding="0">
                       <Grid>
@@ -821,7 +821,7 @@
                         <ColumnDefinition Width="Auto"/>
                       </Grid.ColumnDefinitions>
                       <TextBlock Text="Extra mods folder" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                      <TextBox x:Name="ModsExtraDirBox" Grid.Column="1" IsReadOnly="True" MinHeight="32" Height="32" VerticalContentAlignment="Center" FontSize="11.5" Tag="No extra mods folder linked"/>
+                      <TextBox x:Name="ModsExtraDirBox" Grid.Column="1" IsReadOnly="True" MinHeight="36" Height="36" VerticalContentAlignment="Center" FontSize="11.5" Tag="No extra mods folder linked"/>
                       <Button x:Name="ModsExtraDirBrowse" Grid.Column="2" Content="Browse..." Padding="10,0" Margin="8,0,0,0" MinHeight="28" Height="28" FontSize="11"/>
                       <Button x:Name="ModsExtraDirClear" Grid.Column="3" Content="Clear" Padding="10,0" Margin="6,0,0,0" MinHeight="28" Height="28" FontSize="11"/>
                     </Grid>
@@ -841,7 +841,7 @@
                     <DockPanel Margin="0,0,0,10">
                       <Button x:Name="ModsCatalogRefresh" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Refresh" Padding="12,0" Margin="8,0,0,0" MinHeight="28" Height="28" FontSize="11"/>
                       <CheckBox x:Name="ModsCatalogVerifiedOnly" DockPanel.Dock="Right" Content="Verified only" VerticalAlignment="Center" Margin="10,0,0,0"/>
-                      <TextBox x:Name="ModsCatalogSearch" MinHeight="32" Height="32" VerticalContentAlignment="Center" Tag="Search mods by name, author, or category..." ToolTip="Search mods by name, author, category, or description"/>
+                      <TextBox x:Name="ModsCatalogSearch" MinHeight="36" Height="36" VerticalContentAlignment="Center" Tag="Search mods by name, author, or category..." ToolTip="Search mods by name, author, category, or description"/>
                     </DockPanel>
                     <WrapPanel Margin="0,0,0,6">
                       <TextBlock Style="{StaticResource Caption}" FontSize="11" Text="Source:" VerticalAlignment="Center" Margin="0,0,8,4"/>

@@ -72,6 +72,230 @@ function Get-ModManifestsDir {
     [IO.Path]::Combine((Get-RebarHomeDir), "mod-manifests")
 }
 
+function Test-RebarModFileSame([string]$Left, [string]$Right) {
+    try {
+        if (-not [IO.File]::Exists($Left) -or -not [IO.File]::Exists($Right)) { return $false }
+        if (([IO.FileInfo]$Left).Length -ne ([IO.FileInfo]$Right).Length) { return $false }
+        return ((Get-RebarFileSha256 $Left) -eq (Get-RebarFileSha256 $Right))
+    } catch { return $false }
+}
+
+function Copy-RebarModFile([string]$Source, [string]$Dest) {
+    if (-not [IO.File]::Exists($Source)) { return $false }
+    if ((Get-Command -Name Test-IsLinkedPath -CommandType Function -ErrorAction SilentlyContinue) -and (Test-IsLinkedPath $Source)) { return $false }
+    $dir = [IO.Path]::GetDirectoryName($Dest)
+    if ($dir -ne "" -and -not [IO.Directory]::Exists($dir)) { [void][IO.Directory]::CreateDirectory($dir) }
+    if ([IO.File]::Exists($Dest) -and (Test-RebarModFileSame $Source $Dest)) { return $true }
+    $last = $null
+    for ($i = 0; $i -lt 10; $i++) {
+        try {
+            [IO.File]::Copy($Source, $Dest, $true)
+            return $true
+        } catch {
+            $last = $_
+            Start-Sleep -Milliseconds 200
+        }
+    }
+    # A loaded or scanned copy can stay locked. Keep the file that is already there.
+    if ([IO.File]::Exists($Dest)) { return $true }
+    if ($null -ne $last) { throw $last }
+    $false
+}
+
+function Copy-RebarModTree([string]$Source, [string]$Dest) {
+    if (-not [IO.Directory]::Exists($Source)) { return 0 }
+    if ((Get-Command -Name Test-IsLinkedPath -CommandType Function -ErrorAction SilentlyContinue) -and (Test-IsLinkedPath $Source)) { return 0 }
+    [void][IO.Directory]::CreateDirectory($Dest)
+    $n = 0
+    foreach ($file in @([IO.Directory]::GetFiles($Source))) {
+        if (Copy-RebarModFile $file ([IO.Path]::Combine($Dest, [IO.Path]::GetFileName($file)))) { $n++ }
+    }
+    foreach ($dir in @([IO.Directory]::GetDirectories($Source))) {
+        $n += Copy-RebarModTree $dir ([IO.Path]::Combine($Dest, [IO.Path]::GetFileName($dir)))
+    }
+    $n
+}
+
+function Test-RebarViseStore {
+    $store = Get-RebarViseStoreDir
+    ([IO.File]::Exists([IO.Path]::Combine($store, "xinput1_4.dll"))) -and ([IO.File]::Exists([IO.Path]::Combine($store, "vise_core.dll")))
+}
+
+function Get-RebarViseRuntimeNames {
+    @("xinput1_4.dll", "vise_core.dll", "ViceHook.dll", "vise.ini", "vise-bundle.json")
+}
+
+function Import-RebarModsFromExeDir([string]$ExeDir) {
+    if ([string]::IsNullOrWhiteSpace($ExeDir) -or -not [IO.Directory]::Exists($ExeDir)) { return 0 }
+    $n = 0
+    $modsRoot = Get-RebarModsRoot
+    $viseStore = Get-RebarViseStoreDir
+    $hasVise = ([IO.File]::Exists([IO.Path]::Combine($ExeDir, "xinput1_4.dll"))) -and ([IO.File]::Exists([IO.Path]::Combine($ExeDir, "vise_core.dll")))
+    if ($hasVise) {
+        foreach ($name in @(Get-RebarViseRuntimeNames)) {
+            if (Copy-RebarModFile ([IO.Path]::Combine($ExeDir, $name)) ([IO.Path]::Combine($viseStore, $name))) { $n++ }
+        }
+        $n += Copy-RebarModTree ([IO.Path]::Combine($ExeDir, "plugins")) (Get-RebarPluginsStoreDir)
+        $n += Copy-RebarModTree ([IO.Path]::Combine($ExeDir, "profiles")) (Get-RebarProfilesStoreDir)
+        $n += Copy-RebarModTree ([IO.Path]::Combine($ExeDir, "scripts")) (Get-RebarScriptsStoreDir)
+        $hook = [IO.Path]::Combine($ExeDir, "ViceHook.dll")
+        if ([IO.File]::Exists($hook)) { [void](Copy-RebarModFile $hook ([IO.Path]::Combine($modsRoot, "ViceHook.dll"))) }
+    }
+    $besideMods = [IO.Path]::Combine($ExeDir, "mods")
+    if ([IO.Directory]::Exists($besideMods)) {
+        foreach ($file in @([IO.Directory]::GetFiles($besideMods))) {
+            $leaf = [IO.Path]::GetFileName($file)
+            $name = $leaf
+            if ($name.EndsWith(".off", [StringComparison]::OrdinalIgnoreCase)) { $name = $name.Substring(0, $name.Length - 4) }
+            $ext = [IO.Path]::GetExtension($name).ToLowerInvariant()
+            if (@(".dll", ".asi") -notcontains $ext) { continue }
+            if (Copy-RebarModFile $file ([IO.Path]::Combine($modsRoot, $leaf))) { $n++ }
+        }
+    }
+    $n
+}
+
+function Import-RebarModsFromLegacyFolders {
+    $n = 0
+    $modsRoot = Get-RebarModsRoot
+    foreach ($legacy in @(
+            [IO.Path]::Combine((Get-RebarHomeDir), "mods"),
+            [IO.Path]::Combine([Environment]::GetFolderPath("LocalApplicationData"), "rebar\mods")
+        )) {
+        if ($legacy -eq "" -or -not [IO.Directory]::Exists($legacy)) { continue }
+        try {
+            if ([string]::Equals([IO.Path]::GetFullPath($legacy).TrimEnd('\'), [IO.Path]::GetFullPath($modsRoot).TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)) { continue }
+        } catch { continue }
+        foreach ($file in @([IO.Directory]::GetFiles($legacy))) {
+            $dest = [IO.Path]::Combine($modsRoot, [IO.Path]::GetFileName($file))
+            if (-not [IO.File]::Exists($dest) -and (Copy-RebarModFile $file $dest)) { $n++ }
+        }
+    }
+    $n
+}
+
+function Update-RebarModManifestPaths {
+    $dir = Get-ModManifestsDir
+    if (-not [IO.Directory]::Exists($dir)) { return }
+    $modsRoot = Get-RebarModsRoot
+    foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter "*.json" -File -ErrorAction SilentlyContinue)) {
+        try {
+            $m = Read-JsonFile $f.FullName
+            $changed = $false
+            $files = New-Object System.Collections.Generic.List[string]
+            foreach ($fp in @($m.Files)) {
+                $p = [string]$fp
+                if ($p -eq "") { continue }
+                $mapped = $p
+                if (-not [IO.File]::Exists($p)) {
+                    $leaf = [IO.Path]::GetFileName($p)
+                    $parent = [IO.Path]::GetFileName([IO.Path]::GetDirectoryName($p))
+                    $cand = ""
+                    if ($parent -ieq "plugins") { $cand = [IO.Path]::Combine((Get-RebarPluginsStoreDir), $leaf) }
+                    elseif ($parent -ieq "scripts") { $cand = [IO.Path]::Combine((Get-RebarScriptsStoreDir), $leaf) }
+                    elseif ($parent -ieq "lib") { $cand = [IO.Path]::Combine((Get-RebarScriptsStoreDir), "lib", $leaf) }
+                    elseif ($parent -ieq "profiles") { $cand = [IO.Path]::Combine((Get-RebarProfilesStoreDir), $leaf) }
+                    elseif ((Get-RebarViseRuntimeNames) -contains $leaf) { $cand = [IO.Path]::Combine((Get-RebarViseStoreDir), $leaf) }
+                    else { $cand = [IO.Path]::Combine($modsRoot, $leaf) }
+                    if ($cand -ne "" -and [IO.File]::Exists($cand)) { $mapped = $cand }
+                }
+                if ($mapped -ne $p) { $changed = $true }
+                $files.Add($mapped)
+            }
+            $target = [string]$m.TargetDir
+            if ($target -ne "" -and -not [IO.Directory]::Exists($target)) {
+                $id = [string]$m.Id
+                if ($id -ieq "vise") { $target = Get-RebarViseStoreDir; $changed = $true }
+                elseif ($id -ieq "vicehook") { $target = $modsRoot; $changed = $true }
+            }
+            if ($changed) {
+                $rec = [ordered]@{
+                    Id = [string]$m.Id; Name = [string]$m.Name; Version = [string]$m.Version; Source = [string]$m.Source
+                    InstalledAt = [string]$m.InstalledAt; TargetDir = $target; ModifiesGameDir = [bool]$m.ModifiesGameDir
+                    Files = $files.ToArray()
+                }
+                Write-JsonFile $rec $f.FullName
+            }
+        } catch { }
+    }
+}
+
+function Sync-RebarManagedMods([string]$Exe = "") {
+    # Keep the durable store, then put the runtime files a selected build needs beside that exe.
+    # An override root is a test or a private store. Do not vacuum the real PC,
+    # and do not scan the parent of a test exe: that parent is often %TEMP%.
+    $isolated = [string]$env:REBAR_MODS_ROOT -ne ""
+    if (-not $isolated) { [void](Import-RebarModsFromLegacyFolders) }
+    $exeDir = ""
+    if ($Exe -ne "" -and [IO.File]::Exists($Exe)) {
+        $exeDir = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($Exe))
+        [void](Import-RebarModsFromExeDir $exeDir)
+    }
+    $scanRoots = New-Object System.Collections.Generic.List[string]
+    if (-not $isolated) {
+        try {
+            if (Get-Command -Name Get-RebarApp -CommandType Function -ErrorAction SilentlyContinue) {
+                $app = Get-RebarApp
+                if ($null -ne $app -and $null -ne $app.Folders -and [string]$app.Folders.Root -ne "") {
+                    $scanRoots.Add([IO.Path]::Combine([string]$app.Folders.Root, "builds"))
+                }
+            }
+        } catch { }
+        $scanRoots.Add("C:\Rebar\builds")
+        if ($exeDir -ne "") {
+            $parent = [IO.Path]::GetDirectoryName($exeDir)
+            if ($parent -ne "") { $scanRoots.Add($parent) }
+        }
+    }
+    $seenScan = @{}
+    foreach ($builds in $scanRoots) {
+        if ($builds -eq "" -or -not [IO.Directory]::Exists($builds)) { continue }
+        $key = $builds.ToLowerInvariant()
+        if ($seenScan.ContainsKey($key)) { continue }
+        $seenScan[$key] = $true
+        foreach ($dir in @([IO.Directory]::GetDirectories($builds))) { [void](Import-RebarModsFromExeDir $dir) }
+    }
+    foreach ($man in @(Get-InstalledModManifests)) {
+        $target = [string]$man.TargetDir
+        if ($target -ne "") { [void](Import-RebarModsFromExeDir $target) }
+    }
+    Update-RebarModManifestPaths
+    if ($exeDir -eq "") { return }
+    if (Test-RebarViseStore) {
+        foreach ($name in @(Get-RebarViseRuntimeNames)) {
+            [void](Copy-RebarModFile ([IO.Path]::Combine((Get-RebarViseStoreDir), $name)) ([IO.Path]::Combine($exeDir, $name)))
+        }
+        [void](Copy-RebarModTree (Get-RebarPluginsStoreDir) ([IO.Path]::Combine($exeDir, "plugins")))
+        [void](Copy-RebarModTree (Get-RebarProfilesStoreDir) ([IO.Path]::Combine($exeDir, "profiles")))
+        [void](Copy-RebarModTree (Get-RebarScriptsStoreDir) ([IO.Path]::Combine($exeDir, "scripts")))
+    } elseif ([IO.Directory]::Exists((Get-RebarScriptsStoreDir))) {
+        [void](Copy-RebarModTree (Get-RebarScriptsStoreDir) ([IO.Path]::Combine($exeDir, "scripts")))
+        [void](Copy-RebarModTree (Get-RebarPluginsStoreDir) ([IO.Path]::Combine($exeDir, "plugins")))
+    }
+}
+
+function Remove-RebarViseStore {
+    $removed = 0
+    foreach ($dir in @((Get-RebarViseStoreDir), (Get-RebarProfilesStoreDir))) {
+        if (-not [IO.Directory]::Exists($dir)) { continue }
+        try { [IO.Directory]::Delete($dir, $true); $removed++ } catch { }
+    }
+    $plug = Get-RebarPluginsStoreDir
+    if ([IO.Directory]::Exists($plug)) {
+        foreach ($file in @([IO.Directory]::GetFiles($plug))) {
+            if (-not (Test-ViseRuntimePluginName $file)) { continue }
+            foreach ($cand in @($file, "$file.off")) {
+                if ([IO.File]::Exists($cand)) { try { [IO.File]::Delete($cand); $removed++ } catch { } }
+            }
+        }
+    }
+    $lib = [IO.Path]::Combine((Get-RebarScriptsStoreDir), "lib")
+    if ([IO.Directory]::Exists($lib)) { try { [IO.Directory]::Delete($lib, $true); $removed++ } catch { } }
+    $hook = [IO.Path]::Combine((Get-RebarModsRoot), "ViceHook.dll")
+    if ([IO.File]::Exists($hook)) { try { [IO.File]::Delete($hook); $removed++ } catch { } }
+    $removed
+}
+
 function Get-InstalledModManifests {
     $dir = Get-ModManifestsDir
     if (-not [IO.Directory]::Exists($dir)) { return @() }
@@ -125,20 +349,29 @@ function Remove-InstalledModByManifest([string]$Id, [string]$GameDir = "") {
 
 function Get-ModPrerequisitesStatus([string]$Exe) {
     $exeDir = if ($Exe -ne "" -and [IO.File]::Exists($Exe)) { [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($Exe)) } else { "" }
-    $modsDir = if ($exeDir -ne "") { [IO.Path]::Combine($exeDir, "mods") } else { [IO.Path]::Combine((Get-RebarHomeDir), "mods") }
-    $localMods = [IO.Path]::Combine((Get-RebarHomeDir), "mods")
+    $modsDir = Get-RebarModsRoot
+    $viseStore = Get-RebarViseStoreDir
+    $storeVise = Test-RebarViseStore
     $viseXinput = if ($exeDir -ne "") { [IO.File]::Exists([IO.Path]::Combine($exeDir, "xinput1_4.dll")) } else { $false }
     $viseCore = if ($exeDir -ne "") { [IO.File]::Exists([IO.Path]::Combine($exeDir, "vise_core.dll")) } else { $false }
-    $viceHook = ([IO.File]::Exists([IO.Path]::Combine($modsDir, "ViceHook.dll"))) -or ([IO.File]::Exists([IO.Path]::Combine($localMods, "ViceHook.dll")))
-    $proxyConflict = $viseXinput -and (-not $viseCore)
+    $exeVise = $viseXinput -and $viseCore
+    $viceHook = ([IO.File]::Exists([IO.Path]::Combine($modsDir, "ViceHook.dll"))) -or
+        ([IO.File]::Exists([IO.Path]::Combine($viseStore, "ViceHook.dll"))) -or
+        ($exeDir -ne "" -and [IO.File]::Exists([IO.Path]::Combine($exeDir, "mods", "ViceHook.dll"))) -or
+        ($exeDir -ne "" -and [IO.File]::Exists([IO.Path]::Combine($exeDir, "ViceHook.dll")))
+    $proxyConflict = $viseXinput -and (-not $viseCore) -and (-not $storeVise)
+    $pluginsDir = Get-RebarPluginsStoreDir
+    if (-not [IO.Directory]::Exists($pluginsDir) -and $exeDir -ne "") { $pluginsDir = [IO.Path]::Combine($exeDir, "plugins") }
+    $scriptsDir = Get-RebarScriptsStoreDir
+    if (-not [IO.Directory]::Exists($scriptsDir) -and $exeDir -ne "") { $scriptsDir = [IO.Path]::Combine($exeDir, "scripts") }
     [pscustomobject]@{
         ExeDir        = $exeDir
         ModsDir       = $modsDir
-        ViseInstalled = ($viseXinput -and $viseCore)
+        ViseInstalled = ($storeVise -or $exeVise)
         ViceHookReady = $viceHook
         ProxyConflict = $proxyConflict
-        PluginsDir    = if ($exeDir -ne "") { [IO.Path]::Combine($exeDir, "plugins") } else { "" }
-        ScriptsDir    = if ($exeDir -ne "") { [IO.Path]::Combine($exeDir, "scripts") } else { "" }
+        PluginsDir    = $pluginsDir
+        ScriptsDir    = $scriptsDir
     }
 }
 
@@ -157,74 +390,128 @@ function Set-VodkaBindingsEnabledForTrueKeys([string]$DataDirOrExeDir, [bool]$En
     $true
 }
 
-function Install-VisePrerequisite([string]$ExePath) {
+function Get-ViseWindowsRunnerAsset($Release) {
+    # VISE publishes the Developer SDK and the Kelvaroq zip before the Windows runner bundle.
+    # Only the runner bundle contains xinput1_4.dll and vise_core.dll.
+    foreach ($a in @(Get-CatalogProp $Release "assets" @())) {
+        $nm = [string](Get-CatalogProp $a "name" "")
+        if ($nm -match '(?i)^VISE-Runner-Bundle-.+-windows-x64\.zip$') { return $a }
+    }
+    $null
+}
+
+function Get-ViseBundleRelativePath([string]$EntryName) {
+    $norm = ([string]$EntryName).Replace('/', '\').TrimStart('\')
+    if ($norm -match '(?i)^VISE-Runner-Bundle-[^\\]+\\(.+)$') { return $Matches[1] }
+    $norm
+}
+
+function Test-ViseRuntimeRelativePath([string]$RelativePath) {
+    $rel = ([string]$RelativePath).Replace('/', '\')
+    if ($rel -match '(?i)^plugins\\\.disabled\\') { return $false }
+    if ($rel -match '(?i)^(xinput1_4\.dll|vise_core\.dll|ViceHook\.dll|vise\.ini|vise-bundle\.json)$') { return $true }
+    if ($rel -match '(?i)^plugins\\') { return $true }
+    if ($rel -match '(?i)^profiles\\') { return $true }
+    if ($rel -match '(?i)^scripts\\lib\\') { return $true }
+    $false
+}
+
+function Install-ViseFromBundle([string]$PackagePath, [string]$ExePath, [string]$Version = "") {
+    if (-not [IO.File]::Exists($PackagePath)) { throw "VISE package not found." }
     if ([string]::IsNullOrWhiteSpace($ExePath) -or -not [IO.File]::Exists($ExePath)) {
         throw "Select a Rebar build first so VISE knows where to install."
     }
     $exeDir = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($ExePath))
+    $viseStore = Get-RebarViseStoreDir
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($PackagePath)
+    $stage = [IO.Path]::Combine([IO.Path]::GetTempPath(), "rebar-vise-stage-" + [Guid]::NewGuid().ToString("N"))
+    [void][IO.Directory]::CreateDirectory($stage)
+    $installed = New-Object System.Collections.Generic.List[string]
+    try {
+        foreach ($entry in $zip.Entries) {
+            if ([string]::IsNullOrEmpty($entry.Name)) { continue }
+            if (-not (Test-SafeZipEntryName $entry.FullName $true)) { continue }
+            $rel = Get-ViseBundleRelativePath $entry.FullName
+            if (-not (Test-ViseRuntimeRelativePath $rel)) { continue }
+            $tmpOut = [IO.Path]::Combine($stage, ([Guid]::NewGuid().ToString("N") + "-" + $entry.Name))
+            [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $tmpOut, $true)
+            $ext = [IO.Path]::GetExtension($entry.Name).ToLowerInvariant()
+            if (($ext -eq ".dll" -or $ext -eq ".asi") -and -not (Test-Pe64Binary $tmpOut)) { continue }
+            $dest = if ($rel -match '(?i)^(xinput1_4\.dll|vise_core\.dll|ViceHook\.dll|vise\.ini|vise-bundle\.json)$') {
+                [IO.Path]::Combine($viseStore, $rel)
+            } elseif ($rel -match '(?i)^plugins\\(.+)$') {
+                [IO.Path]::Combine((Get-RebarPluginsStoreDir), $Matches[1])
+            } elseif ($rel -match '(?i)^profiles\\(.+)$') {
+                [IO.Path]::Combine((Get-RebarProfilesStoreDir), $Matches[1])
+            } elseif ($rel -match '(?i)^scripts\\(.+)$') {
+                [IO.Path]::Combine((Get-RebarScriptsStoreDir), $Matches[1])
+            } else {
+                [IO.Path]::Combine($viseStore, $rel)
+            }
+            if (-not (Copy-RebarModFile $tmpOut $dest)) { throw "Could not write $dest." }
+            $installed.Add($dest)
+            if ($rel -ieq "ViceHook.dll") {
+                $hookDest = [IO.Path]::Combine((Get-RebarModsRoot), "ViceHook.dll")
+                [void][IO.Directory]::CreateDirectory((Get-RebarModsRoot))
+                if (-not (Copy-RebarModFile $tmpOut $hookDest)) { throw "Could not write $hookDest." }
+                $installed.Add($hookDest)
+            }
+        }
+    } finally {
+        $zip.Dispose()
+        try { [IO.Directory]::Delete($stage, $true) } catch { }
+    }
+    [void][IO.Directory]::CreateDirectory((Get-RebarPluginsStoreDir))
+    [void][IO.Directory]::CreateDirectory((Get-RebarScriptsStoreDir))
+    $core = [IO.Path]::Combine($viseStore, "vise_core.dll")
+    $xinput = [IO.Path]::Combine($viseStore, "xinput1_4.dll")
+    $luau = [IO.Path]::Combine((Get-RebarPluginsStoreDir), "vise-luau.asi")
+    if (-not [IO.File]::Exists($core) -or -not [IO.File]::Exists($xinput)) {
+        throw "Could not find VISE binaries inside the downloaded bundle."
+    }
+    if (-not [IO.File]::Exists($luau)) { throw "The VISE runner bundle did not contain plugins\vise-luau.asi." }
+    [void](Save-ModManifest "vise" "VISE Plugin Loader" $Version "prerequisite" $installed.ToArray() $viseStore $false)
+    Sync-RebarManagedMods $ExePath
+    [pscustomobject]@{ AlreadyInstalled = $false; Version = $Version; Files = $installed.ToArray() }
+}
+
+function Install-VisePrerequisite([string]$ExePath) {
+    if ([string]::IsNullOrWhiteSpace($ExePath) -or -not [IO.File]::Exists($ExePath)) {
+        throw "Select a Rebar build first so VISE knows where to install."
+    }
     $st = Get-ModPrerequisitesStatus $ExePath
-    if ($st.ViseInstalled) { return [pscustomobject]@{ AlreadyInstalled = $true; Version = "installed"; Files = @() } }
+    if ($st.ViseInstalled) {
+        Sync-RebarManagedMods $ExePath
+        return [pscustomobject]@{ AlreadyInstalled = $true; Version = "installed"; Files = @() }
+    }
     if ($st.ProxyConflict) { throw "Another xinput1_4.dll already exists beside rebar.exe. Remove it before installing VISE." }
 
     $ua = @{ "User-Agent" = (Get-RebarUpdateUserAgent); "Accept" = "application/vnd.github+json" }
     $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/letilav0/VISE/releases/latest" -Headers $ua -TimeoutSec 20 -ErrorAction Stop
     $tag = [string](Get-CatalogProp $rel "tag_name" "latest")
-    $asset = $null
-    foreach ($a in @(Get-CatalogProp $rel "assets" @())) {
-        $nm = [string](Get-CatalogProp $a "name" "")
-        if ($nm -match '(?i)^VISE-Runner-Bundle-.*-windows-x64\.zip$' -or $nm -match '(?i)^VISE.*windows.*x64.*\.zip$') {
-            $asset = $a; break
-        }
-    }
-    if ($null -eq $asset) {
-        $asset = @(Get-CatalogProp $rel "assets" @() | Where-Object { ([string](Get-CatalogProp $_ "name" "")) -match '(?i)\.zip$' }) | Select-Object -First 1
-    }
+    $asset = Get-ViseWindowsRunnerAsset $rel
     if ($null -eq $asset) { throw "No Windows VISE runner bundle found in the latest release." }
     $url = [string](Get-CatalogProp $asset "browser_download_url" "")
     $digest = [string](Get-CatalogProp $asset "digest" "")
     $sha = if ($digest -match '(?i)^sha256:([0-9a-f]{64})$') { $Matches[1].ToLowerInvariant() } else { "" }
 
     $tmp = [IO.Path]::Combine([IO.Path]::GetTempPath(), "rebar-vise-" + [Guid]::NewGuid().ToString("N") + ".zip")
-    $stage = [IO.Path]::Combine([IO.Path]::GetTempPath(), "rebar-vise-stage-" + [Guid]::NewGuid().ToString("N"))
     try {
         Invoke-WebRequest -Uri $url -OutFile $tmp -Headers @{ "User-Agent" = (Get-RebarUpdateUserAgent) } -UseBasicParsing -TimeoutSec 120 -ErrorAction Stop
         if ($sha -ne "") {
             $actual = Get-RebarFileSha256 $tmp
             if (-not $actual.Equals($sha, [StringComparison]::OrdinalIgnoreCase)) { throw "SHA-256 mismatch for VISE bundle." }
         }
-        Add-Type -AssemblyName System.IO.Compression.FileSystem
-        $zip = [System.IO.Compression.ZipFile]::OpenRead($tmp)
-        [void][IO.Directory]::CreateDirectory($stage)
-        $installed = New-Object System.Collections.Generic.List[string]
-        try {
-            foreach ($entry in $zip.Entries) {
-                if ([string]::IsNullOrEmpty($entry.Name)) { continue }
-                if (-not (Test-SafeZipEntryName $entry.FullName $true)) { continue }
-                $leaf = $entry.Name.ToLowerInvariant()
-                if ($leaf -eq "xinput1_4.dll" -or $leaf -eq "vise_core.dll" -or $leaf -match '^vise.*\.dll$' -or $leaf -eq "vise.ini") {
-                    $tmpOut = [IO.Path]::Combine($stage, $entry.Name)
-                    [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $tmpOut, $true)
-                    if ($leaf.EndsWith(".dll") -and -not (Test-Pe64Binary $tmpOut)) { continue }
-                    $dest = [IO.Path]::Combine($exeDir, $entry.Name)
-                    [IO.File]::Copy($tmpOut, $dest, $true)
-                    $installed.Add($dest)
-                }
-            }
-        } finally { $zip.Dispose() }
-        [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($exeDir, "plugins"))
-        [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($exeDir, "scripts"))
-        if ($installed.Count -eq 0) { throw "Could not find VISE binaries inside the downloaded bundle." }
-        [void](Save-ModManifest "vise" "VISE Plugin Loader" $tag "prerequisite" $installed.ToArray() $exeDir $false)
-        [pscustomobject]@{ AlreadyInstalled = $false; Version = $tag; Files = $installed.ToArray() }
+        return (Install-ViseFromBundle $tmp $ExePath $tag)
     } finally {
         if ([IO.File]::Exists($tmp)) { try { [IO.File]::Delete($tmp) } catch { } }
-        if ([IO.Directory]::Exists($stage)) { try { [IO.Directory]::Delete($stage, $true) } catch { } }
     }
 }
 
 function Install-ViceHookPrerequisite([string]$TargetModsDir) {
     if ([string]::IsNullOrWhiteSpace($TargetModsDir)) {
-        $TargetModsDir = [IO.Path]::Combine((Get-RebarHomeDir), "mods")
+        $TargetModsDir = Get-RebarModsRoot
     }
     $existing = [IO.Path]::Combine($TargetModsDir, "ViceHook.dll")
     if ([IO.File]::Exists($existing)) {
@@ -347,6 +634,12 @@ function Get-CuratedModsCatalog {
             Host = "github.com"; ApiType = "github"; AssetPattern = '(?i)\.zip$'
             Prereq = "vise"; Category = "Fun"; TargetKind = "plugins"; ModifiesGameDir = $false; LocksWeatherFix = $false
             Summary = "Full character appearance and wardrobe editor. Auto-installs VISE."
+        }
+        [pscustomobject]@{
+            Id = "gta-vi-rich-presence"; Name = "GTA VI Rich Presence"; Repo = "michaelpopi1/GTA-VI-Rich-Presence"
+            Host = "github.com"; ApiType = "github"; AssetPattern = '(?i)^gta6-discord-rpc-windows-x64\.zip$'
+            Prereq = "vise"; Category = "Other"; TargetKind = "discord-rpc"; ModifiesGameDir = $false; LocksWeatherFix = $false
+            Summary = "Live Discord Rich Presence from PortWatch. Needs VISE for location, vehicles, and radio. Auto-installs VISE."
         }
         [pscustomobject]@{
             Id = "truekeys"; Name = "TrueKeys"; Repo = "FiveNine/truekeys"
@@ -950,6 +1243,8 @@ function Get-ModIniFiles([string]$Exe, [string]$ExtraModsDir = "") {
     }
     if ($Exe -ne "" -and [IO.File]::Exists($Exe)) {
         $exeDir = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($Exe))
+        & $addDir (Get-RebarPluginsStoreDir) "plugins"
+        & $addDir (Get-RebarScriptsStoreDir) "scripts"
         & $addDir ([IO.Path]::Combine($exeDir, "plugins")) "plugins"
         & $addDir ([IO.Path]::Combine($exeDir, "scripts")) "scripts"
         & $addDir $exeDir "build"
@@ -1159,7 +1454,7 @@ function Update-ModDownloadsWatch($App) {
         -Buttons @("Install", "Cancel")
     if ($ans -ne "Install") { return }
     try {
-        $target = [IO.Path]::Combine((Get-RebarHomeDir), "mods")
+        $target = Get-RebarModsRoot
         $res = Install-ModArchiveOrFile $candidate.FullName $target $mod.Id $mod.Name "community" "community" $false "" $false
         Update-ModsView $App
         Update-ModsIniPicker $App
@@ -1258,7 +1553,7 @@ function Invoke-UiModsInstallVise($App, $Control, $Info) {
 }
 
 function Invoke-UiModsInstallViceHook($App, $Control, $Info) {
-    $target = [IO.Path]::Combine((Get-RebarHomeDir), "mods")
+    $target = Get-RebarModsRoot
     Set-Status $App "Installing ViceHook ASI loader..." "info"
     [void](Start-UiJob $App "install-vicehook" 'param($dir) Install-ViceHookPrerequisite $dir' @($target) "Complete-UiPrereqInstall")
 }
@@ -1269,6 +1564,7 @@ function Complete-UiPrereqInstall($App, $Result, [string]$ErrorText) {
         [void](Show-RebarDialog -Owner $App.Window -Title "Install Failed" -Kind "warn" -Message $ErrorText)
         return
     }
+    if ($null -ne $App.Settings) { Sync-RebarManagedMods ([string]$App.Settings.Exe) }
     Update-ModsPrereqBanner $App
     Update-ModsView $App
     Set-Status $App "Mod loader installed and ready." "ok"
@@ -1468,8 +1764,8 @@ function Render-ModsIniVisual($App, [string]$Text) {
             $tb = New-Object System.Windows.Controls.TextBox
             $tb.Text = [string]$pair.Value
             $tb.Tag = "Enter value for $($pair.Key)..."
-            $tb.Height = 28
-            $tb.MinHeight = 28
+            $tb.Height = 36
+            $tb.MinHeight = 36
             $tb.FontSize = 12
             $tb.VerticalContentAlignment = [System.Windows.VerticalAlignment]::Center
             [System.Windows.Controls.Grid]::SetColumn($tb, 1)
@@ -1547,7 +1843,7 @@ function Invoke-UiModsInstallLocal($App, $Control, $Info) {
     $dlg.Title = "Select a mod archive or file"
     $dlg.Filter = "Mod packages (*.zip;*.dll;*.asi;*.luau)|*.zip;*.dll;*.asi;*.luau|All files (*.*)|*.*"
     if ($dlg.ShowDialog($App.Window) -ne $true) { return }
-    $target = [IO.Path]::Combine((Get-RebarHomeDir), "mods")
+    $target = Get-RebarModsRoot
     $name = [IO.Path]::GetFileNameWithoutExtension($dlg.FileName)
     try {
         $res = Install-ModArchiveOrFile $dlg.FileName $target $name $name "local" "local" $false "" $false
@@ -1764,7 +2060,6 @@ function Update-ModsCatalogList($App) {
         $App.UnifiedModsCatalog = $cat
     }
 
-    $installedIds = @((Get-InstalledModManifests) | ForEach-Object { ([string]$_.Id).ToLowerInvariant() })
     $q = if ($e.ContainsKey("ModsCatalogSearch")) { ([string]$e.ModsCatalogSearch.Text).Trim() } else { "" }
     $src = if ([string]$App.ModsCatalogSource -ne "") { [string]$App.ModsCatalogSource } else { "all" }
     $cf = if ([string]$App.ModsCatalogCategory -ne "") { [string]$App.ModsCatalogCategory } else { "all" }
@@ -1779,7 +2074,7 @@ function Update-ModsCatalogList($App) {
         $fg = $e.ModsFeaturedGrid
         $fg.Children.Clear()
         foreach ($fm in @($cat.Mods | Where-Object { $_.Featured } | Select-Object -First 6)) {
-            $isInst = $installedIds -contains $fm.Id.ToLowerInvariant()
+            $isInst = Test-CatalogModInstalled $App $fm.Id
             [void]$fg.Children.Add((New-CatalogModCard $App $fm $isInst $true))
         }
     }
@@ -1806,7 +2101,7 @@ function Update-ModsCatalogList($App) {
 
     $limit = if ($App.ContainsKey("ModsCatalogLimit") -and [int]$App["ModsCatalogLimit"] -gt 0) { [int]$App["ModsCatalogLimit"] } else { 80 }
     foreach ($m in ($items | Select-Object -First $limit)) {
-        $isInst = $installedIds -contains $m.Id.ToLowerInvariant()
+        $isInst = Test-CatalogModInstalled $App $m.Id
         [void]$panel.Children.Add((New-CatalogModCard $App $m $isInst $false))
     }
     if ($items.Count -gt $limit) {
@@ -1854,8 +2149,8 @@ function Invoke-UiCatalogModInstall($App, $Control, $Info) {
     $gameDir = [string]$App.Folders.GameDir
     $dataDir = [string]$App.Folders.DataDir
     $homeDir = Get-RebarHomeDir
-    if ([string]$mod.TargetKind -eq "plugins" -and ($exePath -eq "" -or -not [IO.File]::Exists($exePath))) {
-        Set-Status $App "Select a build on the Play page before installing VISE plugins." "warn"
+    if (([string]$mod.TargetKind -eq "plugins" -or [string]$mod.TargetKind -eq "discord-rpc") -and ($exePath -eq "" -or -not [IO.File]::Exists($exePath))) {
+        Set-Status $App "Select a build on the Play page before installing $($mod.Name)." "warn"
         return
     }
     if ([string]$mod.TargetKind -eq "gamedir" -and ($gameDir -eq "" -or -not [IO.Directory]::Exists($gameDir))) {
@@ -1866,11 +2161,15 @@ function Invoke-UiCatalogModInstall($App, $Control, $Info) {
     Set-Status $App "Downloading and installing $($mod.Name)..." "info"
     $script = @'
 param($Mod, $ExePath, $GameDir, $DataDir, $HomeDir)
-$modsDir = [IO.Path]::Combine($HomeDir, "mods")
+$modsDir = Get-RebarModsRoot
 if ([string]$Mod.Prereq -eq "vise") {
     [void](Install-VisePrerequisite $ExePath)
 } elseif ([string]$Mod.Prereq -eq "vicehook") {
     [void](Install-ViceHookPrerequisite $modsDir)
+}
+if ([string]$Mod.TargetKind -eq "discord-rpc" -or [string]$Mod.Id -eq "gta-vi-rich-presence") {
+    $rpc = Install-GtaViRichPresence $ExePath $DataDir
+    return [pscustomobject]@{ Ok = $true; FallbackBrowser = $false; Mod = $Mod; Tag = [string]$rpc.Version; FileCount = @($rpc.Files).Count; Message = "" }
 }
 $asset = Get-ModReleaseAsset $Mod
 if ($null -eq $asset) {
@@ -1880,7 +2179,7 @@ $tmp = [IO.Path]::Combine([IO.Path]::GetTempPath(), "rebar-moddl-" + [Guid]::New
 try {
     Invoke-WebRequest -Uri $asset.Url -OutFile $tmp -Headers @{ "User-Agent" = (Get-RebarUpdateUserAgent) } -UseBasicParsing -TimeoutSec 120 -ErrorAction Stop
     $target = switch ([string]$Mod.TargetKind) {
-        "plugins" { [IO.Path]::Combine([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($ExePath)), "plugins") }
+        "plugins" { Get-RebarPluginsStoreDir }
         "gamedir" { $GameDir }
         default   { $modsDir }
     }
@@ -1914,16 +2213,23 @@ function Complete-UiCatalogModInstall($App, $Result, [string]$ErrorText) {
         }
         return
     }
+    if ($null -ne $App.Settings) { Sync-RebarManagedMods ([string]$App.Settings.Exe) }
     Update-ModsPrereqBanner $App
     Update-ModsView $App
     Update-ModsIniPicker $App
     Update-ModsCatalogList $App
+    if ([string]$Result.Mod.Id -eq "gta-vi-rich-presence") {
+        Stop-RebarDiscordPresence
+        $App.Settings.DiscordRpcEnabled = $false
+        Save-AppSettings $App
+        Update-SocialAndStorageUi $App
+    }
     Set-Status $App "Installed $($Result.Mod.Name) $($Result.Tag) ($($Result.FileCount) file(s))." "ok"
 }
 
 function Invoke-UiCatalogModRemove($App, $Control, $Info) {
     $id = [string]$Control.Tag
-    $n = Remove-InstalledModByManifest $id ([string]$App.Folders.DataDir)
+    $n = Uninstall-ManagedMod $id ([string]$App.Settings.Exe) ([string]$App.Folders.DataDir)
     Update-ModsPrereqBanner $App
     Update-ModsView $App
     Update-ModsIniPicker $App
@@ -1934,16 +2240,26 @@ function Invoke-UiCatalogModRemove($App, $Control, $Info) {
 function Invoke-UiInstalledModRemoveFile($App, $Control, $Info) {
     $tag = $Control.Tag
     if ($null -eq $tag) { return }
-    $manifestId = [string]$tag.ManifestId
-    $filePath = [string]$tag.Path
-    $displayName = [string]$tag.Name
+    $manifestId = ""
+    $filePath = ""
+    $displayName = ""
+    if ($tag -is [string]) {
+        $filePath = [string]$tag
+        $displayName = [IO.Path]::GetFileName($filePath)
+    } else {
+        $manifestId = [string]$tag.ManifestId
+        $filePath = [string]$tag.Path
+        $displayName = [string]$tag.Name
+    }
+    if ($displayName -eq "") { $displayName = "this mod" }
+    $where = if ($manifestId -ne "") { "this build" } else { "your mods folder" }
     $ans = Show-RebarDialog -Owner $App.Window -Title "Uninstall Mod" -Kind "warn" `
-        -Message "Remove '$displayName' from your mods folder?" `
+        -Message "Remove '$displayName' from $where?" `
         -Buttons @("Uninstall", "Cancel")
     if ($ans -ne "Uninstall") { return }
     try {
         if ($manifestId -ne "") {
-            [void](Remove-InstalledModByManifest $manifestId ([string]$App.Folders.DataDir))
+            [void](Uninstall-ManagedMod $manifestId ([string]$App.Settings.Exe) ([string]$App.Folders.DataDir))
         } elseif ([IO.File]::Exists($filePath)) {
             [IO.File]::Delete($filePath)
         }
@@ -1951,6 +2267,7 @@ function Invoke-UiInstalledModRemoveFile($App, $Control, $Info) {
         Update-ModsView $App
         Update-ModsIniPicker $App
         Update-ModsCatalogList $App
+        Update-SocialAndStorageUi $App
         Set-Status $App "Uninstalled $displayName." "ok"
     } catch {
         Set-Status $App "Could not uninstall ${displayName}: $($_.Exception.Message)" "bad"

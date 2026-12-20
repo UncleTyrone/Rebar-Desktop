@@ -1,6 +1,10 @@
 # tests/ModManager.Tests.ps1: PE64 guard, zip-slip/proxy blocklist, curated catalog, PortWatch parser,
 # manifest install/uninstall, TrueKeys bindings.ini toggle, and inline .ini editor.
 
+$script:PrevModLauncherHome = $env:REBAR_LAUNCHER_HOME
+$env:REBAR_LAUNCHER_HOME = New-TempDir "modmgr-home"
+try {
+
 # Security guards
 Assert-True (Test-SafeZipEntryName "mods/example.dll" $false) "normal dll allowed"
 Assert-False (Test-SafeZipEntryName "../escape.dll" $false) "zip-slip .. blocked"
@@ -9,6 +13,17 @@ Assert-False (Test-SafeZipEntryName "d3d12.dll" $false) "system proxy d3d12.dll 
 Assert-False (Test-SafeZipEntryName "version.dll" $false) "system proxy version.dll blocked"
 Assert-False (Test-SafeZipEntryName "xinput1_4.dll" $false) "xinput1_4.dll blocked unless VISE allowlist"
 Assert-True (Test-SafeZipEntryName "xinput1_4.dll" $true) "xinput1_4.dll allowed for VISE prerequisite"
+$viseRelease = [pscustomobject]@{
+    assets = @(
+        [pscustomobject]@{ name = "VISE-Developer-SDK-0.9.0-windows-x64.zip" },
+        [pscustomobject]@{ name = "VISE-Kelvaroq-0.9.0-windows-x64.zip" },
+        [pscustomobject]@{ name = "VISE-Runner-Bundle-0.9.0-windows-x64.zip" }
+    )
+}
+$visePick = Get-ViseWindowsRunnerAsset $viseRelease
+Assert-Equal "VISE-Runner-Bundle-0.9.0-windows-x64.zip" ([string]$visePick.name) "VISE install picks the Windows runner bundle, not the SDK listed before it"
+Assert-True (Test-ViseRuntimeRelativePath "plugins\vise-luau.asi") "the Luau plugin is part of the VISE runtime"
+Assert-False (Test-ViseRuntimeRelativePath "plugins\.disabled\vise-console.asi") "disabled VISE plugins stay out of the install"
 
 # PE64 header check (synthetic minimal PE64 vs non-PE file)
 $tmp = New-TempDir "modmgr"
@@ -36,9 +51,12 @@ $removed = Remove-InstalledModByManifest "test-mod"
 Assert-Equal 1 $removed "manifest uninstall removes installed file"
 Assert-False ([IO.File]::Exists([IO.Path]::Combine($modsOut, "good.dll"))) "good.dll deleted by uninstall"
 
-# Curated 11 pure-vodka mods
+# Curated mods, including the PortWatch Rich Presence bridge
 $curated = @(Get-CuratedModsCatalog)
-Assert-Equal 11 $curated.Count "all 11 curated pure-vodka mods present"
+Assert-Equal 12 $curated.Count "all 12 curated mods present"
+$rpcMod = @($curated | Where-Object { $_.Id -eq "gta-vi-rich-presence" })[0]
+Assert-Equal "vise" ([string]$rpcMod.Prereq) "GTA VI Rich Presence asks for VISE"
+Assert-Equal "discord-rpc" ([string]$rpcMod.TargetKind) "and installs as the Rich Presence bridge"
 $tk = @($curated | Where-Object { $_.Id -eq "truekeys" })[0]
 Assert-True $tk.ModifiesGameDir "TrueKeys carries ModifiesGameDir warning flag"
 $vw = @($curated | Where-Object { $_.Id -eq "variable-weather" })[0]
@@ -135,8 +153,156 @@ $pairs[0].Value = "false"
 $rebuiltIni = ConvertTo-IniText $parsedIni
 Assert-True ($rebuiltIni -match 'Enabled = false') "edited value written cleanly"
 Assert-True ($rebuiltIni -match '; toggle menu') "inline comment preserved on save"
+$iniEditorSrc = [IO.File]::ReadAllText((Join-Path $RebarAppRoot "lib\ModManager.ps1"))
+Assert-True ($iniEditorSrc.Contains('$tb.Height = 36') -and $iniEditorSrc.Contains('$tb.MinHeight = 36')) "the visual config editor text boxes are tall enough for the letters"
+Assert-False ($iniEditorSrc.Contains('$tb.Height = 28')) "the visual config editor does not squeeze text boxes"
 
 # Inline .ini save helper
 $iniPath = [IO.Path]::Combine($tmp, "test.ini")
 [void](Save-ModIniFile $iniPath "[Settings]`r`nKey=Val`r`n")
 Assert-True ([IO.File]::Exists($iniPath)) "Save-ModIniFile writes .ini file"
+
+# GTA VI Rich Presence package install, without touching the real Local AppData bridge
+$prevRpcHome = $env:REBAR_GTA6_RPC_HOME
+$prevRpcStart = $env:REBAR_GTA6_RPC_STARTUP
+$rpcHome = [IO.Path]::Combine($tmp, "rpc-home")
+$rpcStart = [IO.Path]::Combine($tmp, "startup", "GTA6-Discord-RPC.vbs")
+$env:REBAR_GTA6_RPC_HOME = $rpcHome
+$env:REBAR_GTA6_RPC_STARTUP = $rpcStart
+try {
+    $fakeExe = [IO.Path]::Combine($tmp, "rebar.exe")
+    [IO.File]::WriteAllText($fakeExe, "rebar")
+    $rpcZip = [IO.Path]::Combine($tmp, "gta6-discord-rpc-windows-x64.zip")
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zipOut = [System.IO.Compression.ZipFile]::Open($rpcZip, "Create")
+    try {
+        $exeEntry = $zipOut.CreateEntry("gta6_rpc.exe")
+        $exeStream = $exeEntry.Open()
+        try { $exeStream.Write($bytes, 0, $bytes.Length) } finally { $exeStream.Dispose() }
+        foreach ($pair in @(
+            @{ Name = "config.json"; Text = '{ "application_id": "1581823566062686361", "process_names": ["vodka.exe"], "paths": { "vise_json": "auto" } }' },
+            @{ Name = "places.json"; Text = "{}" },
+            @{ Name = "scripts/discord_rpc.luau"; Text = "-- rpc" }
+        )) {
+            $entry = $zipOut.CreateEntry($pair.Name)
+            $writer = New-Object System.IO.StreamWriter ($entry.Open())
+            try { $writer.Write($pair.Text) } finally { $writer.Dispose() }
+        }
+    } finally { $zipOut.Dispose() }
+    $sibling = [IO.Path]::Combine([IO.Path]::GetDirectoryName($tmp), "rebar-sibling-vise")
+    [void][IO.Directory]::CreateDirectory($sibling)
+    [IO.File]::WriteAllText([IO.Path]::Combine($sibling, "xinput1_4.dll"), "vise")
+    [IO.File]::WriteAllText([IO.Path]::Combine($sibling, "vise_core.dll"), "vise")
+    try {
+        Sync-RebarManagedMods $fakeExe
+        Assert-False (Test-RebarViseStore) "an isolated mods root does not import VISE from a sibling folder"
+    } finally {
+        Remove-Item -LiteralPath $sibling -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    $before = Get-GtaViRichPresenceStatus $fakeExe
+    Assert-False ([bool]$before.Installed) "Rich Presence starts uninstalled in the test home"
+    Assert-False ([bool]$before.BridgePresent) "the isolated test home has no leftover bridge"
+    $rpcInst = Install-GtaViRichPresenceFromPackage $rpcZip $fakeExe ([IO.Path]::Combine($tmp, "data")) "v-test" -NoStart
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($rpcHome, "gta6_rpc.exe"))) "the bridge program is installed"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarScriptsStoreDir), "discord_rpc.luau"))) "the VISE script is kept in Rebar\mods"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($tmp, "scripts", "discord_rpc.luau"))) "the VISE script is deployed beside the selected build"
+    Assert-True ([IO.File]::Exists($rpcStart)) "the startup launcher is written"
+    $cfg = [IO.File]::ReadAllText([IO.Path]::Combine($rpcHome, "config.json")) | ConvertFrom-Json
+    Assert-True (@($cfg.process_names) -contains "rebar.exe") "the bridge is told to watch rebar.exe"
+    Assert-True ([string]$cfg.paths.vise_json -like "*discord_rpc.json") "the VISE data path is set"
+    $afterPkg = Get-GtaViRichPresenceStatus $fakeExe
+    Assert-True ([bool]$afterPkg.BridgePresent -and [bool]$afterPkg.ScriptInstalled) "the package writes the bridge and the VISE script"
+    Assert-False ([bool]$afterPkg.Installed) "the package alone is not installed until VISE is beside the build"
+    Assert-True (@($rpcInst.Files).Count -ge 3) "the install records the files it wrote"
+    [IO.File]::WriteAllText([IO.Path]::Combine($tmp, "xinput1_4.dll"), "vise")
+    [IO.File]::WriteAllText([IO.Path]::Combine($tmp, "vise_core.dll"), "vise")
+    $after = Get-GtaViRichPresenceStatus $fakeExe
+    Assert-True ([bool]$after.Installed -and [bool]$after.ScriptInstalled -and [bool]$after.ViseInstalled) "status reports installed once the bridge, script, and VISE are present"
+    $fakeApp = @{ Settings = [pscustomobject]@{ Exe = $fakeExe } }
+    Assert-True (Test-CatalogModInstalled $fakeApp "gta-vi-rich-presence") "catalog treats Rich Presence as installed on this build"
+    Assert-True (Test-CatalogModInstalled $fakeApp "vise") "catalog treats VISE as installed on this build"
+    [IO.File]::Delete([IO.Path]::Combine($tmp, "scripts", "discord_rpc.luau"))
+    [IO.File]::Delete([IO.Path]::Combine($tmp, "xinput1_4.dll"))
+    [IO.File]::Delete([IO.Path]::Combine($tmp, "vise_core.dll"))
+    $storeScript = [IO.Path]::Combine((Get-RebarScriptsStoreDir), "discord_rpc.luau")
+    if ([IO.File]::Exists($storeScript)) { [IO.File]::Delete($storeScript) }
+    $wiped = Get-GtaViRichPresenceStatus $fakeExe
+    Assert-True ([bool]$wiped.BridgePresent) "the AppData bridge can remain after the build is wiped"
+    Assert-False ([bool]$wiped.Installed) "a leftover AppData bridge does not mark a fresh build as installed"
+    Assert-False ([bool]$wiped.ViseInstalled) "the wiped build no longer has VISE"
+    Assert-False ([bool]$wiped.ScriptInstalled) "the wiped build no longer has the VISE script"
+    Assert-False (Test-CatalogModInstalled $fakeApp "gta-vi-rich-presence") "catalog does not keep Rich Presence installed from the leftover bridge"
+    Assert-False (Test-CatalogModInstalled $fakeApp "vise") "catalog does not keep VISE installed from a stale manifest"
+    [void](Save-ModManifest "test-mod" "Test Mod" "v1.0" "unit" @([IO.Path]::Combine($tmp, "missing-mod.dll")) $tmp $false)
+    Assert-False (Test-CatalogModInstalled $fakeApp "test-mod") "catalog ignores a manifest whose files are gone"
+
+    # Installed Mods lists managed packages, not VISE's own plugin files
+    [IO.File]::WriteAllText([IO.Path]::Combine($tmp, "xinput1_4.dll"), "vise")
+    [IO.File]::WriteAllText([IO.Path]::Combine($tmp, "vise_core.dll"), "vise")
+    [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($tmp, "plugins"))
+    [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($tmp, "scripts"))
+    [IO.File]::WriteAllText([IO.Path]::Combine($tmp, "plugins", "vise-menu.asi"), "asi")
+    [IO.File]::WriteAllText([IO.Path]::Combine($tmp, "plugins", "community-hook.asi"), "asi")
+    [IO.File]::WriteAllText([IO.Path]::Combine($tmp, "scripts", "discord_rpc.luau"), "-- rpc")
+    [IO.File]::WriteAllText([IO.Path]::Combine($rpcHome, "gta6_rpc.exe"), "rpc")
+    [void](Save-ModManifest "vise" "VISE Plugin Loader" "v0.9.1" "prerequisite" @(
+        [IO.Path]::Combine($tmp, "xinput1_4.dll"),
+        [IO.Path]::Combine($tmp, "vise_core.dll"),
+        [IO.Path]::Combine($tmp, "plugins", "vise-menu.asi")
+    ) $tmp $false)
+    [void](Save-ModManifest "gta-vi-rich-presence" "GTA VI Rich Presence" "v1.1.0" "portwatch" @(
+        [IO.Path]::Combine($rpcHome, "gta6_rpc.exe"),
+        [IO.Path]::Combine($tmp, "scripts", "discord_rpc.luau")
+    ) $rpcHome $false)
+    $page = @(Get-InstalledModsPageEntries $fakeApp)
+    $pageNames = @($page | ForEach-Object { [string]$_.Name })
+    Assert-True ($pageNames -contains "VISE Plugin Loader") "Installed Mods lists VISE as one managed install"
+    Assert-True ($pageNames -contains "GTA VI Rich Presence") "Installed Mods lists GTA VI Rich Presence as one managed install"
+    Assert-False ($pageNames -contains "vise-menu.asi") "Installed Mods does not list VISE's own plugin files as mods"
+    Assert-True ($pageNames -contains "community-hook.asi") "a user plugin beside VISE still appears as an installed mod"
+    Assert-Equal "3 installed." (Get-InstalledModsPageSummary $page $false) "the summary counts managed installs and user mods"
+
+    # Managed installs survive a new version folder.
+    $keepDir = [IO.Path]::Combine($tmp, "keep-a")
+    $nextDir = [IO.Path]::Combine($tmp, "keep-b")
+    [void][IO.Directory]::CreateDirectory($keepDir)
+    [void][IO.Directory]::CreateDirectory($nextDir)
+    $keepExe = [IO.Path]::Combine($keepDir, "rebar.exe")
+    $nextExe = [IO.Path]::Combine($nextDir, "rebar.exe")
+    [IO.File]::WriteAllText($keepExe, "rebar")
+    [IO.File]::WriteAllText($nextExe, "rebar")
+    [IO.File]::WriteAllText([IO.Path]::Combine($keepDir, "xinput1_4.dll"), "vise")
+    [IO.File]::WriteAllText([IO.Path]::Combine($keepDir, "vise_core.dll"), "vise")
+    [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($keepDir, "plugins"))
+    [IO.File]::WriteAllText([IO.Path]::Combine($keepDir, "plugins", "vise-luau.asi"), "asi")
+    [IO.File]::WriteAllText([IO.Path]::Combine($keepDir, "plugins", "community-hook.asi"), "asi")
+    [void](Import-RebarModsFromExeDir $keepDir)
+    Remove-Item -LiteralPath $keepDir -Recurse -Force
+    $kept = Get-ModPrerequisitesStatus $nextExe
+    Assert-True ([bool]$kept.ViseInstalled) "VISE stays installed after the previous build folder is gone"
+    Sync-RebarManagedMods $nextExe
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($nextDir, "xinput1_4.dll"))) "the next build receives VISE from Rebar\mods"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($nextDir, "plugins", "community-hook.asi"))) "user plugins survive with the managed install"
+    $nextApp = @{ Settings = [pscustomobject]@{ Exe = $nextExe } }
+    $nextPage = @(Get-InstalledModsPageEntries $nextApp | ForEach-Object { [string]$_.Name })
+    Assert-True ($nextPage -contains "VISE Plugin Loader") "Installed Mods still lists VISE on the new build"
+    Assert-False ($nextPage -contains "vise-luau.asi") "VISE plugin files stay hidden on the new build"
+    Assert-True ($nextPage -contains "community-hook.asi") "a user plugin stays listed on the new build"
+
+    $lockSrc = [IO.Path]::Combine($tmp, "lock-src.dll")
+    $lockDest = [IO.Path]::Combine($tmp, "lock-dest.dll")
+    [IO.File]::WriteAllText($lockSrc, "vise-lock")
+    [IO.File]::WriteAllText($lockDest, "vise-lock")
+    $lock = [IO.File]::Open($lockDest, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+    try {
+        Assert-True (Copy-RebarModFile $lockSrc $lockDest) "a locked VISE file that is already in place does not fail the install"
+    } finally { $lock.Dispose() }
+} finally {
+    if ($null -eq $prevRpcHome) { Remove-Item Env:REBAR_GTA6_RPC_HOME -ErrorAction SilentlyContinue } else { $env:REBAR_GTA6_RPC_HOME = $prevRpcHome }
+    if ($null -eq $prevRpcStart) { Remove-Item Env:REBAR_GTA6_RPC_STARTUP -ErrorAction SilentlyContinue } else { $env:REBAR_GTA6_RPC_STARTUP = $prevRpcStart }
+}
+
+} finally {
+    if ($null -eq $script:PrevModLauncherHome -or [string]$script:PrevModLauncherHome -eq "") { Remove-Item Env:REBAR_LAUNCHER_HOME -ErrorAction SilentlyContinue }
+    else { $env:REBAR_LAUNCHER_HOME = $script:PrevModLauncherHome }
+}

@@ -3,23 +3,24 @@
 $root = New-TempDir "mods lib"
 $exeDir = [IO.Path]::Combine($root, "build", "bin")
 $localApp = [IO.Path]::Combine($root, "local")
+$prevModsRoot = $env:REBAR_MODS_ROOT
+$env:REBAR_MODS_ROOT = [IO.Path]::Combine($root, "Rebar", "mods")
 [void][IO.Directory]::CreateDirectory($exeDir)
 $exe = [IO.Path]::Combine($exeDir, "rebar.exe")
 [IO.File]::WriteAllText($exe, "x")
 
 # ---- the folders, in rebar.exe's order
 $folders = @(Get-ModFolders $exe $localApp)
-Assert-equal 3 $folders.Count "three folders: beside the build, next to the exe, in the profile"
-Assert-equal ([IO.Path]::Combine($root, "build", "mods")) $folders[0].Path "first: <exe folder>\..\mods"
+Assert-equal 2 $folders.Count "two folders: Rebar\mods, then mods beside the exe"
+Assert-equal ([IO.Path]::GetFullPath($env:REBAR_MODS_ROOT).TrimEnd('\')) $folders[0].Path "first: Rebar\mods"
 Assert-equal ([IO.Path]::Combine($exeDir, "mods")) $folders[1].Path "second: <exe folder>\mods"
-Assert-equal ([IO.Path]::Combine($localApp, "rebar\mods")) $folders[2].Path "third: %LOCALAPPDATA%\rebar\mods"
-Assert-True (-not $folders[0].Exists -and -not $folders[1].Exists -and -not $folders[2].Exists) "none exists yet"
+Assert-True (-not $folders[0].Exists -and -not $folders[1].Exists) "none exists yet"
 Assert-equal 0 @(Get-ModEntries $folders).Count "nothing to list"
 Assert-equal "No mods installed." (Get-ModsSummary @() $false) "the summary says so"
-Assert-equal 1 @(Get-ModFolders "" $localApp).Count "with no exe only the profile folder is known"
+Assert-equal 1 @(Get-ModFolders "" $localApp).Count "with no exe only Rebar\mods is known"
 
 # ---- entries
-$second = $folders[1].Path; $third = $folders[2].Path
+$second = $folders[1].Path; $third = $folders[0].Path
 [void][IO.Directory]::CreateDirectory($second); [void][IO.Directory]::CreateDirectory($third)
 [IO.File]::WriteAllText([IO.Path]::Combine($second, "alpha.dll"), "aaaa")
 [IO.File]::WriteAllText([IO.Path]::Combine($second, "beta.asi.off"), "bb")
@@ -72,3 +73,5 @@ Assert-True ($threw -and [IO.File]::Exists([IO.Path]::Combine($second, "readme.t
 Assert-equal "900 B" (Format-ModSize 900) "sizes: bytes"
 Assert-equal "2 KB" (Format-ModSize 2048) "sizes: KB"
 Assert-equal "1.5 MB" (Format-ModSize (1.5MB)) "sizes: MB"
+if ($null -eq $prevModsRoot -or [string]$prevModsRoot -eq "") { Remove-Item Env:REBAR_MODS_ROOT -ErrorAction SilentlyContinue }
+else { $env:REBAR_MODS_ROOT = $prevModsRoot }

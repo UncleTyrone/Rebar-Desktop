@@ -1,14 +1,15 @@
-# lib/Mods.ps1: the native mod library. rebar.exe loads every .dll and .asi in <exe folder>\..\mods,
-# <exe folder>\mods and %LOCALAPPDATA%\rebar\mods (a file name found in an earlier folder shadows the
-# same name in a later one; REBAR_NO_MODS=1 loads none). This lists those files and turns one off by
-# parking it as <name>.off and back on by taking the .off away. Nothing is loaded into the launcher,
-# nothing is deleted, only files found in a fresh scan are renamed. Functions only.
+# lib/Mods.ps1: the native mod library. rebar.exe loads every .dll and .asi in REBAR_MODS_DIR
+# (the launcher points that at <Rebar folder>\mods) and in mods beside rebar.exe. A file name
+# found in an earlier folder shadows the same name in a later one; REBAR_NO_MODS=1 loads none.
+# This lists those files and turns one off by parking it as <name>.off and back on by taking
+# the .off away. Nothing is loaded into the launcher, nothing is deleted, only files found in
+# a fresh scan are renamed. Functions only.
 
 function Get-ModFileKinds { @(".dll", ".asi") }
 
 function Get-ModFolders([string]$Exe, [string]$LocalAppData = "", [string]$ExtraModsDir = "") {
     # The folders rebar.exe searches, in its order, as @{ Path; Label; Exists }:
-    # REBAR_MODS_DIR (when set), then <exe folder>\..\mods, <exe folder>\mods, %LOCALAPPDATA%\rebar\mods.
+    # an extra REBAR_MODS_DIR when the user set one, then <Rebar folder>\mods, then mods beside rebar.exe.
     if ($LocalAppData -eq "") { $LocalAppData = [Environment]::GetFolderPath("LocalApplicationData") }
     $list = New-Object System.Collections.Generic.List[object]
     $seen = @{}
@@ -21,15 +22,13 @@ function Get-ModFolders([string]$Exe, [string]$LocalAppData = "", [string]$Extra
         $list.Add([pscustomobject]@{ Path = $full; Label = $Label; Exists = [IO.Directory]::Exists($full) })
     }
     if ($ExtraModsDir -ne "") { & $add $ExtraModsDir "extra mods folder" }
+    if (Get-Command -Name Get-RebarModsRoot -CommandType Function -ErrorAction SilentlyContinue) {
+        & $add (Get-RebarModsRoot) "Rebar mods"
+    }
     if ($Exe -ne "") {
         $exeDir = [IO.Path]::GetDirectoryName($Exe)
-        if ($exeDir) {
-            $parent = [IO.Path]::GetDirectoryName($exeDir)
-            if ($parent) { & $add ([IO.Path]::Combine($parent, "mods")) "build folder" }
-            & $add ([IO.Path]::Combine($exeDir, "mods")) "beside rebar.exe"
-        }
+        if ($exeDir) { & $add ([IO.Path]::Combine($exeDir, "mods")) "beside rebar.exe" }
     }
-    if ($LocalAppData -ne "") { & $add ([IO.Path]::Combine($LocalAppData, "rebar\mods")) "profile folder" }
     $list.ToArray()
 }
 

@@ -6587,26 +6587,17 @@ function Get-ModsFolders($App) {
     $base
 }
 
-function Update-ModsView($App) {
+function Update-ModsView($App, [switch]$SkipSync) {
     if (-not $App.El.ContainsKey("ModsRows")) { return }
+    $installBusy = $false
+    if ($null -ne $App.Jobs) {
+        $installBusy = @($App.Jobs.ToArray() | Where-Object { [string]$_.Name -like "install-*" }).Count -gt 0
+    }
+    if (-not $SkipSync -and -not $installBusy) { try { Sync-RebarManagedMods ([string]$App.Settings.Exe) } catch { } }
     $folders = @(Get-ModsFolders $App)
-    $entries = @(Get-ModEntries $folders)
+    $entries = @(Get-InstalledModsPageEntries $App)
     $noMods = Test-SwitchWordOn (Get-SwitchValue $App.Settings "REBAR_NO_MODS")
     $extraDir = if ($null -ne $App.Settings -and $App.Settings.Contains("ModsDir")) { [string]$App.Settings.ModsDir } else { "" }
-
-    # Map installed files back to manifest metadata (for friendly names, versions, and config buttons).
-    $manifestByFile = @{}
-    try {
-        $mDir = Get-PrimaryModsDir $App
-        $manifest = Read-ModsManifest $mDir
-        foreach ($mk in @($manifest.Keys)) {
-            $mm = $manifest[$mk]
-            foreach ($f in @($mm.Files)) {
-                $leaf = [IO.Path]::GetFileName([string]$f).ToLowerInvariant()
-                if ($leaf -ne "") { $manifestByFile[$leaf] = $mm }
-            }
-        }
-    } catch { }
 
     $App.Loading = $true
     try {
@@ -6615,9 +6606,8 @@ function Update-ModsView($App) {
         if ($App.El.ContainsKey("ModsExtraDirClear")) { $App.El.ModsExtraDirClear.IsEnabled = ($extraDir -ne "") }
         $App.El.ModsRows.Children.Clear()
         foreach ($m in $entries) {
-            $leafLow = ([string]$m.Name).ToLowerInvariant()
-            $meta = if ($manifestByFile.ContainsKey($leafLow)) { $manifestByFile[$leafLow] } else { $null }
-            $displayName = if ($null -ne $meta -and [string]$meta.Name -ne "") { [string]$meta.Name } else { [string]$m.Name }
+            $isManaged = ([string]$m.Kind -eq "managed")
+            $displayName = [string]$m.Name
 
             $card = New-Object System.Windows.Controls.Border
             $card.Padding = New-Object System.Windows.Thickness 12, 9, 12, 9
@@ -6641,7 +6631,7 @@ function Update-ModsView($App) {
             $stateBadge = New-Object System.Windows.Controls.TextBlock
             $stateBadge.FontSize = 10; $stateBadge.FontWeight = "SemiBold"; $stateBadge.VerticalAlignment = "Center"
             $stateBadge.Margin = New-Object System.Windows.Thickness 0, 0, 8, 0
-            if ($noMods) {
+            if ($noMods -and -not $isManaged) {
                 $stateBadge.Text = "PAUSED"
                 $stateBadge.Foreground = Get-UiBrush $App "Muted"
             } elseif ($m.Enabled) {
@@ -6653,17 +6643,21 @@ function Update-ModsView($App) {
             }
             [void]$head.Children.Add($stateBadge)
 
-            if ($null -ne $meta -and [string]$meta.Version -ne "") {
+            if ([string]$m.Version -ne "") {
                 $ver = New-Object System.Windows.Controls.TextBlock
-                $ver.Text = [string]$meta.Version; $ver.FontSize = 10.5; $ver.VerticalAlignment = "Center"
+                $ver.Text = [string]$m.Version; $ver.FontSize = 10.5; $ver.VerticalAlignment = "Center"
                 $ver.Foreground = Get-UiBrush $App "Muted"
                 [void]$head.Children.Add($ver)
             }
             [void]$text.Children.Add($head)
 
-            $note = "$($m.Name) $(Get-Dot) $((Format-ModSize $m.Size)) $(Get-Dot) $($m.Folder)"
-            if ($m.Shadowed) { $note += " (overridden by earlier folder)" }
-            if ($m.Duplicate) { $note += " (duplicate copy)" }
+            if ($isManaged) {
+                $note = [string]$m.Detail
+            } else {
+                $note = "$($m.Name) $(Get-Dot) $((Format-ModSize $m.Size)) $(Get-Dot) $($m.Folder)"
+                if ($m.Shadowed) { $note += " (overridden by earlier folder)" }
+                if ($m.Duplicate) { $note += " (duplicate copy)" }
+            }
             $detail = New-Object System.Windows.Controls.TextBlock
             $detail.Text = $note; $detail.TextWrapping = "Wrap"; $detail.FontSize = 10.5
             $detail.Foreground = Get-UiBrush $App "Muted"; $detail.Margin = New-Object System.Windows.Thickness 0, 2, 0, 0
@@ -6675,10 +6669,13 @@ function Update-ModsView($App) {
             $actions.VerticalAlignment = "Center"
             $actions.Margin = New-Object System.Windows.Thickness 10, 0, 0, 0
 
-            # Optional Config jump button if a matching .ini exists beside the mod
-            $modDir = [IO.Path]::GetDirectoryName([string]$m.Path)
-            $stem = [IO.Path]::GetFileNameWithoutExtension(([string]$m.Name) -replace '\.off$', '')
-            $iniCand = if ($modDir) { [IO.Path]::Combine($modDir, "$stem.ini") } else { "" }
+            $iniCand = [string]$m.IniPath
+            if ($iniCand -eq "" -and -not $isManaged) {
+                $modDir = [IO.Path]::GetDirectoryName([string]$m.Path)
+                $modFile = ([string]$m.Name) -replace '\.off$', ''
+                $stem = [IO.Path]::GetFileNameWithoutExtension($modFile)
+                if ($modDir) { $iniCand = [IO.Path]::Combine($modDir, "$stem.ini") }
+            }
             if ($iniCand -ne "" -and [IO.File]::Exists($iniCand)) {
                 $cfgBtn = New-Object System.Windows.Controls.Button
                 $cfgBtn.Content = "Config"; $cfgBtn.Tag = $iniCand
@@ -6688,17 +6685,25 @@ function Update-ModsView($App) {
                 [void]$actions.Children.Add($cfgBtn)
             }
 
-            $cb = New-Object System.Windows.Controls.CheckBox
-            $cb.Tag = [string]$m.Path
-            $cb.VerticalAlignment = "Center"
-            $cb.Margin = New-Object System.Windows.Thickness 0, 0, 8, 0
-            $cb.IsChecked = [bool]$m.Enabled
-            $cb.ToolTip = if ($m.Enabled) { "Enabled. Uncheck to disable without uninstalling." } else { "Disabled. Check to re-enable." }
-            Add-UiHandler $cb "Click" "Invoke-UiModToggled"
-            [void]$actions.Children.Add($cb)
+            if ([bool]$m.CanToggle) {
+                $cb = New-Object System.Windows.Controls.CheckBox
+                $cb.Tag = [string]$m.Path
+                $cb.VerticalAlignment = "Center"
+                $cb.Margin = New-Object System.Windows.Thickness 0, 0, 8, 0
+                $cb.IsChecked = [bool]$m.Enabled
+                $cb.ToolTip = if ($m.Enabled) { "Enabled. Uncheck to disable without uninstalling." } else { "Disabled. Check to re-enable." }
+                Add-UiHandler $cb "Click" "Invoke-UiModToggled"
+                [void]$actions.Children.Add($cb)
+            }
 
             $rmBtn = New-Object System.Windows.Controls.Button
-            $rmBtn.Content = "Uninstall"; $rmBtn.Tag = [string]$m.Path
+            $rmBtn.Content = "Uninstall"
+            $rmBtn.Tag = [pscustomobject]@{
+                ManifestId = [string]$m.ManifestId
+                Path       = [string]$m.Path
+                Name       = $displayName
+                Kind       = [string]$m.Kind
+            }
             $rmBtn.MinHeight = 24; $rmBtn.Height = 24; $rmBtn.Padding = New-Object System.Windows.Thickness 9, 0, 9, 0; $rmBtn.FontSize = 11
             Add-UiHandler $rmBtn "Click" "Invoke-UiInstalledModRemoveFile"
             [void]$actions.Children.Add($rmBtn)
@@ -6725,7 +6730,7 @@ function Update-ModsView($App) {
                 [void]$App.El.ModsFolderRows.Children.Add($line)
             }
         }
-        if ($App.El.ContainsKey("ModsSummary")) { $App.El.ModsSummary.Text = Get-ModsSummary $entries $noMods }
+        if ($App.El.ContainsKey("ModsSummary")) { $App.El.ModsSummary.Text = Get-InstalledModsPageSummary $entries $noMods }
     } finally { $App.Loading = $false }
 }
 
@@ -6761,7 +6766,7 @@ function Invoke-UiModsRefresh($App, $Control, $Info) {
 }
 
 function Invoke-UiModsOpen($App, $Control, $Info) {
-    $dir = [IO.Path]::Combine([Environment]::GetFolderPath("LocalApplicationData"), "rebar\mods")
+    $dir = Get-RebarModsRoot
     Open-UiFolder $App $dir -Create -What "mods folder"
 }
 

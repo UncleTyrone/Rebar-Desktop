@@ -896,10 +896,31 @@ Assert-True ($e.ContainsKey("NavMods") -and $e.ContainsKey("PageMods") -and $e.C
 Show-Page $app "Mods"
 Assert-equal "Mods" $app.Page "Nav Mods opens the page"
 Assert-equal "Visible" ([string]$e.PageMods.Visibility) "the Mods page is visible"
-$modEntries = @(Get-ModEntries (Get-ModsFolders $app))
-Assert-equal ([Math]::Max(1, $modEntries.Count)) $e.ModsRows.Children.Count "one row per mod file (or the empty note)"
-Assert-equal 3 $e.ModsFolderRows.Children.Count "the three folders are listed"
+$modEntries = @(Get-InstalledModsPageEntries $app)
+Assert-equal ([Math]::Max(1, $modEntries.Count)) $e.ModsRows.Children.Count "one row per installed mod (or the empty note)"
+$exeDirUi = [IO.Path]::GetDirectoryName([string]$app.Settings.Exe)
+$folderText = (@($e.ModsFolderRows.Children | ForEach-Object { [string]$_.Text }) -join "`n")
+Assert-True ($folderText.IndexOf((Get-RebarModsRoot), [StringComparison]::OrdinalIgnoreCase) -ge 0) "Rebar\mods is listed"
+Assert-True ($folderText.IndexOf([IO.Path]::Combine($exeDirUi, "mods"), [StringComparison]::OrdinalIgnoreCase) -ge 0) "the folder beside the exe is listed"
+$plugDir = [IO.Path]::Combine($exeDirUi, "plugins")
+[void][IO.Directory]::CreateDirectory($plugDir)
+[IO.File]::WriteAllText([IO.Path]::Combine($exeDirUi, "xinput1_4.dll"), "vise")
+[IO.File]::WriteAllText([IO.Path]::Combine($exeDirUi, "vise_core.dll"), "vise")
+[IO.File]::WriteAllText([IO.Path]::Combine($plugDir, "vise-menu.asi"), "asi")
+[IO.File]::WriteAllText([IO.Path]::Combine($plugDir, "vise-menu.ini"), "Enabled=1")
+[IO.File]::WriteAllText([IO.Path]::Combine($plugDir, "community-hook.asi"), "asi")
+$app.Errors.Clear()
+Update-ModsView $app
+Assert-Equal 0 $app.Errors.Count "listing installed mods does not fail while finding a plugin config"
+$pageMods = @(Get-InstalledModsPageEntries $app)
+$pageNames = @($pageMods | ForEach-Object { [string]$_.Name })
+Assert-True ($pageNames -contains "VISE Plugin Loader") "Installed Mods lists VISE as a managed install"
+Assert-False ($pageNames -contains "vise-menu.asi") "Installed Mods does not list VISE's own plugin files"
+Assert-True ($pageNames -contains "community-hook.asi") "a user plugin still appears in Installed Mods"
+Assert-Equal $pageMods.Count $e.ModsRows.Children.Count "and the Mods page draws one row for each installed mod"
 Assert-True ($e.ModsSummary.Text -ne "") "the summary says what loads"
+Remove-Item -LiteralPath ([IO.Path]::Combine($exeDirUi, "xinput1_4.dll")), ([IO.Path]::Combine($exeDirUi, "vise_core.dll")), ([IO.Path]::Combine($plugDir, "vise-menu.asi")), ([IO.Path]::Combine($plugDir, "vise-menu.ini")), ([IO.Path]::Combine($plugDir, "community-hook.asi")) -Force -ErrorAction SilentlyContinue
+Update-ModsView $app
 Set-SwitchValue $app.Settings "REBAR_NO_MODS" "0"
 $e.ModsDisableAll.IsChecked = $true
 Invoke-UiModsDisableAll $app $e.ModsDisableAll $null
@@ -909,7 +930,7 @@ $e.ModsDisableAll.IsChecked = $false
 Invoke-UiModsDisableAll $app $e.ModsDisableAll $null
 Assert-equal "0" (Get-SwitchValue $app.Settings "REBAR_NO_MODS") "turning it off sets it back"
 Invoke-UiModsOpen $app $null $null
-Assert-True (@($app.Opened | Where-Object { $_ -like "*rebar\mods" }).Count -ge 1) "Open mods folder opens the profile folder"
+Assert-True (@($app.Opened | Where-Object { $_ -ieq (Get-RebarModsRoot) }).Count -ge 1) "Open mods folder opens Rebar\mods"
 
 # ---------------------------------------------------------------- settings
 
@@ -1436,5 +1457,11 @@ Assert-Equal $hadAppFolders ([IO.File]::Exists($appFolders)) "the test never wro
     $cleanupHome = $env:REBAR_LAUNCHER_HOME
     if ($null -eq $script:PrevLauncherHome -or [string]$script:PrevLauncherHome -eq "") { Remove-Item Env:REBAR_LAUNCHER_HOME -ErrorAction SilentlyContinue }
     else { $env:REBAR_LAUNCHER_HOME = $script:PrevLauncherHome }
+    if ($null -eq $script:PrevRpcHome -or [string]$script:PrevRpcHome -eq "") { Remove-Item Env:REBAR_GTA6_RPC_HOME -ErrorAction SilentlyContinue }
+    else { $env:REBAR_GTA6_RPC_HOME = $script:PrevRpcHome }
+    if ($null -eq $script:PrevRpcStart -or [string]$script:PrevRpcStart -eq "") { Remove-Item Env:REBAR_GTA6_RPC_STARTUP -ErrorAction SilentlyContinue }
+    else { $env:REBAR_GTA6_RPC_STARTUP = $script:PrevRpcStart }
+    if ($null -eq $script:PrevModsRoot -or [string]$script:PrevModsRoot -eq "") { Remove-Item Env:REBAR_MODS_ROOT -ErrorAction SilentlyContinue }
+    else { $env:REBAR_MODS_ROOT = $script:PrevModsRoot }
     if ($cleanupHome -and (Test-Path -LiteralPath $cleanupHome)) { Remove-Item -LiteralPath $cleanupHome -Recurse -Force -ErrorAction SilentlyContinue }
 }

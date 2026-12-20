@@ -404,6 +404,9 @@ function Start-Run($Settings, $Folders, $HashCache = $null) {
         }
         $state.ExeSha = Get-FileSha256 $exe $HashCache
         $state.Notes = $notes.ToArray()
+        if (Get-Command -Name Sync-RebarManagedMods -CommandType Function -ErrorAction SilentlyContinue) {
+            Sync-RebarManagedMods $exe
+        }
         $runEnv = Get-GameEnvironment $Settings $Folders
         Initialize-MfgMenuSeen $runEnv $Folders $exe
         $state.Arguments = Get-GameArguments $Settings $Folders
