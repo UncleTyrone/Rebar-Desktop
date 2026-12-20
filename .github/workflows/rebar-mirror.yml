@@ -110,12 +110,22 @@ jobs:
             exit 1
           fi
 
-          REL_ID=$(curl -sS -X POST -H "$AUTH" -H "Content-Type: application/json" -d "$PAYLOAD" "$API" | jq -r '.id // empty')
+          # A Forgejo repository answers "target couldn't be found" to every release call while its
+          # Releases unit is off (it is off on the mirror by default), so turn the unit on first.
+          if [ "$(curl -sS -H "$AUTH" "$MIRROR_API" | jq -r '.has_releases')" != "true" ]; then
+            echo "Releases are off on the mirror; turning them on."
+            curl -sS -X PATCH -H "$AUTH" -H "Content-Type: application/json" -d '{"has_releases": true}' "$MIRROR_API" >/dev/null || true
+          fi
+
+          RESP=$(curl -sS -w '\n%{http_code}' -X POST -H "$AUTH" -H "Content-Type: application/json" -d "$PAYLOAD" "$API" || true)
+          CODE=$(tail -n1 <<<"$RESP")
+          REL_ID=$(sed '$d' <<<"$RESP" | jq -r '.id // empty' 2>/dev/null || true)
           if [ -z "$REL_ID" ]; then
-            REL_ID=$(curl -sS -H "$AUTH" "${API}/tags/${TAG}" | jq -r '.id // empty')
+            echo "Create release answered HTTP ${CODE}: $(sed '$d' <<<"$RESP" | head -c 400)"
+            REL_ID=$(curl -sS -H "$AUTH" "${API}/tags/${TAG}" | jq -r '.id // empty' 2>/dev/null || true)
           fi
           if [ -z "$REL_ID" ]; then
-            echo "::error::Could not create or find release $TAG at git.gtahub.st/UncleTyrone/rebar-main"
+            echo "::error::Could not create or find release $TAG at git.gtahub.st/UncleTyrone/rebar-main (HTTP ${CODE}); the token needs write access to the repository and Releases must be on"
             exit 1
           fi
 
