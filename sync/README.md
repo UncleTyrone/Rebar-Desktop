@@ -1,6 +1,6 @@
 # Rebar Vodka Sync (`sync/`)
 
-Rebar is a fork of [`skuza-oss/vodka`](https://github.com/skuza-oss/vodka), mechanically renamed to **Rebar** with Rebar's own launcher, build tooling, and the minimal unlimited-FPS patch layered cleanly on top.
+Rebar is a fork of [`skuza-oss/vodka`](https://github.com/skuza-oss/vodka), mechanically renamed to **Rebar** with Rebar's own launcher, build tooling, and Rebar's engine patches (`sync\patches`) layered cleanly on top.
 
 ## How it works
 
@@ -28,7 +28,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File sync\take-vodka.ps1 -NoPull
 - **Engine patches (`sync\patches\`)**: every change Rebar makes to a vodka file lives in a patch, never only in the tree. The sync rebuilds each vodka-owned file from vodka's commit, so a change made straight to one is lost or conflicts at the next sync.
   - `0001-unlimited-fps.patch`: frame-generation 1000/s output ceiling in `frame.rs` and release-build FG figures in `dlssfg.rs` / `host.rs`.
   - `0002-rebar-overlay-logo-and-theme.patch`: the F9 / F10 overlay's Rebar logo (`rebar-logo.rgba`, `make-logo.py`), the Rebar theme as the default, and its block in `launcher/src/theme.css`.
-  - `0003-frame-generation-5x-6x.patch`: the F10 menu takes `REBAR_FRAME_GENERATION=5x` and `6x` as the 4x the layer generates.
+  - `0003-frame-generation-5x-6x.patch`: the F10 menu takes `REBAR_FRAME_GENERATION=5x` and `6x` (superseded by `0006`).
+  - `0004-upscaler-mode-names.patch`: the F10 menu reads the launcher's upscaler mode names (`native`, `quality`, ...) in `REBAR_UPSCALER_SCALE`.
+  - `0005-resolution-names.patch`: the game reads resolution names (`1440p`, `4k`, ...) in `REBAR_RESOLUTION`.
+  - `0006-frame-generation-up-to-6x.patch`: DLSS frame generation goes up to 6x, stepping down to what the card and driver take; XeSS keeps 4x and FSR 2x.
 
 ## Changing a vodka file
 
