@@ -32,7 +32,7 @@ try {
 
 $main = ConvertFrom-RebarXaml -Path ([IO.Path]::Combine($appRoot, "ui\Main.xaml")) -ThemePath $theme
 Assert-True ($main.Root -is [System.Windows.Window]) "Main.xaml loads as a Window"
-foreach ($name in "Root", "PlayBgLayer", "PlayBgRect", "Launch", "Stop", "BuildPicker", "ContainPill", "NavSetup", "PageSetup", "SetupCheckRows", "SetupRefresh", "SetupApplyAll", "NavSaves", "PageSaves", "NavDlc", "PageDlc", "DlcPackRows", "DlcOwnedStatus", "NavMods", "PageMods", "ModsRows", "ModsFolderRows", "ModsSummary", "ModsDisableAll", "ModsOpen", "ModsRefresh", "SkipToIIS", "GpuCrashDiagnostics", "AutoMinimize", "SetupSavePicker", "SetupSaveImport", "SavesPageOpen", "BackupOn", "BackupKeep", "NavGame", "PageGame", "GameSettingsRows", "GameSettingsSave", "GameSettingsReset", "GameSettingsResetAll", "GameBrowseBindings", "GamePageSegmentButtons", "GamePageSegmentHost", "GamePageSegmentPill", "PresetPicker", "RuntimeSdkCard", "RuntimeRows", "RuntimeSdkRefresh", "ToolCommandPicker", "CheckRows", "RunsList", "SwitchGrid", "Folder_Root", "D3d12Status", "D3d12Dot", "D3d12Text", "PlayKeepLogs", "CheckBrowseGame", "PreloadBrowseGame", "AdvancedFoldersExpander", "ShaderStatus", "ShaderDot", "ShaderText", "WarmupHost", "WarmupBuild", "WarmupStep", "WarmupBar", "WarmupDetail", "WarmupElapsed", "WarmupCancel", "LogsDirBox", "LogsDirBrowse", "LogsDirSave", "LogsDirStatus", "LogsLiveElapsed", "LogsLiveFps", "UpdateCheck", "UpdateOpen", "CommunityLinkRows") {
+foreach ($name in "Root", "PlayBgLayer", "PlayBgRect", "Launch", "Stop", "BuildPicker", "ContainPill", "NavSetup", "PageSetup", "SetupCheckRows", "SetupRefresh", "SetupApplyAll", "NavSaves", "PageSaves", "NavPhotos", "PagePhotos", "PhotosList", "PhotosDelete", "PhotosExportOne", "PhotosExportAll", "NavDlc", "PageDlc", "DlcPackRows", "DlcOwnedStatus", "NavMods", "PageMods", "ModsRows", "ModsFolderRows", "ModsSummary", "ModsDisableAll", "ModsOpen", "ModsRefresh", "SkipToIIS", "GpuCrashDiagnostics", "AutoMinimize", "SetupSavePicker", "SetupSaveImport", "SavesPageOpen", "BackupOn", "BackupKeep", "NavGame", "PageGame", "GameSettingsRows", "GameSettingsSave", "GameSettingsReset", "GameSettingsResetAll", "GameBrowseBindings", "GamePageSegmentButtons", "GamePageSegmentHost", "GamePageSegmentPill", "PresetPicker", "RuntimeSdkCard", "RuntimeRows", "RuntimeSdkRefresh", "ToolCommandPicker", "CheckRows", "RunsList", "SwitchGrid", "Folder_Root", "D3d12Status", "D3d12Dot", "D3d12Text", "PlayKeepLogs", "CheckBrowseGame", "PreloadBrowseGame", "AdvancedFoldersExpander", "ShaderStatus", "ShaderDot", "ShaderText", "WarmupHost", "WarmupBuild", "WarmupStep", "WarmupBar", "WarmupDetail", "WarmupElapsed", "WarmupCancel", "LogsDirBox", "LogsDirBrowse", "LogsDirSave", "LogsDirStatus", "LogsLiveElapsed", "LogsLiveFps", "UpdateCheck", "UpdateOpen", "UpdateInstall", "CommunityLinkRows") {
     Assert-True ($main.Names.ContainsKey($name)) "Main.xaml has $name"
 }
 foreach ($gone in "RayTracing", "ResolutionPicker", "DlssPicker", "BorderlessFullscreen", "CopySteam", "ApplySafeMode", "PreloadShaders", "ShowHud", "QuietMode", "RecordPipelines", "ToolGetDlss", "ToolGetFsr", "ToolGetD3d12", "ToolClearShaders", "RuntimePullDlss", "RuntimePullFsr", "RuntimePullD3d12", "RuntimePullMfg", "RuntimeSdkPullMissing", "GamePresetSegmentButtons") {
@@ -902,7 +902,29 @@ Update-UpdatePanel $app
 Assert-True ($e.UpdateLatest.Text -match 'Up to date') "update panel shows up to date"
 Assert-True ((Get-PageNames).Contains("Setup")) "Setup is a nav page"
 Assert-True ((Get-PageNames).Contains("Saves")) "Saves is a nav page"
+Assert-True ((Get-PageNames).Contains("Photos")) "Photos is a nav page"
 Assert-True ((Get-PageNames).Contains("Dlc")) "DLC Unlocker is a nav page"
+
+Show-Page $app "Photos"
+Assert-equal "Photos" $app.Page "Nav Photos opens the Photos page"
+$photoData = [string]$app.Folders.DataDir
+if ($photoData -eq "") { $photoData = [IO.Path]::Combine($root, "data") }
+$photoShots = [IO.Path]::Combine($photoData, "screenshots")
+[void][IO.Directory]::CreateDirectory($photoShots)
+$photoFile = [IO.Path]::Combine($photoShots, "photo-ui-delete.png")
+Add-Type -AssemblyName System.Drawing
+$photoBmp = New-Object System.Drawing.Bitmap 8, 8
+$photoBmp.Save($photoFile, [System.Drawing.Imaging.ImageFormat]::Png)
+$photoBmp.Dispose()
+Update-PhotosPage $app
+Assert-True (@($e.PhotosList.Items).Count -ge 1) "Photos lists the screenshot"
+$picked = @($e.PhotosList.Items | Where-Object { [string]$_.Path -eq $photoFile })
+Assert-Equal 1 $picked.Count "the test screenshot is in the Photos list"
+$e.PhotosList.SelectedItem = $picked[0]
+$app.DialogAnswers.Enqueue("Delete")
+Invoke-UiPhotoDelete $app $e.PhotosDelete $null
+Assert-False ([IO.File]::Exists($photoFile)) "Photos Delete removes the selected screenshot"
+Assert-True ($app.DialogLog[$app.DialogLog.Count - 1].Title -eq "Delete Photo") "Photos Delete asks before removing the file"
 
 # ---------------------------------------------------------------- DLC Unlocker
 

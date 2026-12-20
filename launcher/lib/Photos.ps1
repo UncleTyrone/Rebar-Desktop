@@ -92,6 +92,34 @@ function Export-RebarPhotoToPng($Photo, [string]$DestPngPath) {
     $DestPngPath
 }
 
+function Test-RebarPhotoPath([string]$Path, [string]$DataDir, [string]$TitleId = "7952987A") {
+    if ([string]::IsNullOrWhiteSpace($Path) -or [string]::IsNullOrWhiteSpace($DataDir)) { return $false }
+    if ([string]::IsNullOrWhiteSpace($TitleId)) { $TitleId = "7952987A" }
+    if (-not [IO.File]::Exists($Path)) { return $false }
+    try {
+        $full = [IO.Path]::GetFullPath($Path)
+        $root = [IO.Path]::GetFullPath($DataDir).TrimEnd('\')
+    } catch { return $false }
+    if (-not $full.StartsWith($root + "\", [StringComparison]::OrdinalIgnoreCase)) { return $false }
+    $name = [IO.Path]::GetFileName($full)
+    $parent = [IO.Path]::GetDirectoryName($full)
+    $shotDir = [IO.Path]::GetFullPath([IO.Path]::Combine($root, "screenshots"))
+    $storeDir = [IO.Path]::GetFullPath([IO.Path]::Combine($root, "$TitleId\storage"))
+    if ([string]::Equals($parent, $shotDir, [StringComparison]::OrdinalIgnoreCase) -and $name -like "photo-*.png") { return $true }
+    if ([string]::Equals($parent, $storeDir, [StringComparison]::OrdinalIgnoreCase) -and $name -match '^(?i)GA(411|412|811|812)_') { return $true }
+    $false
+}
+
+function Remove-RebarPhoto($Photo, [string]$DataDir, [string]$TitleId = "7952987A") {
+    if ($null -eq $Photo) { throw "Select a photo first." }
+    if ([string]::IsNullOrWhiteSpace($TitleId)) { $TitleId = "7952987A" }
+    $path = [string]$Photo.Path
+    if (-not (Test-RebarPhotoPath $path $DataDir $TitleId)) { throw "That photo is not in the game photo folders." }
+    [IO.File]::Delete($path)
+    if ([IO.File]::Exists($path)) { throw "Could not delete $($Photo.Name)." }
+    $path
+}
+
 function Export-AllRebarPhotosToPng($Photos, [string]$OutDir) {
     [void][IO.Directory]::CreateDirectory($OutDir)
     $count = 0
@@ -120,7 +148,7 @@ function Update-PhotosPage($App) {
         $e.PhotosSummary.Text = if ($photos.Count -eq 0) {
             "No in-game photos found yet."
         } else {
-            "$($photos.Count) photo(s) found. Select one to preview or export."
+            "$($photos.Count) photo(s) found. Select one to preview, export, or delete."
         }
     }
 }
@@ -165,4 +193,23 @@ function Invoke-UiPhotoExportAll($App, $Control, $Info) {
     if ($dlg.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { return }
     $n = Export-AllRebarPhotosToPng $photos $dlg.SelectedPath
     Set-Status $App "Exported $n photo(s) to $($dlg.SelectedPath)." "ok"
+}
+
+function Invoke-UiPhotoDelete($App, $Control, $Info) {
+    $sel = $App.El.PhotosList.SelectedItem
+    if ($null -eq $sel) { Set-Status $App "Select a photo first." "warn"; return }
+    $ans = Show-RebarDialog -Title "Delete Photo" -Kind "warn" `
+        -Message "Delete '$($sel.Name)'?" `
+        -Details "This removes the screenshot from the game photo folder." `
+        -Buttons @("Delete", "Cancel")
+    if ($ans -ne "Delete") { return }
+    try {
+        $tid = Get-TitleId ([string]$App.Folders.GameDir)
+        [void](Remove-RebarPhoto $sel ([string]$App.Folders.DataDir) $tid)
+        if ($App.El.ContainsKey("PhotoPreviewImage")) { $App.El.PhotoPreviewImage.Source = $null }
+        Update-PhotosPage $App
+        Set-Status $App "Deleted $($sel.Name)." "ok"
+    } catch {
+        Set-Status $App "Could not delete photo: $($_.Exception.Message)" "bad"
+    }
 }

@@ -42,3 +42,19 @@ $n = Export-AllRebarPhotosToPng $found $outDir
 Assert-Equal 2 $n "both photos exported cleanly to PNG"
 Assert-True ([IO.File]::Exists([IO.Path]::Combine($outDir, "GA411_0001.png"))) "phone JPEG converted to PNG"
 Assert-True ([IO.File]::Exists([IO.Path]::Combine($outDir, "photo-0001.png"))) "Photo Mode PNG copied"
+
+$shot = @($found | Where-Object { $_.Kind -eq "Photo Mode" })[0]
+$phone = @($found | Where-Object { $_.Kind -eq "Phone Photo" })[0]
+Assert-True (Test-RebarPhotoPath $shot.Path $tmp "7952987A") "Photo Mode files inside the data folder can be deleted"
+Assert-True (Test-RebarPhotoPath $phone.Path $tmp "") "an empty title id still allows the default phone photo folder"
+$outside = [IO.Path]::Combine($tmp, "outside.png")
+[IO.File]::WriteAllText($outside, "no")
+Assert-False (Test-RebarPhotoPath $outside $tmp "7952987A") "a file outside the photo folders is refused"
+$escaped = [IO.Path]::Combine($shots, "..\outside.png")
+Assert-False (Test-RebarPhotoPath $escaped $tmp "7952987A") "a path that walks out of the photo folders is refused"
+[void](Remove-RebarPhoto $shot $tmp "7952987A")
+Assert-False ([IO.File]::Exists($shot.Path)) "Delete removes the selected Photo Mode screenshot"
+Assert-Equal 1 @(Get-RebarPhotos $tmp "7952987A").Count "the phone photo remains after deleting the screenshot"
+[void](Remove-RebarPhoto $phone $tmp "7952987A")
+Assert-False ([IO.File]::Exists($phone.Path)) "Delete removes the selected phone photo"
+Assert-Equal 0 @(Get-RebarPhotos $tmp "7952987A").Count "the Photos list is empty after both photos are deleted"

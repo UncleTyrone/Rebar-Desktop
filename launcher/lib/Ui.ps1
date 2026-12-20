@@ -2378,6 +2378,7 @@ function Connect-RebarHandlers($App) {
     if ($e.ContainsKey("PhotosList")) { Add-UiHandler $e.PhotosList "SelectionChanged" "Invoke-UiPhotoSelected" }
     if ($e.ContainsKey("PhotosExportOne")) { Add-UiHandler $e.PhotosExportOne "Click" "Invoke-UiPhotoExportOne" }
     if ($e.ContainsKey("PhotosExportAll")) { Add-UiHandler $e.PhotosExportAll "Click" "Invoke-UiPhotoExportAll" }
+    if ($e.ContainsKey("PhotosDelete")) { Add-UiHandler $e.PhotosDelete "Click" "Invoke-UiPhotoDelete" }
     if ($e.ContainsKey("DiscordRpcCheck")) {
         foreach ($ev in "Checked", "Unchecked") { Add-UiHandler $e.DiscordRpcCheck $ev "Invoke-UiSocialSettingsChanged" }
     }
