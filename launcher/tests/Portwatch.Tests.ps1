@@ -20,6 +20,14 @@ $sample = @'
       "withEvidence": 22,
       "lab": { "score": 91.0, "reached": "missions" }
     },
+    "vodka-rdna": {
+      "name": "vodka-rdna",
+      "repo": "VGLALALA/vodka-rdna",
+      "status": "testing",
+      "testers": 114,
+      "withEvidence": 33,
+      "lab": { "score": 92.1, "reached": "playable" }
+    },
     "too-few": {
       "name": "TooFewEvidence",
       "repo": "org/too-few",
@@ -42,11 +50,13 @@ $sample = @'
 
 $rep = ConvertFrom-PortwatchCommunityJson $sample
 Assert-Equal "2026-12-18" $rep.UpdatedAt "updated date preserved"
-Assert-Equal 2 $rep.Race.Count "DMCA-retired and <10 evidence builds excluded"
-Assert-Equal "OtherA" $rep.Leader.Name "highest score leads the race"
+Assert-Equal 3 $rep.Race.Count "DMCA-retired and <10 evidence builds excluded"
+Assert-Equal "vodka-rdna" $rep.Leader.Name "highest score leads the race"
 Assert-Equal 1 $rep.Race[0].Rank "rank 1 assigned"
 Assert-Equal 2 $rep.Race[1].Rank "rank 2 assigned"
-Assert-True $rep.Race[1].IsVodka "skuza-oss/vodka highlighted as Rebar upstream"
-Assert-False $rep.Race[0].IsVodka "other build not flagged as vodka"
-Assert-Equal 89.8 $rep.Top3Average "top-3 average calculated cleanly"
-Assert-Equal "https://portwatch-vi.xyz/lab/#report/vodka" $rep.Race[1].ReportUrl "report URL built cleanly"
+Assert-False $rep.Race[0].IsVodka "vodka-rdna is not marked as Rebar upstream"
+Assert-True $rep.Race[2].IsVodka "skuza-oss/vodka highlighted as Rebar upstream"
+Assert-False $rep.Race[1].IsVodka "other build not flagged as vodka"
+Assert-Equal 90.5 $rep.Top3Average "top-3 average calculated cleanly"
+Assert-Equal "https://portwatch-vi.xyz/lab/#report/vodka" $rep.Race[2].ReportUrl "report URL built cleanly"
+Assert-False (Test-RebarUpstreamBuild "vodka-rdna" "vodka-rdna" "VGLALALA/vodka-rdna") "vodka-rdna repo is not Rebar upstream"

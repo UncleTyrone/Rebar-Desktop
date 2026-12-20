@@ -13,6 +13,14 @@ function Get-PortwatchRetiredRepos {
     @("trustno1-coder/VIctory-NVIDIA", "DexNom/VIctory")
 }
 
+function Test-RebarUpstreamBuild([string]$Key, [string]$Name, [string]$Repo) {
+    # Rebar tracks skuza-oss/vodka. A name that merely contains vodka, such as vodka-rdna, is a different build.
+    $repoNorm = ([string]$Repo).Trim().TrimEnd('/')
+    if ($repoNorm -match '(?i)(^|/)skuza-oss/vodka$') { return $true }
+    if ($repoNorm -ne "") { return $false }
+    return ($Key -ieq "vodka" -or $Name -ieq "vodka")
+}
+
 function ConvertFrom-PortwatchCommunityJson([string]$Json) {
     if ([string]::IsNullOrWhiteSpace($Json)) { throw "Empty PortWatch community JSON." }
     $root = $Json | ConvertFrom-Json
@@ -42,7 +50,7 @@ function ConvertFrom-PortwatchCommunityJson([string]$Json) {
             $reached = [string](Get-CatalogProp $lab "reached" "groundwork")
             $fps = [string](Get-CatalogProp $lab "fps" "")
             $rt = [string](Get-CatalogProp $lab "rt" "")
-            $isVodka = ($repo -imatch 'skuza-oss/vodka') -or ($name -imatch '\bvodka\b') -or ($prop.Name -imatch 'vodka')
+            $isVodka = Test-RebarUpstreamBuild ([string]$prop.Name) $name $repo
             $repoUrl = if ($repo -match '^https?://') { $repo } elseif ($repo -ne "") { "https://github.com/$repo" } else { "" }
             $ranked.Add([pscustomobject]@{
                 Key       = [string]$prop.Name
