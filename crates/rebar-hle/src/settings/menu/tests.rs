@@ -1031,6 +1031,17 @@ fn the_launchers_5x_and_6x_are_the_most_generated_not_an_unset_variable() {
     assert_eq!(opt.env.as_ref().map(|e| e.1), Some(3.0));
 }
 
+/// The launcher sends the mode's name (`native`). Unread, the saved `upscaler_mode` stayed in charge
+/// and the row kept saying Performance.
+#[test]
+fn the_launchers_upscaler_mode_names_fix_the_row() {
+    if !isolated(&[("REBAR_UPSCALER_SCALE", "Native")]) { return }
+    let s = open_menu();
+    let opts = crate::settings::options(&s.path, &s.file);
+    let opt = opts.iter().find(|o| o.def.key == "upscaler_mode").unwrap();
+    assert_eq!(opt.env.as_ref().map(|e| e.1), Some(1.0));
+}
+
 /// An environment pin hides "Applies", but not that nothing runs.
 #[test]
 fn a_pinned_generator_still_warns_when_it_is_not_loaded() {

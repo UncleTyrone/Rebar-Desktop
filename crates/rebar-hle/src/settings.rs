@@ -254,11 +254,11 @@ fn env(s: &Setting) -> Option<(String, f64)> {
     let var = s.env?;
     let text = std::env::var(var).ok()?;
     let value = match s.target {
-        Target::UpscalerScale => text
-            .trim()
-            .parse::<f64>()
-            .ok()
-            .filter(|v| (0.33..=1.0).contains(v)),
+        // The mode's name (`native`, `quality`, ...; what the launcher sends), or the scale itself.
+        Target::UpscalerScale => match s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(text.trim())) {
+            Some(c) => Some(c.value),
+            None => text.trim().parse::<f64>().ok().filter(|v| (0.33..=1.0).contains(v)),
+        },
         Target::Field { .. } => parse_frame_rate_env(&text),
         // One of the option's own values, by its text, or its number; off
         // also leaves the title's upscaler unhooked
