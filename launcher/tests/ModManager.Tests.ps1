@@ -76,6 +76,12 @@ try {
     $eqAsset = Get-ModReleaseAsset $eqMod
     Assert-Equal "ManualTransmission.asi" ([string]$eqAsset.Name) "the .asi is the main file, not the .ini"
     Assert-Equal 1 @($eqAsset.Companions).Count "the .ini rides along as a companion"
+    # A release with no config files (a zip, say) must not trip strict mode in the companion step.
+    $plainAsset = [pscustomobject]@{ Name = "Mod.zip"; Tag = "v1"; Url = "https://example.invalid/Mod.zip"; Sha256 = ""; Size = 1 }
+    Add-Member -InputObject $plainAsset -NotePropertyName Companions -NotePropertyValue @() -Force
+    Assert-Equal 0 @(Install-ModCompanionFiles $plainAsset $tmp).Count "an asset with an empty companion list installs nothing extra"
+    $bareAsset = [pscustomobject]@{ Name = "Mod.zip" }
+    Assert-Equal 0 @(Install-ModCompanionFiles $bareAsset $tmp).Count "an asset with no companion list installs nothing extra"
     $eqDir = [IO.Path]::Combine($tmp, "eqmods")
     [void][IO.Directory]::CreateDirectory($eqDir)
     $got = @(Install-ModCompanionFiles $eqAsset $eqDir)
@@ -86,6 +92,53 @@ try {
 } finally {
     Remove-Item function:Invoke-RestMethod, function:Invoke-WebRequest -ErrorAction SilentlyContinue
 }
+
+# Asset resolution on every host. Invoke-RestMethod hands back a JSON array as ONE object, so the mock does the same.
+function Invoke-RestMethod {
+    param($Uri, $Headers, $TimeoutSec, $ErrorAction)
+    if ($Uri -match '/releases/latest') { throw "404 Not Found" }
+    if ($Uri -match 'api\.github\.com') {
+        # a repo that only ever published pre-releases, one of which is a big Windows x86_64 package
+        return ,@(
+            [pscustomobject]@{ tag_name = "v2-beta"; draft = $false; prerelease = $true; assets = @(
+                [pscustomobject]@{ name = "Tool-v2-linux-x86_64.zip"; size = 5000000; browser_download_url = "https://example.invalid/linux.zip"; digest = "" }
+                [pscustomobject]@{ name = "Tool-v2-windows-x86_64.zip"; size = 1500000000; browser_download_url = "https://example.invalid/win.zip"; digest = "" }
+                [pscustomobject]@{ name = "Tool-v2-build-assets.zip"; size = 4000000; browser_download_url = "https://example.invalid/dev.zip"; digest = "" }
+            ) }
+        )
+    }
+    if ($Uri -match '/api/v1/repos/') {
+        return ,@([pscustomobject]@{ tag_name = "v1.0.0"; draft = $false; assets = @([pscustomobject]@{ name = "mod-1.0.0.zip"; size = 4000; browser_download_url = "https://example.invalid/g.zip" }) })
+    }
+    if ($Uri -match '/api/v4/projects/') {
+        return ,@([pscustomobject]@{ tag_name = "v1.0.1"; assets = [pscustomobject]@{ count = 2; sources = @(); links = @(
+            [pscustomobject]@{ name = "Release v1.0.1"; direct_asset_url = "https://gitlab.example/-/raw/main/release/Cool%20Mod%20v1.0.1.zip" }
+            [pscustomobject]@{ name = "Setup.exe"; direct_asset_url = "https://gitlab.example/Setup.exe" }
+        ) } })
+    }
+    throw "unexpected $Uri"
+}
+try {
+    $pre = Get-ModReleaseAsset ([pscustomobject]@{ Id = "t"; Repo = "o/tool"; Host = "github.com"; ApiType = "github"; AssetPattern = '(?i)\.(zip|dll|asi|luau)$' })
+    Assert-Equal "Tool-v2-windows-x86_64.zip" ([string]$pre.Name) "a pre-release-only repo resolves, x86_64 Windows builds and large packages included, dev bundles skipped"
+    $gt = Get-ModReleaseAsset ([pscustomobject]@{ Id = "t"; Repo = "o/mod"; Host = "codeberg.org"; ApiType = "gitea"; AssetPattern = '(?i)\.(zip|dll|asi|luau)$' })
+    Assert-Equal "mod-1.0.0.zip" ([string]$gt.Name) "Codeberg/Gitea releases resolve"
+    $gl = Get-ModReleaseAsset ([pscustomobject]@{ Id = "t"; Repo = "o/mod"; Host = "gitlab.com"; ApiType = "gitlab"; AssetPattern = '(?i)\.(zip|dll|asi|luau)$' })
+    Assert-Equal "Cool Mod v1.0.1.zip" ([string]$gl.Name) "GitLab releases resolve and take the file name from the link"
+    Assert-True (Test-ModAssetUsable "Mod-x64.zip" 100 "https://x") "x64 packages are usable"
+    Assert-False (Test-ModAssetUsable "Mod-x86.zip" 100 "https://x") "32-bit packages are skipped"
+    Assert-False (Test-ModAssetUsable "Mod.exe" 100 "https://x") "installers are not mod packages"
+} finally {
+    Remove-Item function:Invoke-RestMethod -ErrorAction SilentlyContinue
+}
+$pwCat = Build-UnifiedModsCatalog ([pscustomobject]@{ SnapshotOnly = $false; Mods = @(
+    [pscustomobject]@{ Id = "cb"; Name = "Cb"; Repo = "o/cb"; Host = "codeberg.org"; Category = "misc"; Summary = ""; Version = ""; Likes = 0; VodkaVerified = $false; VodkaLabel = ""; CanInstall = $false; ProjectUrl = "https://x" }
+    [pscustomobject]@{ Id = "gl"; Name = "Gl"; Repo = "o/gl"; Host = "gitlab.com"; Category = "misc"; Summary = ""; Version = ""; Likes = 0; VodkaVerified = $false; VodkaLabel = ""; CanInstall = $false; ProjectUrl = "https://x" }
+    [pscustomobject]@{ Id = "ot"; Name = "Ot"; Repo = "o/ot"; Host = "example.org"; Category = "misc"; Summary = ""; Version = ""; Likes = 0; VodkaVerified = $false; VodkaLabel = ""; CanInstall = $false; ProjectUrl = "https://x" }
+) }) @()
+Assert-Equal "direct" ([string](@($pwCat.Mods | Where-Object { $_.Id -eq "cb" })[0].InstallKind)) "Codeberg mods install in one click"
+Assert-Equal "direct" ([string](@($pwCat.Mods | Where-Object { $_.Id -eq "gl" })[0].InstallKind)) "GitLab mods install in one click"
+Assert-Equal "browser-watch" ([string](@($pwCat.Mods | Where-Object { $_.Id -eq "ot" })[0].InstallKind)) "unknown hosts still use the browser"
 
 # Curated mods, including the PortWatch Rich Presence bridge
 $curated = @(Get-CuratedModsCatalog)

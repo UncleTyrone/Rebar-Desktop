@@ -367,7 +367,8 @@ function Start-UiReleaseNotesLoad($App, [switch]$Force) {
 param()
 $uri = "https://api.github.com/repos/$(Get-RebarUpdateRepo)/releases?per_page=15"
 $headers = @{ "User-Agent" = (Get-RebarUpdateUserAgent); "Accept" = "application/vnd.github+json" }
-[pscustomobject]@{ Releases = @(Invoke-RestMethod -Uri $uri -Headers $headers -TimeoutSec 12 -ErrorAction Stop) }
+$rels = Invoke-RestMethod -Uri $uri -Headers $headers -TimeoutSec 12 -ErrorAction Stop
+[pscustomobject]@{ Releases = @($rels) }
 '@
     [void](Start-UiJob $App "release-notes" $script @() "Complete-UiReleaseNotesLoad")
 }

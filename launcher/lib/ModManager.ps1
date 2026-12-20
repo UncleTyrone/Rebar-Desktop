@@ -1001,8 +1001,9 @@ function Install-ViceHookPrerequisite([string]$TargetModsDir) {
     # Kerosene larp releases ship the verified ViceHook.dll alongside Kerosene.asi
     $ua = @{ "User-Agent" = (Get-RebarUpdateUserAgent); "Accept" = "application/vnd.github+json" }
     $rels = $null
-    try { $rels = @(Invoke-RestMethod -Uri "https://api.github.com/repos/ACDevkit/Kerosene/releases?per_page=10" -Headers $ua -TimeoutSec 20 -ErrorAction Stop) }
-    catch { $rels = @(Invoke-RestMethod -Uri "https://git.kerosene.gg/api/v1/repos/ACDevKit/Kerosene/releases?limit=10" -Headers $ua -TimeoutSec 20 -ErrorAction Stop) }
+    # Assign first: wrapping the call in @() would nest the whole JSON array as a single element.
+    try { $rels = Invoke-RestMethod -Uri "https://api.github.com/repos/ACDevkit/Kerosene/releases?per_page=10" -Headers $ua -TimeoutSec 20 -ErrorAction Stop }
+    catch { $rels = Invoke-RestMethod -Uri "https://git.kerosene.gg/api/v1/repos/ACDevKit/Kerosene/releases?limit=10" -Headers $ua -TimeoutSec 20 -ErrorAction Stop }
 
     $zipUrl = ""; $tag = ""
     foreach ($rel in @($rels)) {
@@ -1445,7 +1446,7 @@ function Build-UnifiedModsCatalog($PortwatchCatalog = $null, $Gta6Mods = @()) {
                 Name            = $pm.Name
                 Repo            = $pm.Repo
                 Host            = $pm.Host
-                ApiType         = $(if ($pm.Host -eq "github.com") { "github" } else { "external" })
+                ApiType         = $(switch ([string]$pm.Host) { "github.com" { "github" } "gitlab.com" { "gitlab" } "codeberg.org" { "gitea" } "codefloe.com" { "gitea" } default { "external" } })
                 AssetPattern    = '(?i)\.(zip|dll|asi|luau)$'
                 Source          = "portwatch"
                 SourceLabel     = "PortWatch"
@@ -1460,7 +1461,7 @@ function Build-UnifiedModsCatalog($PortwatchCatalog = $null, $Gta6Mods = @()) {
                 TargetKind      = "mods"
                 ModifiesGameDir = $false
                 LocksWeatherFix = $false
-                InstallKind     = $(if ([bool]$pm.CanInstall) { "direct" } else { "browser-watch" })
+                InstallKind     = $(if ([bool]$pm.CanInstall -or @("gitlab.com","codeberg.org","codefloe.com") -contains [string]$pm.Host) { "direct" } else { "browser-watch" })
                 ProjectUrl      = [string]$pm.ProjectUrl
                 WpId            = 0
             }
@@ -1563,15 +1564,16 @@ function Get-PortwatchGitHubAssets([string]$Repo, [bool]$IncludePrerelease = $fa
         } catch { $rel = $null }
     }
     if ($null -eq $rel) {
-        $rels = @(Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases?per_page=10" -Headers $headers -TimeoutSec 15 -ErrorAction Stop)
-        foreach ($cand in $rels) {
+        # Assign first: wrapping the call in @() would nest the whole JSON array as a single element, hiding every release.
+        $rels = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases?per_page=10" -Headers $headers -TimeoutSec 15 -ErrorAction Stop
+        foreach ($cand in @($rels)) {
             if ([bool](Get-CatalogProp $cand "draft" $false)) { continue }
             if (-not $IncludePrerelease -and [bool](Get-CatalogProp $cand "prerelease" $false)) { continue }
             if (@(Get-CatalogProp $cand "assets" @()).Count -gt 0) { $rel = $cand; break }
         }
-        if ($null -eq $rel -and $rels.Count -gt 0) {
+        if ($null -eq $rel -and @($rels).Count -gt 0) {
             # Fallback to newest non-draft prerelease with assets when repo only ships prereleases
-            foreach ($cand in $rels) {
+            foreach ($cand in @($rels)) {
                 if ([bool](Get-CatalogProp $cand "draft" $false)) { continue }
                 if (@(Get-CatalogProp $cand "assets" @()).Count -gt 0) { $rel = $cand; break }
             }
@@ -1582,40 +1584,82 @@ function Get-PortwatchGitHubAssets([string]$Repo, [bool]$IncludePrerelease = $fa
     $out = New-Object System.Collections.Generic.List[object]
     foreach ($a in @(Get-CatalogProp $rel "assets" @())) {
         $name = [string](Get-CatalogProp $a "name" "")
-        $ext = [IO.Path]::GetExtension($name).ToLowerInvariant()
-        if (@(".zip", ".dll", ".asi", ".luau", ".ini", ".cfg", ".toml") -notcontains $ext) { continue }
-        if ($name -match '(?i)(?:^|[-_.])(sdk|linux|macos|android|ps5|arm64|win32|x86|source|sources|src|symbols|debug|developer)(?:[-_.]|$)') { continue }
         $digest = [string](Get-CatalogProp $a "digest" "")
         $sha = if ($digest -match '(?i)^sha256:([0-9a-f]{64})$') { $Matches[1].ToLowerInvariant() } else { "" }
         $url = [string](Get-CatalogProp $a "browser_download_url" "")
         $size = [long](Get-CatalogProp $a "size" 0)
-        if ($url -eq "" -or $size -le 0 -or $size -gt 134217728) { continue }
+        if (-not (Test-ModAssetUsable $name $size $url)) { continue }
         $out.Add([pscustomobject]@{ Repo = $Repo; Tag = $tag; Name = $name; Size = $size; Sha256 = $sha; Url = $url })
     }
     $out.ToArray()
 }
 
+# One rule for every host: only Windows-usable mod packages, no tooling/source/other-platform builds, a sane size.
+function Test-ModAssetUsable([string]$Name, [long]$Size, [string]$Url) {
+    $ext = [IO.Path]::GetExtension($Name).ToLowerInvariant()
+    if (@(".zip", ".dll", ".asi", ".luau", ".ini", ".cfg", ".toml") -notcontains $ext) { return $false }
+    if ($Name -match '(?i)(?:^|[-_.])(sdk|linux|macos|android|ps5|arm64|win32|x86(?!_?64)|source|sources|src|symbols|debug|developer|build-assets)(?:[-_.]|$)') { return $false }
+    if ($Url -eq "" -or $Size -le 0 -or $Size -gt 2147483648) { return $false }
+    $true
+}
+
+# Gitea / Forgejo hosts (Codeberg, Codefloe): newest published release that carries a usable package.
 function Get-GiteaReleaseAssets([string]$HostName, [string]$Repo) {
+    if ($HostName -notmatch '^[a-zA-Z0-9][a-zA-Z0-9.-]*$') { throw "Invalid host '$HostName'." }
+    if ($Repo -notmatch '^[a-zA-Z0-9][a-zA-Z0-9._-]*/[a-zA-Z0-9_][a-zA-Z0-9._-]*$') { throw "Invalid repository '$Repo'." }
     $headers = @{ "User-Agent" = (Get-RebarUpdateUserAgent) }
-    $rel = Invoke-RestMethod -Uri "https://$HostName/api/v1/repos/$Repo/releases/latest" -Headers $headers -TimeoutSec 15 -ErrorAction Stop
-    $tag = [string](Get-CatalogProp $rel "tag_name" "")
-    $out = New-Object System.Collections.Generic.List[object]
-    foreach ($a in @(Get-CatalogProp $rel "assets" @())) {
-        $name = [string](Get-CatalogProp $a "name" "")
-        $ext = [IO.Path]::GetExtension($name).ToLowerInvariant()
-        if (@(".zip", ".dll", ".asi", ".luau", ".ini", ".cfg", ".toml") -notcontains $ext) { continue }
-        $url = [string](Get-CatalogProp $a "browser_download_url" "")
-        if ($url -eq "") { continue }
-        $out.Add([pscustomobject]@{ Repo = $Repo; Tag = $tag; Name = $name; Size = [long](Get-CatalogProp $a "size" 0); Sha256 = ""; Url = $url })
+    $rels = Invoke-RestMethod -Uri "https://$HostName/api/v1/repos/$Repo/releases?limit=10" -Headers $headers -TimeoutSec 15 -ErrorAction Stop
+    foreach ($rel in @($rels)) {
+        if ([bool](Get-CatalogProp $rel "draft" $false)) { continue }
+        $tag = [string](Get-CatalogProp $rel "tag_name" "")
+        $out = New-Object System.Collections.Generic.List[object]
+        foreach ($a in @(Get-CatalogProp $rel "assets" @())) {
+            $name = [string](Get-CatalogProp $a "name" "")
+            $url = [string](Get-CatalogProp $a "browser_download_url" "")
+            $size = [long](Get-CatalogProp $a "size" 0)
+            if (-not (Test-ModAssetUsable $name $size $url)) { continue }
+            $out.Add([pscustomobject]@{ Repo = $Repo; Tag = $tag; Name = $name; Size = $size; Sha256 = ""; Url = $url })
+        }
+        if ($out.Count -gt 0) { return $out.ToArray() }
     }
-    $out.ToArray()
+    @()
+}
+
+# GitLab: a release lists its packages as asset links (the file name is in the link URL when the link has a title).
+function Get-GitLabReleaseAssets([string]$HostName, [string]$Repo) {
+    if ($HostName -notmatch '^[a-zA-Z0-9][a-zA-Z0-9.-]*$') { throw "Invalid host '$HostName'." }
+    if ($Repo -notmatch '^[a-zA-Z0-9][a-zA-Z0-9._/-]*$') { throw "Invalid repository '$Repo'." }
+    $headers = @{ "User-Agent" = (Get-RebarUpdateUserAgent) }
+    $id = [Uri]::EscapeDataString($Repo)
+    $rels = Invoke-RestMethod -Uri "https://$HostName/api/v4/projects/$id/releases?per_page=10" -Headers $headers -TimeoutSec 15 -ErrorAction Stop
+    foreach ($rel in @($rels)) {
+        $tag = [string](Get-CatalogProp $rel "tag_name" "")
+        $assetsObj = Get-CatalogProp $rel "assets" $null
+        $out = New-Object System.Collections.Generic.List[object]
+        foreach ($l in @(Get-CatalogProp $assetsObj "links" @())) {
+            if ($null -eq $l) { continue }
+            $url = [string](Get-CatalogProp $l "direct_asset_url" "")
+            if ($url -eq "") { $url = [string](Get-CatalogProp $l "url" "") }
+            if ($url -notmatch '^https://') { continue }
+            $name = [string](Get-CatalogProp $l "name" "")
+            $leaf = [IO.Path]::GetFileName(([Uri]$url).AbsolutePath)
+            if ([IO.Path]::GetExtension($name) -eq "" -or $name -match '\s') { $name = [Uri]::UnescapeDataString($leaf) }
+            if (-not (Test-ModAssetUsable $name 1 $url)) { continue }
+            # GitLab links carry no size; the download itself is size-checked by the installer.
+            $out.Add([pscustomobject]@{ Repo = $Repo; Tag = $tag; Name = $name; Size = 1; Sha256 = ""; Url = $url })
+        }
+        if ($out.Count -gt 0) { return $out.ToArray() }
+    }
+    @()
 }
 
 function Get-ModReleaseAsset($Mod) {
     $apiType = [string](Get-CatalogProp $Mod "ApiType" "github")
     $pat = [string](Get-CatalogProp $Mod "AssetPattern" '(?i)\.(zip|dll|asi|luau)$')
     $assets = @()
-    if ($apiType -eq "gitea") {
+    if ($apiType -eq "gitlab") {
+        $assets = @(Get-GitLabReleaseAssets ([string]$Mod.Host) ([string]$Mod.Repo))
+    } elseif ($apiType -eq "gitea") {
         $assets = @(Get-GiteaReleaseAssets ([string]$Mod.Host) ([string]$Mod.Repo))
     } elseif ($apiType -eq "kerosene") {
         try { $assets = @(Get-PortwatchGitHubAssets ([string]$Mod.Repo) $true) }
@@ -1648,7 +1692,9 @@ function Get-ModReleaseAsset($Mod) {
 # A file the user already has is kept (it may hold their settings); it still joins the mod's manifest.
 function Install-ModCompanionFiles($Asset, [string]$TargetDir) {
     $done = New-Object System.Collections.Generic.List[string]
-    foreach ($c in @($Asset.Companions)) {
+    $list = if ($null -ne $Asset -and $Asset.PSObject.Properties["Companions"]) { @($Asset.Companions) } else { @() }
+    foreach ($c in $list) {
+        if ($null -eq $c) { continue }   # a release with no config files carries an empty list, which reads back as one $null
         $leaf = [IO.Path]::GetFileName([string]$c.Name)
         if ($leaf -eq "" -or -not (Test-SafeZipEntryName $leaf $false)) { continue }
         $dest = [IO.Path]::Combine($TargetDir, $leaf)
@@ -2804,7 +2850,8 @@ if ($null -eq $asset) {
 }
 $tmp = [IO.Path]::Combine([IO.Path]::GetTempPath(), "rebar-moddl-" + [Guid]::NewGuid().ToString("N") + [IO.Path]::GetExtension($asset.Name))
 try {
-    Invoke-WebRequest -Uri $asset.Url -OutFile $tmp -Headers @{ "User-Agent" = (Get-RebarUpdateUserAgent) } -UseBasicParsing -TimeoutSec 120 -ErrorAction Stop
+    $ProgressPreference = "SilentlyContinue"   # the progress bar makes a large download many times slower
+    Invoke-WebRequest -Uri $asset.Url -OutFile $tmp -Headers @{ "User-Agent" = (Get-RebarUpdateUserAgent) } -UseBasicParsing -TimeoutSec 3600 -ErrorAction Stop
     $target = switch ([string]$Mod.TargetKind) {
         "plugins" { Get-RebarPluginsStoreDir }
         "gamedir" { $GameDir }
@@ -2840,7 +2887,7 @@ function Complete-UiCatalogModInstall($App, $Result, [string]$ErrorText) {
         if ([bool]$Result.FallbackBrowser -and [string]$Result.Mod.ProjectUrl -match '^https?://') {
             try { [void][Diagnostics.Process]::Start([string]$Result.Mod.ProjectUrl) } catch { }
             Start-ModDownloadsWatch $App $Result.Mod
-            Set-Status $App "No direct asset found; opened $($Result.Mod.Name) in browser and watching Downloads." "info"
+            Set-Status $App "$($Result.Mod.Name) has no one-click package (a standalone app, source only, or no release yet). Opened its page; a mod you download there installs automatically." "info"
         } else {
             Set-Status $App "Install failed: $($Result.Message)" "bad"
         }
