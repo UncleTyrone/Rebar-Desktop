@@ -1,3 +1,4 @@
 # The owner's original launcher screenshots (unblurred paths and hardware): never committed.
-# scripts/build/readme-art.py makes the README's copies in readme/ from them.
+# scripts/build/readme-art.py makes the README's hero in readme/ from Launcher_Intro.png; the launcher gallery
+# (readme/launcher-*.jpg) comes from scripts/build/launcher-shots.ps1 and launcher-gallery.py instead.
 /Launcher_*.png
