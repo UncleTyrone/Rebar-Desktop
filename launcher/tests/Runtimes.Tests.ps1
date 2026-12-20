@@ -35,7 +35,7 @@ try {
 
     # ------------------------------------------------------------ beside rebar.exe: found by rebar.exe itself
     New-Stub (Join-Path $exeDir "dlss\nvngx_dlss.dll")
-    New-Stub (Join-Path $exeDir "dlss\sl.interposer.dll")
+    New-Stub (Join-Path $exeDir "streamline\sl.interposer.dll")
     New-Stub (Join-Path $exeDir "fsr\amd_fidelityfx_dx12.dll")
     New-Stub (Join-Path $exeDir "D3D12\D3D12Core.dll")
     New-Stub (Join-Path $exeDir "shader-replace\a.bin")
@@ -66,7 +66,7 @@ try {
     Assert-Equal (Join-Path $homeDir "dlss") $auto["REBAR_DLSS_PATH"] "a dlss\ under %LOCALAPPDATA%\rebar sets REBAR_DLSS_PATH"
     Assert-Equal (Join-Path $homeDir "fsr") $auto["REBAR_FSR_PATH"] "an fsr\ there sets REBAR_FSR_PATH"
     Assert-Equal (Join-Path $homeDir "shader-replace") $auto["REBAR_SHADER_REPLACE"] "a shader-replace\ there sets REBAR_SHADER_REPLACE"
-    Assert-True (-not $auto.Contains("REBAR_STREAMLINE_DIR")) "Streamline found in the DLSS folder needs no switch of its own (rebar.exe reads REBAR_DLSS_PATH)"
+    Assert-Equal (Join-Path $homeDir "dlss") $auto["REBAR_STREAMLINE_DIR"] "Streamline found in the DLSS folder gets REBAR_STREAMLINE_DIR (rebar.exe reads only that, else <exe>\streamline)"
     Assert-True (-not $auto.Contains("REBAR_AGILITY") -and -not $auto.Contains("REBAR_MFG_UNLOCKER")) "no switch exists for the Agility SDK, and none is invented for the MFG unlocker"
     $missing2 = @($st.Missing | ForEach-Object { [string]$_.Id })
     Assert-True (($missing2 -contains "d3d12") -and ($missing2 -contains "mfg") -and ($missing2 -contains "sdl")) "the Agility SDK, SDL3 (beside rebar.exe only) and the unlocker stay missing"

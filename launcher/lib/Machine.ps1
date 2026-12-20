@@ -757,9 +757,12 @@ function Get-RuntimeSdkStatus {
         [pscustomobject]@{ Dir = (& $setValue "REBAR_DLSS_PATH"); Label = "REBAR_DLSS_PATH" }
         [pscustomobject]@{ Dir = [string]$items[0].Where; Label = "the DLSS folder" }
         [pscustomobject]@{ Dir = (& $homeDir "streamline"); Label = "%LOCALAPPDATA%\rebar\streamline" }) "sl.interposer.dll" "REBAR_STREAMLINE_DIR" ""
-    # Streamline beside rebar.exe is found by rebar.exe itself: no switch for it.
+    # Only a streamline\ folder beside rebar.exe is found by rebar.exe itself (it reads REBAR_STREAMLINE_DIR, else
+    # <exe>\streamline, and nothing else: not <exe>\dlss and not REBAR_DLSS_PATH, whatever the docs say). Streamline found
+    # anywhere else, the DLSS folder included, needs REBAR_STREAMLINE_DIR set for the launch, or the game
+    # reports "DLSS frame generation is not installed".
     $sl = $items[$items.Count - 1]
-    if ($null -ne $sl.AutoEnv -and ($sl.Source -like "beside rebar.exe*" -or $sl.Source -eq "REBAR_DLSS_PATH" -or $sl.Source -eq "the DLSS folder")) { $sl.AutoEnv = $null; $sl.Note = "found: $($sl.Where) ($($sl.Source))" }
+    if ($null -ne $sl.AutoEnv -and $sl.Source -eq "beside rebar.exe (streamline)") { $sl.AutoEnv = $null; $sl.Note = "found: $($sl.Where) ($($sl.Source))" }
     $fsrExtra = @(
         [pscustomobject]@{ Dir = [string]$FidelityFxDir; Label = "the FSR folder in Settings" }
         [pscustomobject]@{ Dir = (& $homeDir "fsr"); Label = "%LOCALAPPDATA%\rebar\fsr" }
