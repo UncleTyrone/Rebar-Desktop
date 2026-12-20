@@ -26,10 +26,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.event_name == 'release' && format('mirror-release-{0}', github.event.release.tag_name) || 'mirror' }}
-  cancel-in-progress: false
-
 env:
   MIRROR_URL: https://git.gtahub.st/UncleTyrone/rebar-main.git
   MIRROR_API: https://git.gtahub.st/api/v1/repos/UncleTyrone/rebar-main
@@ -37,6 +33,11 @@ env:
 jobs:
   mirror-git:
     name: Mirror branches and tags
+    # One branch-and-tag push at a time, whatever started it (a push, a tag, a published release, a
+    # manual run): two at once made the mirror refuse the second with "incorrect old value provided".
+    concurrency:
+      group: mirror-git
+      cancel-in-progress: false
     if: github.repository == 'UncleTyrone/rebar-main'
     runs-on: ubuntu-latest
     steps:
@@ -55,7 +56,8 @@ jobs:
             echo "GTAHUB_TOKEN is not set; skipping the GTAHub mirror."
             exit 0
           fi
-          git fetch origin --tags '+refs/heads/*:refs/remotes/origin/*'
+          # --force: a tag that moved on GitHub since this run started is taken as it is now, not as it was.
+          git fetch --force origin --tags '+refs/heads/*:refs/remotes/origin/*'
           auth=( -c "http.extraHeader=Authorization: token ${TOKEN}" )
           for b in main amd-test linux-test; do
             if git show-ref --verify --quiet "refs/remotes/origin/$b"; then
@@ -66,6 +68,9 @@ jobs:
 
   mirror-release:
     name: Mirror GitHub release
+    concurrency:
+      group: mirror-release-${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
+      cancel-in-progress: false
     needs: mirror-git
     if: >-
       github.repository == 'UncleTyrone/rebar-main' &&
