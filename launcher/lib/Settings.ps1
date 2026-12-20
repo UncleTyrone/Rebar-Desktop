@@ -1363,6 +1363,9 @@ function Get-SwitchChoiceSpec {
             (& $c "0" "Keep shape (black bars)"), (& $c "1" "Stretch to fill"))
         REBAR_BORDERLESS_STRETCH = & $s "In borderless mode under Wine (or when set), stretch the picture to fill the monitor instead of letterboxing." "letterbox (except Wine)" @(
             (& $c "1" "Stretch to fill" "on,true,yes"))
+        REBAR_BORDERLESS_COMPOSED = & $s "In borderless mode, keep the window one pixel short of the monitor so Windows keeps compositing it (Composed Flip) instead of handing the screen straight to the game (Independent Flip). Try this if the screen goes gray, the monitors drop out or the PC freezes for a while when the game starts in borderless, most often with frame generation or HDR. The taskbar shows along the bottom row and the picture loses one row." "off (the window covers the monitor exactly)" @(
+            (& $c "1" "Keep compositing (safer)" "on,true,yes"))
+        REBAR_BORDERLESS_EXACT = & $s "In borderless mode, always cover the whole monitor, even with Keep compositing, Never tear or a picture larger than the monitor." "off" @($off, $on)
         REBAR_ULTRAWIDE = & $s "Native ultrawide camera and HUD aspect scaling for 21:9 and 32:9 monitors." "off" @($off, $on)
         REBAR_DARK_TITLE = & $s "The colour of the window's title bar." "follow Windows" @(
             (& $c "auto" "Follow Windows"), (& $c "1" "Dark"), (& $c "0" "Light"))
@@ -1673,6 +1676,7 @@ function Get-SwitchRowNames {
     # Plain names for the Game Settings rows whose switch name reads badly as words.
     @{
         REBAR_NO_TEARING = "Tearing"; REBAR_STRETCH = "Picture shape"; REBAR_BORDERLESS_STRETCH = "Borderless stretch"
+        REBAR_BORDERLESS_COMPOSED = "Borderless: keep compositing"; REBAR_BORDERLESS_EXACT = "Borderless: cover exactly"
         REBAR_ULTRAWIDE = "Ultrawide"; REBAR_DARK_TITLE = "Title bar"
         REBAR_UPSCALER_SCALE = "Upscaler quality"; REBAR_FSR_AUTO_EXPOSURE = "FSR auto exposure"
         REBAR_SHARPENER = "Sharpening filter"; REBAR_RR = "Ray Reconstruction"; REBAR_RR_PRESET = "Ray Reconstruction preset"
