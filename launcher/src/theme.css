@@ -41,6 +41,24 @@
   --danger: #f87171;
 }
 
+:root[data-theme="rebar"] {
+  color-scheme: dark;
+  --bg: #110d1c;
+  --bg-elevated: #181228;
+  --surface: #231a38;
+  --surface-hover: #2c2145;
+  --border: #3a2b52;
+  --border-strong: #5a4578;
+  --fg: #e8e2f4;
+  --fg-muted: #c6beda;
+  --fg-subtle: #9288ac;
+  --accent: #ff4fa3;
+  --accent-fg: #110d1c;
+  --ok: #5cffb8;
+  --warn: #ffb85c;
+  --danger: #ff6e8c;
+}
+
 :root[data-theme="obsidian"] {
   color-scheme: dark;
   --bg: #0c0c0c;

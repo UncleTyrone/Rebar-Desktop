@@ -117,7 +117,7 @@ The F10 unit tests set `REBAR_TEST_F10_CONTROLS_CHILD` to the parent test proces
 | `REBAR_AIM_VIGNETTE` | `0`, `1` | `1` (on) | Toggles aim-down-sights vignette (`0` disables). |
 | `REBAR_DARK_EDGES` | `0`, `1` | `1` (on) | Toggles post-process dark edges pass (`0` disables). |
 | `REBAR_HEAT_HAZE` | `0`, `1` | `1` (on) | Toggles heat-haze distortion effect (`0` disables). |
-| `REBAR_OVERLAY_THEME` | `ember`, `obsidian`, `paper`, `vice`, `ocean`, `leonida`, `zinc`, `chalk`, `ink` | `ember` | Colour theme for the in-game F9 / F10 overlay. |
+| `REBAR_OVERLAY_THEME` | `rebar`, `ember`, `obsidian`, `paper`, `vice`, `ocean`, `leonida`, `zinc`, `chalk`, `ink` | `rebar` | Colour theme for the in-game F9 / F10 overlay. `rebar` is the launcher's own colours. |
 | `REBAR_HUD_PLACEMENT` | `centered`, `screen edges` | `centered` | Experimental radar placement on native ultrawide output. |
 | `REBAR_HUD_SCALE` | `50%`, `75%`, `100%`, `125%`, `150%` | `100%` | Experimental radar size, anchored at the bottom left. |
 | `REBAR_PANEL_SCALE` | Any unsigned integer; clamped to `50`–`200` | `100` | Panel scale percentage. The environment override accepts any unsigned integer and clamps it to 50–200; invalid or missing values use 100. The F10 menu offers presets from 50 to 150 in steps of 10. |

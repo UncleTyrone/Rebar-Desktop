@@ -566,7 +566,7 @@ function Get-LauncherDefaultSwitches {
         REBAR_RT                  = "hardware"
         REBAR_LAZY_PIPELINES      = "0"
         REBAR_ULTRAWIDE           = "0"
-        REBAR_OVERLAY_THEME       = "ember"
+        REBAR_OVERLAY_THEME       = "rebar"
         REBAR_DS_TRIGGER_STRENGTH = "strong"
     }
 }
@@ -1441,8 +1441,8 @@ function Get-SwitchChoiceSpec {
             (& $c "0" "Off" "off,false,no"), (& $c "1" "On" "on,true,yes"))
         REBAR_HEAT_HAZE = & $s "Heat shimmer distortion in early composite and scattering. Off skips it while keeping sky/atmosphere." "on" @(
             (& $c "0" "Off" "off,false,no"), (& $c "1" "On" "on,true,yes"))
-        REBAR_OVERLAY_THEME = & $s "Colour theme of the in-game F9 / F10 overlay." "ember" @(
-            (& $c "ember" "Ember"), (& $c "obsidian" "Obsidian"), (& $c "paper" "Paper"), (& $c "vice" "Vice"),
+        REBAR_OVERLAY_THEME = & $s "Colour theme of the in-game F9 / F10 overlay." "rebar" @(
+            (& $c "rebar" "Rebar (the launcher's colours)"), (& $c "ember" "Ember"), (& $c "obsidian" "Obsidian"), (& $c "paper" "Paper"), (& $c "vice" "Vice"),
             (& $c "ocean" "Ocean"), (& $c "leonida" "Leonida"), (& $c "zinc" "Zinc"), (& $c "chalk" "Chalk"), (& $c "ink" "Ink"))
         REBAR_PANEL_POSITION = & $s "Which corner of the screen shows the F9 performance overlay." "top left" @(
             (& $c "top-left" "Top left"), (& $c "top-right" "Top right"), (& $c "bottom-left" "Bottom left"), (& $c "bottom-right" "Bottom right"))
