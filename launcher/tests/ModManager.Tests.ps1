@@ -341,6 +341,15 @@ try {
     Sync-RebarManagedMods $nextExe
     Assert-True ([IO.File]::Exists([IO.Path]::Combine($nextDir, "mods", "loose-mod.asi"))) "a loose .asi in Rebar\mods is copied into the build's mods folder"
     Assert-True ([IO.File]::Exists([IO.Path]::Combine($nextDir, "mods", "loose-mod.ini"))) "and so is its .ini"
+    # Saving in the config editor updates the build's copy at once.
+    [void](Save-ModIniFile ([IO.Path]::Combine($modsRootDir, "loose-mod.ini")) "Gear = 7" $nextExe)
+    Assert-Equal "Gear = 7" ([IO.File]::ReadAllText([IO.Path]::Combine($nextDir, "mods", "loose-mod.ini"))) "an .ini saved in the editor is mirrored into the build's mods folder"
+    [IO.File]::WriteAllText([IO.Path]::Combine((Get-RebarScriptsStoreDir), "tune.ini"), "A = 1")
+    Sync-RebarManagedMods $nextExe
+    [void](Save-ModIniFile ([IO.Path]::Combine((Get-RebarScriptsStoreDir), "tune.ini")) "A = 2" $nextExe)
+    Assert-Equal "A = 2" ([IO.File]::ReadAllText([IO.Path]::Combine($nextDir, "scripts", "tune.ini"))) "an .ini in scripts is mirrored into the build's scripts folder"
+    Assert-Equal "" (Copy-ModIniToBuild ([IO.Path]::Combine($nextDir, "mods", "loose-mod.ini")) $nextExe) "a file already inside the build is left alone"
+    [IO.File]::Delete([IO.Path]::Combine((Get-RebarScriptsStoreDir), "tune.ini"))
     # Removing a mod from Rebar\mods removes the copy; a file the user adds to the build is taken into Rebar\mods.
     [IO.File]::Delete([IO.Path]::Combine($modsRootDir, "loose-mod.asi"))
     [IO.File]::Delete([IO.Path]::Combine($modsRootDir, "loose-mod.ini"))

@@ -1696,12 +1696,47 @@ function Get-ModIniFiles([string]$Exe, [string]$ExtraModsDir = "") {
     $found.ToArray()
 }
 
-function Save-ModIniFile([string]$Path, [string]$Contents) {
+function Copy-ModIniToBuild([string]$Path, [string]$Exe) {
+    # The build folder keeps its own copy of Rebar\mods (see Sync-RebarModClone). An .ini saved in Rebar\mods
+    # is written to the same place in that copy at once, so the build does not wait for the next sync.
+    # Returns the copy's path, or "" when there is none to update.
+    if ([string]::IsNullOrWhiteSpace($Path) -or [string]::IsNullOrWhiteSpace($Exe) -or -not [IO.File]::Exists($Exe)) { return "" }
+    try {
+        $exeDir = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($Exe)).TrimEnd('\')
+        $full = [IO.Path]::GetFullPath($Path)
+        if ($full.StartsWith($exeDir + "\", [StringComparison]::OrdinalIgnoreCase)) { return "" }
+        $pairs = @(
+            @{ Store = (Get-RebarPluginsStoreDir); Dest = "plugins" }
+            @{ Store = (Get-RebarProfilesStoreDir); Dest = "profiles" }
+            @{ Store = (Get-RebarScriptsStoreDir); Dest = "scripts" }
+        )
+        $rel = ""; $destDir = ""
+        foreach ($p in $pairs) {
+            $root = [IO.Path]::GetFullPath([string]$p.Store).TrimEnd('\')
+            if ($full.StartsWith($root + "\", [StringComparison]::OrdinalIgnoreCase)) {
+                $rel = $full.Substring($root.Length + 1); $destDir = [string]$p.Dest; break
+            }
+        }
+        if ($destDir -eq "") {
+            $modsRoot = [IO.Path]::GetFullPath((Get-RebarModsRoot)).TrimEnd('\')
+            if (-not [string]::Equals([IO.Path]::GetDirectoryName($full), $modsRoot, [StringComparison]::OrdinalIgnoreCase)) { return "" }
+            $rel = [IO.Path]::GetFileName($full); $destDir = "mods"
+        }
+        $folder = [IO.Path]::Combine($exeDir, $destDir)
+        if (Test-IsLinkedPath $folder) { return "" }   # an older link: it already is the same file
+        $dest = [IO.Path]::Combine($folder, $rel)
+        if (Copy-RebarModFile $full $dest) { return $dest }
+    } catch { }
+    ""
+}
+
+function Save-ModIniFile([string]$Path, [string]$Contents, [string]$Exe = "") {
     if ([string]::IsNullOrWhiteSpace($Path)) { throw "No config file selected." }
     if ([IO.Path]::GetExtension($Path).ToLowerInvariant() -ne ".ini") { throw "Only .ini files can be saved in the config editor." }
     $tmp = "$Path.tmp-$PID"
     [IO.File]::WriteAllText($tmp, $Contents, (New-Object System.Text.UTF8Encoding $false))
     if ([IO.File]::Exists($Path)) { [IO.File]::Replace($tmp, $Path, [NullString]::Value) } else { [IO.File]::Move($tmp, $Path) }
+    [void](Copy-ModIniToBuild $Path $Exe)
     $Path
 }
 
@@ -2240,7 +2275,7 @@ function Invoke-UiModsIniSave($App, $Control, $Info) {
         } else {
             [string]$App.El.ModsIniEditor.Text
         }
-        [void](Save-ModIniFile $p $text)
+        [void](Save-ModIniFile $p $text ([string]$App.Settings.Exe))
         $App.ModsIniOriginalText = $text
         if ($App.El.ContainsKey("ModsIniEditor")) { $App.El.ModsIniEditor.Text = $text }
         Set-Status $App "Saved $([IO.Path]::GetFileName($p))." "ok"
