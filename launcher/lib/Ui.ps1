@@ -218,15 +218,18 @@ function New-RebarDialogWindow {
         [void]$n.ButtonRow.Children.Add($b)
     }
     # Primary Background={DynamicResource Sunset} - dialog Theme copy is static until flows start.
-    # -DeferFlows: the flowing accent starts once the dialog has settled (Show-RebarDialogWindow), so the
-    # appear animation is the only thing moving.
-    if (-not $DeferFlows) { Start-UiDialogAccentFlows $app $n.Root }
+    # -DeferFlows: the flowing accent is made ready now (before the dialog is shown, so it never appears
+    # static) but only starts moving once the dialog has settled (Show-RebarDialogWindow releases
+    # Held), so the appear animation is the only thing moving until then.
+    $held = $null
+    if ($DeferFlows -and $null -ne $app) { $held = Invoke-UiWithHeldAnimations $app { Start-UiDialogAccentFlows $app $n.Root } }
+    else { Start-UiDialogAccentFlows $app $n.Root }
     $dlg.Root.Tag = $Buttons[$Buttons.Count - 1]
     $dlg.Root.add_KeyDown({ param($s, $e) if ($e.Key -eq [System.Windows.Input.Key]::Escape) { $s.Close() } })
     $n.Root.add_MouseLeftButtonDown({
             try { [System.Windows.Window]::GetWindow($this).DragMove() } catch [System.InvalidOperationException] { }   # the button was already up
         })
-    [pscustomobject]@{ Window = $dlg.Root; Root = $dlg.Names.Root; Names = $n }
+    [pscustomobject]@{ Window = $dlg.Root; Root = $dlg.Names.Root; Names = $n; Held = $held }
 }
 
 function Get-DialogQueueState($App) {
@@ -335,6 +338,7 @@ function Show-RebarDialogWindow {
         $cache.EnableClearType = $false
         $cache.SnapsToDevicePixels = $true
         $dlg.Window.Content.CacheMode = $cache
+        $heldFlows = $dlg.Held
         $dlg.Window.add_ContentRendered({
                 param($s, $e)
                 $root = $s.Content
@@ -352,17 +356,17 @@ function Show-RebarDialogWindow {
                 # Back to live drawing once it has settled, so the text is sharp (ClearType) at rest.
                 $t = New-Object System.Windows.Threading.DispatcherTimer
                 $t.Interval = [TimeSpan]::FromMilliseconds(300)
-                $t.Tag = $root
+                $t.Tag = @{ Root = $root; Held = $heldFlows }
                 $t.add_Tick({
                         param($tt, $ee)
                         try {
                             $tt.Stop()
-                            $tt.Tag.CacheMode = $null
-                            Start-UiDialogAccentFlows (Get-RebarApp) $tt.Tag
+                            $tt.Tag.Root.CacheMode = $null
+                            Release-UiHeldAnimations $tt.Tag.Held
                         } catch { }
                     })
                 $t.Start()
-            })
+            }.GetNewClosure())
     }
     [void]$dlg.Window.ShowDialog()
     [string]$dlg.Window.Tag
@@ -374,6 +378,40 @@ function Show-RebarDialogWindow {
 }
 
 # ---------------------------------------------------------------- motion
+
+# Looping motion (the ambient glows, the flowing gradients) is set up in two steps so nothing is seen
+# before it moves: Invoke-UiWithHeldAnimations does the heavy work while the window or dialog is still
+# hidden or covered, collecting the animations it would start (and leaving each target at its starting
+# value), and Release-UiHeldAnimations starts them all at once, a moment before the UI is revealed.
+function Invoke-UiWithHeldAnimations($App, [scriptblock]$Work) {
+    $held = New-Object System.Collections.Generic.List[object]
+    $previous = $App.HeldAnimations
+    $App.HeldAnimations = $held
+    try { $null = & $Work } finally { $App.HeldAnimations = $previous }
+    , $held
+}
+
+function Add-UiAnimationOrHold($Target, $Property, $Anim) {
+    # Starts a looping animation, or holds it while Invoke-UiWithHeldAnimations is collecting. A held
+    # animation is a paused clock already applied: the target shows the animation's first frame, and
+    # (being animated) a brush put into a resource dictionary is not frozen, which would stop it moving.
+    $app = Get-RebarApp
+    if ($null -ne $app -and $null -ne $app.HeldAnimations) {
+        $clock = $Anim.CreateClock()
+        $clock.Controller.Pause()
+        $Target.ApplyAnimationClock($Property, $clock)
+        [void]$app.HeldAnimations.Add($clock)
+        return
+    }
+    $Target.BeginAnimation($Property, $Anim)
+}
+
+function Release-UiHeldAnimations($Held) {
+    if ($null -eq $Held) { return }
+    foreach ($clock in $Held) {
+        try { $clock.Controller.Resume() } catch { }
+    }
+}
 
 function Set-UiAnimation {
     # Animates one property, or sets it at once when animations are off. -Forever repeats it.
@@ -391,6 +429,7 @@ function Set-UiAnimation {
     if ($Ease) { $e = New-Object System.Windows.Media.Animation.CubicEase; $e.EasingMode = "EaseOut"; $anim.EasingFunction = $e }
     if ($Forever) { $anim.RepeatBehavior = [System.Windows.Media.Animation.RepeatBehavior]::Forever }
     $anim.AutoReverse = [bool]$AutoReverse
+    if ($Forever) { Add-UiAnimationOrHold $Target $Property $anim; return }
     $Target.BeginAnimation($Property, $anim)
 }
 
@@ -2152,7 +2191,7 @@ function New-RebarWindow {
         Elevated = $null; ContainmentLog = ""; ContainmentCommand = ""; Jobs = (New-Object System.Collections.Generic.List[object])
         Loading = $false; Page = ""; PageBusy = $false; PageBusySince = $null; PagePending = ""; PageDataPending = ""; PageNavSync = $false
         PageLoadName = ""; PageLoadSteps = @(); PageLoadIndex = 0; PageLoadBusy = $false; PageLoadScheduled = $false; PageLoadState = @{}; PageLoadTimer = $null
-        PhotosLoading = $false; ModsPageSyncing = $false; RelNotesFill = $null; AmbientStarted = $false; PlayBackgroundSet = $false; BootSlice = 0
+        PhotosLoading = $false; ModsPageSyncing = $false; RelNotesFill = $null; AmbientStarted = $false; AmbientPrepared = $false; AmbientHeld = $null; HeldAnimations = $null; PlayBackgroundSet = $false; BootSlice = 0
         ShowingError = $false; SwitchTable = $null
         DialogQueue = (New-Object System.Collections.Generic.List[object]); DialogBusy = $false
         BootStatusPending = $false; StartupUiPending = $false
@@ -2737,6 +2776,8 @@ public static class ForegroundNative {
 function Invoke-UiWindowLoaded($App, $Control, $Info) {
     if (-not [bool]$App.Headless) { Invoke-BringWindowToFrontOnce $App.Window }
     if ($App.Animate) {
+        # The motion is made ready before the first frame, so the window fades in already moving.
+        Start-UiAmbientMotion $App -Prepare
         # With the intro covering the window, the intro is the entrance: the launcher's own
         # fade and slide would only move the intro's backdrop.
         $introUp = [bool]$App.IntroHeld -or ($null -ne $App.Intro -and [bool]$App.Intro.Running)
@@ -2793,9 +2834,9 @@ function Start-UiFlowTranslate($Transform, [double]$From, [double]$To, [int]$Ms,
     $anim.Duration = New-Object System.Windows.Duration ([TimeSpan]::FromMilliseconds($Ms))
     $anim.RepeatBehavior = [System.Windows.Media.Animation.RepeatBehavior]::Forever
     if ($Axis -eq "Y") {
-        $Transform.BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty, $anim)
+        Add-UiAnimationOrHold $Transform ([System.Windows.Media.TranslateTransform]::YProperty) $anim
     } else {
-        $Transform.BeginAnimation([System.Windows.Media.TranslateTransform]::XProperty, $anim)
+        Add-UiAnimationOrHold $Transform ([System.Windows.Media.TranslateTransform]::XProperty) $anim
     }
 }
 
@@ -2810,9 +2851,9 @@ function Start-UiFlowDrift($Transform, [double]$By, [int]$Ms, [string]$Axis = "X
     $anim.RepeatBehavior = [System.Windows.Media.Animation.RepeatBehavior]::Forever
     $anim.IsCumulative = $true
     if ($Axis -eq "Y") {
-        $Transform.BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty, $anim)
+        Add-UiAnimationOrHold $Transform ([System.Windows.Media.TranslateTransform]::YProperty) $anim
     } else {
-        $Transform.BeginAnimation([System.Windows.Media.TranslateTransform]::XProperty, $anim)
+        Add-UiAnimationOrHold $Transform ([System.Windows.Media.TranslateTransform]::XProperty) $anim
     }
 }
 
@@ -3017,13 +3058,27 @@ function Test-UiIntroRunning($App) {
     return $null -ne $App -and $null -ne $App.Intro -and [bool]$App.Intro.Running
 }
 
-function Start-UiAmbientMotion($App) {
+function Start-UiAmbientMotion($App, [switch]$Prepare) {
     # Smoky blobs + every LinearGradientBrush in theme resources and the visual tree.
+    # -Prepare: does the heavy set-up (brush swaps, glow start values) and holds the animations, so
+    # it can run while the window is still hidden or covered by the dusk intro. Without it, starts
+    # the held animations (preparing first when that has not happened): the UI is never seen
+    # before its motion is ready, and the motion starts from where the UI already is.
     if ($null -eq $App -or -not $App.Animate) { return }
     if ([bool]$App.AmbientStarted) { return }
-    # The dusk intro owns the first frames. Complete-IntroFollowUp starts the ambient motion.
-    if (Test-UiIntroRunning $App) { return }
+    # The dusk intro owns the first frames. Stop-Intro starts the ambient motion as it dissolves.
+    if (-not $Prepare -and (Test-UiIntroRunning $App)) { return }
+    if (-not [bool]$App.AmbientPrepared) {
+        $App.AmbientPrepared = $true
+        $App.AmbientHeld = Invoke-UiWithHeldAnimations $App { Build-UiAmbientMotion $App }
+    }
+    if ($Prepare) { return }
     $App.AmbientStarted = $true
+    Release-UiHeldAnimations $App.AmbientHeld
+    $App.AmbientHeld = $null
+}
+
+function Build-UiAmbientMotion($App) {
     if ($App.El.ContainsKey("AmbientGlow")) {
         Set-UiAnimation -Target $App.El.AmbientGlow -Property ([System.Windows.UIElement]::OpacityProperty) -From 0.22 -To 0.48 -Ms 5200 -Forever -AutoReverse
     }
@@ -3040,7 +3095,7 @@ function Start-UiAmbientMotion($App) {
         $ay.Duration = New-Object System.Windows.Duration ([TimeSpan]::FromMilliseconds(16000))
         $ay.AutoReverse = $true
         $ay.RepeatBehavior = [System.Windows.Media.Animation.RepeatBehavior]::Forever
-        $App.El.AmbientGlowX.BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty, $ay)
+        Add-UiAnimationOrHold $App.El.AmbientGlowX ([System.Windows.Media.TranslateTransform]::YProperty) $ay
     }
     if ($App.El.ContainsKey("AmbientGlow2X")) {
         Start-UiFlowTranslate $App.El.AmbientGlow2X 420 180 18000
@@ -3049,7 +3104,7 @@ function Start-UiAmbientMotion($App) {
         $ay2.Duration = New-Object System.Windows.Duration ([TimeSpan]::FromMilliseconds(15000))
         $ay2.AutoReverse = $true
         $ay2.RepeatBehavior = [System.Windows.Media.Animation.RepeatBehavior]::Forever
-        $App.El.AmbientGlow2X.BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty, $ay2)
+        Add-UiAnimationOrHold $App.El.AmbientGlow2X ([System.Windows.Media.TranslateTransform]::YProperty) $ay2
     }
     if ($App.El.ContainsKey("AmbientGlow3X")) {
         Start-UiFlowTranslate $App.El.AmbientGlow3X 80 360 20000
@@ -3191,6 +3246,9 @@ function Complete-UiStartupUi($App) {
     if ($null -eq $App -or -not $App.StartupUiPending) { return }
     $App.StartupUiPending = $false
     $shown = $false
+    # The glows and gradient flows are made ready now, while nothing is on screen, so the dusk
+    # intro is not slowed by it and the launcher is never seen before its motion is ready.
+    if ($App.Animate) { try { Start-UiAmbientMotion $App -Prepare } catch { } }
     try { $shown = [bool](Show-Intro $App) }
     finally {
         # Uncover the launcher if the intro did not start (or failed while building its scene).

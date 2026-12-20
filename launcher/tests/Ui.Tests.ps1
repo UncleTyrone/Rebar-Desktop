@@ -572,7 +572,11 @@ Assert-True (Test-UiBrushIsFlowing $confirmDlg.Root.TryFindResource("Sunset")) "
 $confirmBg = $confirmDlg.Window.Background
 Assert-True ($confirmBg -is [System.Windows.Media.SolidColorBrush] -and $confirmBg.Color.A -eq 0) "a dialog window is fully transparent around its card (no dark box)"
 $deferred = New-RebarDialogWindow -Title "t" -Message "m" -Buttons @("OK") -DeferFlows
-Assert-False (Test-UiBrushIsFlowing $deferred.Root.TryFindResource("Sunset")) "a dialog that is about to animate in starts its accent flow only after it settles"
+Assert-True (Test-UiBrushIsFlowing $deferred.Root.TryFindResource("Sunset")) "a dialog that is about to animate in already has its accent brush ready (never shown static)"
+Assert-True ($deferred.Held.Count -gt 0) "and holds its accent flow until it settles"
+Assert-True ($null -eq $app.HeldAnimations) "holding animations does not leak out of the set-up"
+$shownNow = New-RebarDialogWindow -Title "t" -Message "m" -Buttons @("OK")
+Assert-True ($null -eq $shownNow.Held) "a dialog that is not deferred starts its accent flow at once"
 # ---------------------------------------------------------------- Game page: settings.ini rows, the add-ons panel, recommend
 foreach ($name in @("FrameGenAddonsPanel", "FrameGenOptiText", "FrameGenOptiInstall", "FrameGenOptiMultiplier", "FrameGenOptiSetup", "FrameGenOptiRemove", "FrameGenMfgText", "FrameGenMfgFetch", "FrameGenMfgRemove", "FrameGenStreamlineText", "FrameGenStreamlineFetch", "FrameGenAddonsRefresh", "FrameGenAddonsGuide", "GameRebarRecommend")) {
     Assert-True $e.ContainsKey($name) "Main.xaml names $name"

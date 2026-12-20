@@ -810,6 +810,9 @@ function Stop-Intro($App, [switch]$Immediate) {
     if ($App.Intro.Dismissing -and -not $Immediate) { return }
     $App.Intro.Running = $false
     $App.Intro.Dismissing = $true
+    # The launcher's motion was made ready behind the intro; it starts as the intro dissolves,
+    # from the state the launcher is already in.
+    if ($App.Animate) { try { Start-UiAmbientMotion $App } catch { } }
     # Real header logo sits under the dissolving intro (Veyra revealHome).
     Set-BrandMarkVisible $App $true
     if ($null -ne $App.IntroTimer) { $App.IntroTimer.Stop() }
