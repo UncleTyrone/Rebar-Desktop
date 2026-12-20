@@ -199,6 +199,7 @@ function Update-UiOutdatedBanner($App) {
 function Update-ReleaseNotesPage($App, [string]$FilterKind = "") {
     $e = $App.El
     if (-not $e.ContainsKey("RelTimeline")) { return }
+    $App.RelNotesFill = $null
     if ($FilterKind -ne "") { $App["RelFilterKind"] = $FilterKind }
     $kind = if ($App.ContainsKey("RelFilterKind") -and [string]$App["RelFilterKind"] -ne "") { [string]$App["RelFilterKind"] } else { "All" }
     $bundled = @(Get-BundledReleaseNotes ([string]$App.AppRoot))
@@ -214,8 +215,17 @@ function Update-ReleaseNotesPage($App, [string]$FilterKind = "") {
         return
     }
     foreach ($note in $notes) {
-        $items = @(Get-FilteredReleaseItems $note $kind)
-        if ($kind -ne "All" -and $items.Count -eq 0) { continue }
+        [void](Add-ReleaseNotesCard $App $note $kind)
+    }
+}
+
+function Add-ReleaseNotesCard($App, $Note, [string]$Kind) {
+    $e = $App.El
+    if (-not $e.ContainsKey("RelTimeline") -or $null -eq $Note) { return $false }
+    $items = @(Get-FilteredReleaseItems $Note $Kind)
+    if ($Kind -ne "All" -and $items.Count -eq 0) { return $false }
+    $panel = $e.RelTimeline
+        $note = $Note
         $card = New-Object System.Windows.Controls.Border
         $card.Background = Get-UiBrush $App "Surface"
         $card.BorderBrush = Get-UiBrush $App "Line"
@@ -298,7 +308,43 @@ function Update-ReleaseNotesPage($App, [string]$FilterKind = "") {
         }
         $card.Child = $sp
         [void]$panel.Children.Add($card)
+    return $true
+}
+
+function Start-ReleaseNotesPageFill($App) {
+    # Clears the timeline and remembers the notes so the page can add one card at a time.
+    $e = $App.El
+    if (-not $e.ContainsKey("RelTimeline")) { $App.RelNotesFill = $null; return }
+    $kind = if ($App.ContainsKey("RelFilterKind") -and [string]$App["RelFilterKind"] -ne "") { [string]$App["RelFilterKind"] } else { "All" }
+    $bundled = @(Get-BundledReleaseNotes ([string]$App.AppRoot))
+    $remote = if ($App.ContainsKey("RemoteReleases") -and $null -ne $App["RemoteReleases"]) { @($App["RemoteReleases"]) } else { @() }
+    $notes = @(Merge-ReleaseNotes $bundled $remote (Get-RebarVersion))
+    $e.RelTimeline.Children.Clear()
+    if ($notes.Count -eq 0) {
+        $tb = New-Object System.Windows.Controls.TextBlock
+        $tb.Text = if ([bool]$App.ReleaseNotesLoading) { "Loading release notes..." } else { "No release notes loaded yet. Click Refresh to check for updates." }
+        $tb.Foreground = Get-UiBrush $App "Dim"
+        [void]$e.RelTimeline.Children.Add($tb)
+        $App.RelNotesFill = $null
+        return
     }
+    $App.RelNotesFill = @{ Notes = $notes; Index = 0; Kind = $kind }
+}
+
+function Add-ReleaseNotesPageSlice($App) {
+    # Adds the next release card. Returns $true while more cards remain.
+    $fill = $App.RelNotesFill
+    if ($null -eq $fill) { return $false }
+    $notes = @($fill.Notes)
+    $i = [int]$fill.Index
+    while ($i -lt $notes.Count) {
+        $added = [bool](Add-ReleaseNotesCard $App $notes[$i] ([string]$fill.Kind))
+        $i++
+        $fill.Index = $i
+        if ($added) { break }
+    }
+    if ($i -ge $notes.Count) { $App.RelNotesFill = $null; return $false }
+    return $true
 }
 
 function Invoke-UiRelFilter($App, $Control, $Info) {

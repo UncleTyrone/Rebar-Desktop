@@ -131,11 +131,32 @@ function Export-AllRebarPhotosToPng($Photos, [string]$OutDir) {
     $count
 }
 
-function Update-PhotosPage($App) {
+function Update-PhotosPage($App, [switch]$DeferPreview) {
     $e = $App.El
     if (-not $e.ContainsKey("PhotosList")) { return }
     $tid = Get-TitleId ([string]$App.Folders.GameDir)
     $photos = @(Get-RebarPhotos ([string]$App.Folders.DataDir) $tid)
+    $App["PhotoItems"] = $photos
+    $e.PhotosList.DisplayMemberPath = "Display"
+    $e.PhotosList.SelectedValuePath = "Path"
+    $e.PhotosList.ItemsSource = $photos
+    if (-not $DeferPreview -and $photos.Count -gt 0 -and $null -eq $e.PhotosList.SelectedItem) {
+        $e.PhotosList.SelectedIndex = 0
+        Invoke-UiPhotoSelected $App $e.PhotosList $null
+    }
+    if ($e.ContainsKey("PhotosSummary")) {
+        $e.PhotosSummary.Text = if ($photos.Count -eq 0) {
+            "No in-game photos found yet."
+        } else {
+            "$($photos.Count) photo(s) found. Select one to preview, export, or delete."
+        }
+    }
+}
+
+function Set-PhotosPageItems($App, $Photos) {
+    $e = $App.El
+    if (-not $e.ContainsKey("PhotosList")) { return }
+    $photos = @($Photos)
     $App["PhotoItems"] = $photos
     $e.PhotosList.DisplayMemberPath = "Display"
     $e.PhotosList.SelectedValuePath = "Path"
@@ -151,6 +172,27 @@ function Update-PhotosPage($App) {
             "$($photos.Count) photo(s) found. Select one to preview, export, or delete."
         }
     }
+}
+
+function Start-UiPhotosLoad($App) {
+    # Phone photos are read whole to find their JPEG, so a live window lists them in a
+    # background runspace and fills the list when it is ready.
+    if ([bool]$App.Headless -or $null -eq $App.Root) { Update-PhotosPage $App; return }
+    if ([bool]$App.PhotosLoading) { return }
+    $e = $App.El
+    if ($e.ContainsKey("PhotosSummary")) { $e.PhotosSummary.Text = "Loading photos..." }
+    $App.PhotosLoading = $true
+    $tid = Get-TitleId ([string]$App.Folders.GameDir)
+    [void](Start-UiJob $App "photos-load" 'param($d, $t) [pscustomobject]@{ Photos = @(Get-RebarPhotos $d $t) }' @([string]$App.Folders.DataDir, [string]$tid) "Complete-UiPhotosLoad")
+}
+
+function Complete-UiPhotosLoad($App, $Result, [string]$ErrorText) {
+    $App.PhotosLoading = $false
+    if ($ErrorText -ne "" -or $null -eq $Result -or $null -eq $Result.PSObject.Properties["Photos"]) {
+        if ($App.El.ContainsKey("PhotosSummary")) { $App.El.PhotosSummary.Text = "Could not list photos. Open the page again to retry." }
+        return
+    }
+    Set-PhotosPageItems $App @($Result.Photos)
 }
 
 function Invoke-UiPhotoSelected($App, $Control, $Info) {

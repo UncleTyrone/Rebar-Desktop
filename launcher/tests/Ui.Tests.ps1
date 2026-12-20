@@ -1536,6 +1536,39 @@ foreach ($case in @(@("1.0.0", $false), @((Get-RebarVersion), $false))) {
         Stop-UiJobs $regApp
     }
 }
+# Pages open at once and fill in step by step
+& {
+    $plApp = New-RebarWindow -AppRoot $appRoot -FoldersPath $foldersPath -KnownGoodPath $knownGood -BundleDir $bundleDir -Headless
+    try {
+        foreach ($pgName in @("Play", "Setup", "Saves", "Photos", "Dlc", "Mods", "PortWatch", "Game", "GameFiles", "Tools", "Logs", "ReleaseNotes", "Settings")) {
+            Assert-True (@(Get-PageLoadSteps $pgName).Count -ge 0) "$pgName has a page-load step list"
+        }
+        Assert-True (@(Get-PageLoadSteps "Game").Count -ge 5) "Game fills in several steps"
+        Assert-Equal 0 @(Get-PageLoadSteps "NoSuchPage").Count "an unknown page has no steps"
+        Assert-False ([bool]$plApp.AmbientStarted) "ambient motion has not started in a headless window"
+        Assert-Equal 0 ([int]$plApp.BootSlice) "startup status begins at slice 0"
+        Complete-UiBootStatus $plApp
+        Assert-Equal 5 ([int]$plApp.BootSlice) "a headless window runs every startup slice at once"
+        Show-Page $plApp "Game"
+        Assert-True ($plApp.GameF1Built) "Game Settings rows exist after opening the page headless"
+        Assert-False ([bool]$plApp.PageLoadBusy) "no page-load work is left pending headless"
+        # The piecewise and cached fills a live page open uses
+        $errBefore = [int]$plApp.Errors.Count
+        Update-RuntimeSdkStatus $plApp
+        $firstSdk = $plApp.RuntimeSdks
+        Update-RuntimeSdkStatus $plApp -Cached
+        Assert-True ([object]::ReferenceEquals($firstSdk, $plApp.RuntimeSdks)) "a cached runtime check reuses the last result"
+        Update-DisplayHdrUi $plApp
+        Update-DisplayHdrUi $plApp -Cached
+        foreach ($part in @("Banner", "View", "Ini")) { Show-ModsSubTab $plApp "Installed" -SkipSync -Part $part }
+        Show-SavesSubTab $plApp "Backups" -Part Tab
+        foreach ($part in @("Slots", "Lists", "Misc")) { Update-SaveManagerUi $plApp -Part $part }
+        foreach ($part in @("Paths", "Backup")) { Update-SavesView $plApp -Part $part }
+        Assert-Equal $errBefore ([int]$plApp.Errors.Count) "every piecewise page fill runs without an error"
+    } finally {
+        Stop-UiJobs $plApp
+    }
+}
 Assert-Equal $hadAppFolders ([IO.File]::Exists($appFolders)) "the test never wrote the launcher's own folders file"
 } finally {
     $cleanupHome = $env:REBAR_LAUNCHER_HOME

@@ -405,7 +405,7 @@ function Set-SavesTabButtonStyles($App, [string]$ActiveTab) {
     }
 }
 
-function Show-SavesSubTab($App, [string]$TabName) {
+function Show-SavesSubTab($App, [string]$TabName, [ValidateSet("All", "Tab")][string]$Part = "All") {
     if ($TabName -ne "Backups" -and $TabName -ne "Library" -and $TabName -ne "Folders") { $TabName = "Backups" }
     $e = $App.El
     foreach ($t in "Backups", "Library", "Folders") {
@@ -414,7 +414,7 @@ function Show-SavesSubTab($App, [string]$TabName) {
     }
     $App.SavesSubTab = $TabName
     Set-SavesTabButtonStyles $App $TabName
-    Update-SaveManagerUi $App
+    if ($Part -ne "Tab") { Update-SaveManagerUi $App }
     if ($TabName -eq "Library" -and -not [bool]$App.CuratedSavesLoaded -and -not [bool]$App.CuratedSavesLoading -and -not [bool]$App.Headless) {
         Start-UiCuratedSavesLoad $App
     }
@@ -454,10 +454,11 @@ function Set-CuratedSavesPickerItems($App, $Items, [string]$EmptyLabel = "No cur
     }
 }
 
-function Update-SaveManagerUi($App) {
+function Update-SaveManagerUi($App, [ValidateSet("All", "Slots", "Lists", "Misc")][string]$Part = "All") {
+    # -Part lets the page loader fill the page in pieces, one per turn.
     $e = $App.El
     $savesDir = Resolve-ActiveSavesDirForApp $App
-    if ($e.ContainsKey("SaveSlotsSummary")) {
+    if (($Part -eq "All" -or $Part -eq "Slots") -and $e.ContainsKey("SaveSlotsSummary")) {
         $slots = @(Get-VodkaSaveSlots $savesDir ([string]$App.Settings.SaveBackupPick))
         if ($slots.Count -eq 0) {
             $e.SaveSlotsSummary.Text = "No story saves found yet."
@@ -466,19 +467,19 @@ function Update-SaveManagerUi($App) {
             $e.SaveSlotsSummary.Text = "$($slots.Count) save slot(s) found. Latest: $($top.Title) ($($top.Progress)%)"
         }
     }
-    if ($e.ContainsKey("ManagedBackupsList")) {
+    if (($Part -eq "All" -or $Part -eq "Lists") -and $e.ContainsKey("ManagedBackupsList")) {
         $bks = @(Get-ManagedSaveBackups)
         $e.ManagedBackupsList.DisplayMemberPath = "DisplayLabel"
         $e.ManagedBackupsList.SelectedValuePath = "Id"
         $e.ManagedBackupsList.ItemsSource = $bks
     }
-    if ($e.ContainsKey("LocalSaveLibList")) {
+    if (($Part -eq "All" -or $Part -eq "Lists") -and $e.ContainsKey("LocalSaveLibList")) {
         $lib = @(Get-LocalSaveLibrary)
         $e.LocalSaveLibList.DisplayMemberPath = "Name"
         $e.LocalSaveLibList.SelectedValuePath = "Path"
         $e.LocalSaveLibList.ItemsSource = $lib
     }
-    if ($e.ContainsKey("CuratedSavesPicker")) {
+    if (($Part -eq "All" -or $Part -eq "Misc") -and $e.ContainsKey("CuratedSavesPicker")) {
         $cur = @($App.CuratedSaves)
         if ($cur.Count -gt 0) {
             Set-CuratedSavesPickerItems $App $cur
@@ -488,7 +489,7 @@ function Update-SaveManagerUi($App) {
             Set-CuratedSavesPickerItems $App @() "Click Refresh to load curated saves"
         }
     }
-    if ($e.ContainsKey("SavesJunctionStatus")) {
+    if (($Part -eq "All" -or $Part -eq "Misc") -and $e.ContainsKey("SavesJunctionStatus")) {
         if (Test-NtfsJunction $savesDir) {
             $e.SavesJunctionStatus.Text = "Linked to: $(Get-NtfsJunctionTarget $savesDir)"
         } else {

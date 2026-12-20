@@ -768,7 +768,8 @@ function Show-Intro($App) {
     $App.Intro.FollowMusic = [bool]$App.IntroMusicSession
 
     if ($null -eq $App.IntroTimer) {
-        $App.IntroTimer = New-Object System.Windows.Threading.DispatcherTimer
+        # Render priority so a background status tick cannot hold the dusk frames.
+        $App.IntroTimer = New-Object System.Windows.Threading.DispatcherTimer ([System.Windows.Threading.DispatcherPriority]::Render)
         # ~30 fps: a 16 ms PowerShell tick floods the dispatcher (Win32 "Not enough quota"
         # on HwndTarget.UpdateWindowSettings) because each frame does heavy PS→WPF work.
         $App.IntroTimer.Interval = [TimeSpan]::FromMilliseconds(33)
@@ -777,7 +778,15 @@ function Show-Intro($App) {
         $App.IntroTimer.Interval = [TimeSpan]::FromMilliseconds(33)
     }
     $App.IntroTickBusy = $false
+    # Run each phase of the scene once while the launcher is still covered, so the first live
+    # frame of the sun, the slam and the glide does not pay for PowerShell's first-use cost.
+    foreach ($warmMs in @(150.0, 700.0, 1150.0, 1500.0, 2000.0, 2500.0)) {
+        $App.Intro.Ms = $warmMs
+        try { Update-IntroFrame $App } catch { }
+    }
+    $App.Intro.Ms = 0.0
     try { Update-IntroFrame $App } catch { }
+    $App.Intro.LastTick = [datetime]::UtcNow
     $App.IntroTimer.Start()
     $true
 }
@@ -785,8 +794,12 @@ function Show-Intro($App) {
 function Complete-IntroFollowUp($App) {
     if ($null -eq $App) { return }
     Update-ReadyState $App
+    if ($App.Animate) { Start-UiAmbientMotion $App }
+    try { Set-PlayBackground $App } catch { }
+    if ($App.BootStatusPending) { Start-UiDeferredBoot $App }
+    if ([bool]$App.PageLoadBusy) { Request-UiPageLoadPump $App }
     if (-not $App.Headless -and (Test-ShouldPromptRecommended $App)) { Show-RecommendedSettings $App }
-    if (-not $App.Headless) {
+    if (-not $App.Headless -and -not $App.BootStatusPending -and [int]$App.BootSlice -ge 5) {
         if (Test-ShouldShowD3d12Notice $App) { Show-D3d12InstallNotice $App }
         if (Test-ShouldShowRuntimeSdkNotice $App) { Show-RuntimeSdkNotice $App }
     }
@@ -903,8 +916,9 @@ function Invoke-UiIntroTick($App, $Control, $Info) {
         $now = [datetime]::UtcNow
         $dt = ($now - [datetime]$st.LastTick).TotalMilliseconds
         if ($dt -lt 0) { $dt = 33 }
-        # Veyra FrameAnimation: step = min(frameTime*1000, 34)
-        if ($dt -gt 34) { $dt = 34 }
+        # Follow real time. A hitch must not play the rest of the intro in slow motion.
+        # Music still leads when a position is available.
+        if ($dt -gt 120) { $dt = 120 }
         $st.LastTick = $now
         $st.Frames++
 

@@ -239,10 +239,16 @@ function Get-UpscalerResolutionPreview([int]$OutputWidth, [int]$OutputHeight, [s
     }
 }
 
-function Update-DisplayHdrUi($App) {
+function Update-DisplayHdrUi($App, [switch]$Cached) {
     $e = $App.El
-    $monitors = @(Get-DisplayMonitors)
-    $App["Monitors"] = $monitors
+    # -Cached (a page open) reuses the monitor list read in the last 60 s.
+    $monitors = $null
+    if ($Cached -and $App.ContainsKey("MonitorsAt") -and $null -ne $App["Monitors"] -and ([datetime]::UtcNow - [datetime]$App["MonitorsAt"]).TotalSeconds -lt 60) { $monitors = @($App["Monitors"]) }
+    if ($null -eq $monitors) {
+        $monitors = @(Get-DisplayMonitors)
+        $App["Monitors"] = $monitors
+        $App["MonitorsAt"] = [datetime]::UtcNow
+    }
     if ($e.ContainsKey("DisplayMonitorPicker")) {
         $wasLoading = $App.Loading
         $App.Loading = $true

@@ -578,7 +578,7 @@ function Show-D3d12InstallNotice($App) {
     }
 }
 
-function Update-RuntimeSdkStatus($App, [switch]$WithScript) {
+function Update-RuntimeSdkStatus($App, [switch]$WithScript, [switch]$Cached) {
     # The Runtimes panel on the Tools page: for the selected rebar.exe, which vendor runtimes are
     # present or missing, what a missing one costs (the document's wording), and which switch the
     # launch will set for a folder found outside rebar.exe's own search. The check itself reads only;
@@ -586,14 +586,24 @@ function Update-RuntimeSdkStatus($App, [switch]$WithScript) {
     # -WithScript also runs get-runtimes.ps1 -Status in a child PowerShell (~1s): only for Re-check,
     # never on every boot (that delayed the window).
     if ($null -eq $App -or $null -eq $App.El) { return }
-    $status = Get-RuntimeSdkStatus `
-        -ExePath ([string]$App.Settings.Exe) `
-        -SourceDir ([string]$App.Folders.SourceDir) `
-        -AppRoot ([string]$App.AppRoot) `
-        -FidelityFxDir ([string]$App.Folders.FidelityFxDir) `
-        -LaunchEnv (Get-GameEnvironment $App.Settings $App.Folders -NoRuntimes) `
-        -Root ([string]$App.Folders.Root)
-    if ($WithScript) { $status = Add-RuntimesScriptInfo $status ([string]$App.AppRoot) }
+    # -Cached (a page open) reuses the result from the last 30 s for the same build.
+    $status = $null
+    if ($Cached -and -not $WithScript -and $App.ContainsKey("RuntimeSdksAt") -and $App.ContainsKey("RuntimeSdksExe") -and $null -ne $App.RuntimeSdks -and
+        [string]$App.RuntimeSdksExe -eq [string]$App.Settings.Exe -and ([datetime]::UtcNow - [datetime]$App.RuntimeSdksAt).TotalSeconds -lt 30) {
+        $status = $App.RuntimeSdks
+    }
+    if ($null -eq $status) {
+        $status = Get-RuntimeSdkStatus `
+            -ExePath ([string]$App.Settings.Exe) `
+            -SourceDir ([string]$App.Folders.SourceDir) `
+            -AppRoot ([string]$App.AppRoot) `
+            -FidelityFxDir ([string]$App.Folders.FidelityFxDir) `
+            -LaunchEnv (Get-GameEnvironment $App.Settings $App.Folders -NoRuntimes) `
+            -Root ([string]$App.Folders.Root)
+        if ($WithScript) { $status = Add-RuntimesScriptInfo $status ([string]$App.AppRoot) }
+        $App["RuntimeSdksAt"] = [datetime]::UtcNow
+        $App["RuntimeSdksExe"] = [string]$App.Settings.Exe
+    }
     $App.RuntimeSdks = $status
     $e = $App.El
     $missing = @($status.Missing)
@@ -2094,6 +2104,8 @@ function New-RebarWindow {
         Run = $null; Memory = $null; Preload = $null; PreloadRunning = $false; PreloadTick = 0; Warmup = $null; LaunchAfterWarmup = $false; Compile = $null; Prereqs = $null
         Elevated = $null; ContainmentLog = ""; ContainmentCommand = ""; Jobs = (New-Object System.Collections.Generic.List[object])
         Loading = $false; Page = ""; PageBusy = $false; PageBusySince = $null; PagePending = ""; PageDataPending = ""; PageNavSync = $false
+        PageLoadName = ""; PageLoadSteps = @(); PageLoadIndex = 0; PageLoadBusy = $false; PageLoadScheduled = $false; PageLoadState = @{}; PageLoadTimer = $null
+        PhotosLoading = $false; ModsPageSyncing = $false; RelNotesFill = $null; AmbientStarted = $false; PlayBackgroundSet = $false; BootSlice = 0
         ShowingError = $false; SwitchTable = $null
         DialogQueue = (New-Object System.Collections.Generic.List[object]); DialogBusy = $false
         BootStatusPending = $false; StartupUiPending = $false
@@ -2272,8 +2284,8 @@ function New-RebarWindow {
         if (-not $held) {
             Complete-UiStartupUi $app
         }
-        # Decode the Play backdrop after the window is on screen.
-        Set-PlayBackground $app
+        # Decode the Play backdrop after the intro, so the first dusk frames stay smooth.
+        if ($null -eq $app.Intro -or -not [bool]$app.Intro.Running) { Set-PlayBackground $app }
         # Leave the build list, game check and shader status to Complete-UiBootStatus so the
         # window can paint and take input as soon as Show returns.
         Update-ReadyState $app
@@ -2284,6 +2296,8 @@ function New-RebarWindow {
 function Set-PlayBackground($App) {
     # Play page photograph. Decode after Show on a live start so the window is not held for it.
     if ($null -eq $App -or -not $App.El.ContainsKey("PlayBgRect")) { return }
+    if ([bool]$App.PlayBackgroundSet) { return }
+    $App.PlayBackgroundSet = $true
     $playBgPath = [IO.Path]::Combine([string]$App.AppRoot, "ui\play-background.jpg")
     if (-not [IO.File]::Exists($playBgPath)) { return }
     try {
@@ -2952,9 +2966,17 @@ function Start-UiTreeGradientFlows($Root, [int]$Ms = 9000) {
     }
 }
 
+function Test-UiIntroRunning($App) {
+    return $null -ne $App -and $null -ne $App.Intro -and [bool]$App.Intro.Running
+}
+
 function Start-UiAmbientMotion($App) {
     # Smoky blobs + every LinearGradientBrush in theme resources and the visual tree.
     if ($null -eq $App -or -not $App.Animate) { return }
+    if ([bool]$App.AmbientStarted) { return }
+    # The dusk intro owns the first frames. Complete-IntroFollowUp starts the ambient motion.
+    if (Test-UiIntroRunning $App) { return }
+    $App.AmbientStarted = $true
     if ($App.El.ContainsKey("AmbientGlow")) {
         Set-UiAnimation -Target $App.El.AmbientGlow -Property ([System.Windows.UIElement]::OpacityProperty) -From 0.22 -To 0.48 -Ms 5200 -Forever -AutoReverse
     }
@@ -3004,26 +3026,116 @@ function Test-ShouldAutoCheckGameFiles($App) {
 }
 
 function Complete-UiBootStatus($App) {
-    # Status work that used to run before ShowDialog, so the window waited on a nested
-    # get-runtimes.ps1 and a D3D12 Add-Type. Runs once after the first paint.
-    if ($null -eq $App -or -not $App.BootStatusPending) { return }
-    $App.BootStatusPending = $false
-    if ($null -eq $App.Builds -or @($App.Builds).Count -eq 0) {
-        Update-BuildList $App
-        Set-CheckView $App
-        Update-GameFilesStatus $App
-        Update-ShaderStatus $App
-    } else {
-        Set-CheckView $App
-        Update-GameFilesStatus $App
-        Update-ShaderStatus $App
+    # Status work that used to run before ShowDialog. Headless and tests still call this
+    # as one shot. A live window uses Invoke-UiBootSlice so the intro and page switches stay smooth.
+    if ($null -eq $App) { return }
+    if ([bool]$App.Headless -or $null -eq $App.Root) {
+        if (-not $App.BootStatusPending -and [int]$App.BootSlice -ge 5) { return }
+        $App.BootStatusPending = $false
+        $App.BootSlice = 0
+        while ([int]$App.BootSlice -lt 5) { [void](Invoke-UiBootSlice $App) }
+        return
     }
-    Update-D3d12Status $App
-    Update-RuntimeSdkStatus $App
-    Update-LogsView $App
-    Update-Memory $App
-    Update-LockState $App
-    Update-ReadyState $App
+    Start-UiDeferredBoot $App
+}
+
+function Start-UiDeferredBoot($App) {
+    if ($null -eq $App -or -not $App.BootStatusPending) { return }
+    if (Test-UiIntroRunning $App) { return }
+    $App.BootStatusPending = $false
+    $App.BootSlice = 0
+    Invoke-UiBootSlice $App
+}
+
+function Invoke-UiBootSlice($App) {
+    # One piece of startup status per turn, so a page click can paint between them.
+    if ($null -eq $App) { return }
+    $step = [int]$App.BootSlice
+    try {
+        switch ($step) {
+            0 {
+                if ($null -eq $App.Builds -or @($App.Builds).Count -eq 0) { Update-BuildList $App }
+                Set-CheckView $App
+                Update-GameFilesStatus $App
+                Update-ShaderStatus $App
+            }
+            1 {
+                Update-D3d12Status $App
+                Update-RuntimeSdkStatus $App
+            }
+            2 { Start-UiModsSync $App }
+            3 {
+                Update-LogsView $App
+                Update-Memory $App
+                Update-LockState $App
+                Update-ReadyState $App
+            }
+            4 {
+                if (-not $App.Headless) {
+                    if (Test-ShouldAutoCheckGameFiles $App) { [void](Start-UiGameCheck $App) }
+                    if (-not (Test-UiIntroRunning $App)) {
+                        if (Test-ShouldShowD3d12Notice $App) { Show-D3d12InstallNotice $App }
+                        if (Test-ShouldShowRuntimeSdkNotice $App) { Show-RuntimeSdkNotice $App }
+                    }
+                    # The Game Settings row catalog is a one-time build; do it while the window is idle
+                    # so opening that page does not pay for it.
+                    if ($null -ne $App.Root) {
+                        $App.Root.Dispatcher.BeginInvoke([Action]{
+                            try { [void](Get-GameSettingRows) } catch { }
+                        }, [System.Windows.Threading.DispatcherPriority]::ApplicationIdle) | Out-Null
+                        $App.Root.Dispatcher.BeginInvoke([Action]{
+                            try {
+                                $a = Get-RebarApp
+                                if ($null -ne $a) {
+                                    $src = [string]$a.Folders.SourceDir
+                                    if ($null -eq $a.Prereqs -or $a.Prereqs.Source -ne $src) { $a.Prereqs = @{ Source = $src; Missing = @(Get-CompileMissing $src) } }
+                                }
+                            } catch { }
+                        }, [System.Windows.Threading.DispatcherPriority]::ApplicationIdle) | Out-Null
+                        $App.Root.Dispatcher.BeginInvoke([Action]{
+                            try {
+                                $a = Get-RebarApp
+                                if ($null -ne $a) { $a["Monitors"] = @(Get-DisplayMonitors); $a["MonitorsAt"] = [datetime]::UtcNow }
+                            } catch { }
+                        }, [System.Windows.Threading.DispatcherPriority]::ApplicationIdle) | Out-Null
+                    }
+                }
+            }
+        }
+    } catch {
+        try { Show-RebarError $_ } catch { }
+    }
+    $App.BootSlice = $step + 1
+    if ([int]$App.BootSlice -lt 5 -and -not [bool]$App.Headless -and $null -ne $App.Root) {
+        $App.Root.Dispatcher.BeginInvoke([Action]{
+            $a = Get-RebarApp
+            if ($null -eq $a) { return }
+            Invoke-UiBootSlice $a
+        }, [System.Windows.Threading.DispatcherPriority]::Background) | Out-Null
+    }
+}
+
+function Start-UiModsSync($App) {
+    # Puts the managed mods beside the selected build. A live window does the file work in a
+    # background runspace, so the Mods page and every other page stay responsive meanwhile.
+    $exe = [string]$App.Settings.Exe
+    if ([bool]$App.Headless -or $null -eq $App.Root) {
+        try { Sync-RebarManagedMods $exe } catch { }
+        return
+    }
+    if ([bool]$App.ModsPageSyncing) { return }
+    if ($null -ne $App.Jobs -and @($App.Jobs.ToArray() | Where-Object { [string]$_.Name -like "install-*" }).Count -gt 0) { return }
+    $App.ModsPageSyncing = $true
+    [void](Start-UiJob $App "mods-sync" 'param($exePath) try { Sync-RebarManagedMods $exePath } catch { }; [pscustomobject]@{ Ok = $true }' @($exe) "Complete-UiModsSyncJob")
+}
+
+function Complete-UiModsSyncJob($App, $Result, [string]$ErrorText) {
+    $App.ModsPageSyncing = $false
+    if ($null -eq $App -or [string]$App.Page -ne "Mods") { return }
+    try {
+        Update-ModsView $App -SkipSync
+        Update-ModsPrereqBanner $App
+    } catch { }
 }
 
 function Complete-UiStartupUi($App) {
@@ -3045,8 +3157,8 @@ function Complete-UiStartupUi($App) {
 
 function Invoke-UiWindowContentRendered($App, $Control, $Info) {
     # Layout sizes are final here - accent strips need ActualWidth for the 2x slide.
-    if ($App.Animate) { Start-UiAmbientMotion $App }
-    # Intro already started with the first paint; status probes on a later tick so they do not stall the dusk scene.
+    # Ambient motion and status probes wait until the dusk intro finishes, so they do not stall it.
+    if ($App.Animate -and -not (Test-UiIntroRunning $App)) { Start-UiAmbientMotion $App }
     if ($App.StartupUiPending -or $App.BootStatusPending) {
         $kick = New-Object System.Windows.Threading.DispatcherTimer
         $kick.Interval = [TimeSpan]::FromMilliseconds(1)
@@ -3056,36 +3168,15 @@ function Invoke-UiWindowContentRendered($App, $Control, $Info) {
                 $a = Get-RebarApp
                 if ($null -eq $a) { return }
                 Complete-UiStartupUi $a
-                if ($a.BootStatusPending) {
-                    $later = New-Object System.Windows.Threading.DispatcherTimer
-                    $later.Interval = [TimeSpan]::FromMilliseconds(1)
-                    $later.add_Tick({
-                            param($s2, $e2)
-                            try { $s2.Stop() } catch { }
-                            $b = Get-RebarApp
-                            if ($null -eq $b) { return }
-                            Complete-UiBootStatus $b
-                            if (-not $b.Headless) {
-                                if (Test-ShouldAutoCheckGameFiles $b) { [void](Start-UiGameCheck $b) }
-                                if ($null -eq $b.Intro -or -not $b.Intro.Running) {
-                                    if (Test-ShouldShowD3d12Notice $b) { Show-D3d12InstallNotice $b }
-                                    if (Test-ShouldShowRuntimeSdkNotice $b) { Show-RuntimeSdkNotice $b }
-                                }
-                            }
-                        })
-                    $later.Start()
-                }
+                if ($a.BootStatusPending -and -not (Test-UiIntroRunning $a)) { Start-UiDeferredBoot $a }
             })
         $kick.Start()
         return
     }
-    if (-not $App.Headless) {
+    if (-not $App.Headless -and -not (Test-UiIntroRunning $App)) {
         if (Test-ShouldAutoCheckGameFiles $App) { [void](Start-UiGameCheck $App) }
-        # Defer SDK notices until the dusk intro finishes (Complete-IntroFollowUp path).
-        if ($null -eq $App.Intro -or -not $App.Intro.Running) {
-            if (Test-ShouldShowD3d12Notice $App) { Show-D3d12InstallNotice $App }
-            if (Test-ShouldShowRuntimeSdkNotice $App) { Show-RuntimeSdkNotice $App }
-        }
+        if (Test-ShouldShowD3d12Notice $App) { Show-D3d12InstallNotice $App }
+        if (Test-ShouldShowRuntimeSdkNotice $App) { Show-RuntimeSdkNotice $App }
     }
 }
 
@@ -3223,38 +3314,230 @@ function Invoke-UiPageEntered($App, $Control, $Info) {
     Clear-PageBusy $App
 }
 
-function Invoke-PageDataLoad($App, [string]$Name) {
-    try {
-        switch ($Name) {
-            "Play" { Update-SegmentPill $App "Console"; Update-PlaytimeUi $App }
-            "Setup" { Start-UiPcSetupLoad $App }
-            "Saves" { Update-SavesView $App; $st = if ($App.ContainsKey("SavesSubTab") -and [string]$App["SavesSubTab"] -ne "") { [string]$App["SavesSubTab"] } else { "Backups" }; Show-SavesSubTab $App $st }
-            "Photos" { Update-PhotosPage $App }
-            "Dlc" { Update-DlcView $App }
-            "Mods" { Update-ModsView $App; $sub = if ($App.ContainsKey("ModsSubTab") -and [string]$App["ModsSubTab"] -ne "") { [string]$App["ModsSubTab"] } else { "Installed" }; Show-ModsSubTab $App $sub }
-            "PortWatch" { Update-PortwatchPage $App; Start-UiPortwatchLoad $App }
-            "Game" {
-                Update-GameSettingsView $App
-                Update-DisplayHdrUi $App
-                Update-SegmentPill $App "GamePage"
-                Update-VisibleGameSettingPills $App
+function Get-PageLoadSteps([string]$Name) {
+    # What a page fills in after it is on screen, one small step per dispatcher turn.
+    switch ($Name) {
+        "Play" { @("play") }
+        "Setup" { @("setup") }
+        "Saves" { @("saves-view", "saves-backup", "saves-tab", "saves-slots", "saves-lists", "saves-misc") }
+        "Photos" { @("photos") }
+        "Dlc" { @("dlc") }
+        "Mods" { @("mods-banner", "mods-view", "mods-ini", "mods-sync") }
+        "PortWatch" { @("portwatch") }
+        "Game" { @("game-index", "game-ui", "game-ini", "game-reload", "game-rows", "game-visible", "game-vram", "game-display") }
+        "GameFiles" { @("gamefiles") }
+        "Tools" { @("tools-view", "tools-runtime", "tools-bench") }
+        "Logs" { @("logs") }
+        "ReleaseNotes" { @("rel-start", "rel-cards", "rel-load") }
+        "Settings" { @("settings-view", "settings-scan") }
+        default { @() }
+    }
+}
+
+function Invoke-PageLoadStep($App, [string]$Name, [string]$Step) {
+    # Runs one step. Returns $true when the same step has more to do (rows built in batches).
+    $live = -not ([bool]$App.Headless -or $null -eq $App.Root)
+    $st = $App.PageLoadState
+    switch ($Step) {
+        "play" { Update-SegmentPill $App "Console"; Update-PlaytimeUi $App }
+        "setup" { Start-UiPcSetupLoad $App }
+        "saves-view" { if ($live) { Update-SavesView $App -Part Paths } else { Update-SavesView $App } }
+        "saves-backup" { if ($live) { Update-SavesView $App -Part Backup } }
+        "saves-tab" {
+            $tab = if ($App.ContainsKey("SavesSubTab") -and [string]$App["SavesSubTab"] -ne "") { [string]$App["SavesSubTab"] } else { "Backups" }
+            if ($live) { Show-SavesSubTab $App $tab -Part Tab } else { Show-SavesSubTab $App $tab }
+        }
+        "saves-slots" { if ($live) { Update-SaveManagerUi $App -Part Slots } }
+        "saves-lists" { if ($live) { Update-SaveManagerUi $App -Part Lists } }
+        "saves-misc" { if ($live) { Update-SaveManagerUi $App -Part Misc } }
+        "photos" { Start-UiPhotosLoad $App }
+        "dlc" { Update-DlcView $App }
+        "mods-banner" {
+            $sub = if ($App.ContainsKey("ModsSubTab") -and [string]$App["ModsSubTab"] -ne "") { [string]$App["ModsSubTab"] } else { "Installed" }
+            if ($live) {
+                Show-ModsSubTab $App $sub -SkipSync -Part Banner
+            } else {
+                Update-ModsView $App
+                Show-ModsSubTab $App $sub
             }
-            "GameFiles" {
-                Set-CheckView $App
-                if (-not [bool]$App.Headless -and $null -eq $App.CheckResult -and $null -eq $App.CheckJob -and $null -ne $App.Reference) {
-                    $gDir = [string]$App.Folders.GameDir
-                    if ($gDir -ne "" -and [IO.File]::Exists((Get-RebarPaths $App.Folders).GameExe)) {
-                        [void](Start-UiGameCheck $App)
-                    }
+        }
+        "mods-view" {
+            # The file sync runs in the background (mods-sync); rows show at once.
+            if ($live) { Show-ModsSubTab $App "Installed" -SkipSync -Part View }
+        }
+        "mods-ini" {
+            $sub = if ($App.ContainsKey("ModsSubTab") -and [string]$App["ModsSubTab"] -ne "") { [string]$App["ModsSubTab"] } else { "Installed" }
+            if ($live -and $sub -eq "Installed") { Show-ModsSubTab $App $sub -Part Ini }
+        }
+        "mods-sync" { if ($live) { Start-UiModsSync $App } }
+        "portwatch" { Update-PortwatchPage $App; Start-UiPortwatchLoad $App }
+        "game-index" {
+            try { Sync-AppCatalog $App } catch { }
+            if ($App.GameF1Built) {
+                $have = [int]$App.GameF1RowCount
+                $want = @(Get-GameSettingRows).Count
+                if ($want -ne $have) {
+                    $App.GameF1Built = $false
+                    $App.GameF1Controls = @{}
+                    $App.GameF1RowCount = 0
+                    $App.GameF1RowsByPage = @{}
+                    $App.GameF1PagesBuilt = @{}
                 }
             }
-            "Tools" { Update-ToolsView $App; Update-RuntimeSdkStatus $App; Update-SegmentPill $App "Profile"; Update-BenchmarkUi $App }
-            "Logs" { Update-LogsView $App; Update-LiveTelemetry $App }
-            "ReleaseNotes" { Update-ReleaseNotesPage $App; Start-UiReleaseNotesLoad $App }
-            "Settings" { Set-SettingsView $App; Start-UiStorageScan $App }
+        }
+        "game-ui" {
+            Ensure-GameSettingsUi $App -DeferRows
+            if ($App.El.ContainsKey("GameSettingsPath")) {
+                $App.El.GameSettingsPath.Text = "Settings changed here override the in-game F10 menu on your next launch."
+            }
+        }
+        "game-ini" {
+            $App.IniValues = @{}
+            try { $App.IniValues = Read-GameSettingsIni (Get-GameSettingsIniPath $App.Folders) } catch { }
+            $st["Base"] = Get-RecommendedTable $App.Settings
+            $st["Reload"] = @($App.GameF1Controls.Keys)
+            $st["ReloadAt"] = 0
+        }
+        "game-reload" {
+            # Rows built on an earlier visit pick up values changed elsewhere, a few per turn.
+            $keys = @($st["Reload"])
+            $i = [int]$st["ReloadAt"]
+            if ($i -ge $keys.Count) { return $false }
+            $last = [Math]::Min($i + 11, $keys.Count - 1)
+            $chunk = [string[]]@($keys[$i..$last])
+            $prev = [bool]$App.Loading
+            $App.Loading = $true
+            try { Load-GameSettingEntries $App $chunk $st["Base"] } finally { $App.Loading = $prev }
+            $st["ReloadAt"] = $last + 1
+            return ([int]$st["ReloadAt"] -lt $keys.Count)
+        }
+        "game-rows" {
+            $pg = [string]$App.GameF1Page
+            $new = @(Ensure-GameSettingsPageRows $App $pg 4)
+            if ($new.Count -gt 0) {
+                $prev = [bool]$App.Loading
+                $App.Loading = $true
+                try { Load-GameSettingEntries $App ([string[]]$new) $st["Base"] } finally { $App.Loading = $prev }
+            }
+            return [bool](Test-GameSettingsPageRowsLeft $App $pg)
+        }
+        "game-visible" {
+            Set-GameF1PageVisible $App $App.GameF1Page
+        }
+        "game-vram" {
+            try { Update-VramFitUi $App } catch { }
+            try { Update-ProfilesUi $App } catch { }
+            if ($App.El.ContainsKey("GameSettingsStatus")) { $App.El.GameSettingsStatus.Text = "Takes effect on the next launch." }
+        }
+        "game-display" {
+            if ($live) { Update-DisplayHdrUi $App -Cached } else { Update-DisplayHdrUi $App }
+            Update-SegmentPill $App "GamePage"
+            Update-VisibleGameSettingPills $App
+        }
+        "gamefiles" {
+            Set-CheckView $App
+            if (-not [bool]$App.Headless -and $null -eq $App.CheckResult -and $null -eq $App.CheckJob -and $null -ne $App.Reference) {
+                $gDir = [string]$App.Folders.GameDir
+                if ($gDir -ne "" -and [IO.File]::Exists((Get-RebarPaths $App.Folders).GameExe)) {
+                    [void](Start-UiGameCheck $App)
+                }
+            }
+        }
+        "tools-view" { Update-ToolsView $App }
+        "tools-runtime" { if ($live) { Update-RuntimeSdkStatus $App -Cached } else { Update-RuntimeSdkStatus $App } }
+        "tools-bench" { Update-SegmentPill $App "Profile"; Update-BenchmarkUi $App }
+        "logs" { Update-LogsView $App; Update-LiveTelemetry $App }
+        "rel-start" {
+            if ($live) { Start-ReleaseNotesPageFill $App } else { Update-ReleaseNotesPage $App }
+        }
+        "rel-cards" {
+            if (-not $live) { return $false }
+            return [bool](Add-ReleaseNotesPageSlice $App)
+        }
+        "rel-load" { Start-UiReleaseNotesLoad $App }
+        "settings-view" { Set-SettingsView $App }
+        "settings-scan" { Start-UiStorageScan $App }
+    }
+    return $false
+}
+
+function Invoke-PageDataLoad($App, [string]$Name) {
+    # Every step of a page in one go (headless renders, tests and callers that need it filled now).
+    $App.PageLoadState = @{}
+    try {
+        foreach ($step in @(Get-PageLoadSteps $Name)) {
+            $guard = 0
+            while ([bool](Invoke-PageLoadStep $App $Name $step) -and $guard -lt 400) { $guard++ }
         }
     } catch {
         Show-RebarError $_
+    }
+}
+
+function Start-UiPageLoad($App, [string]$Name, [int]$DelayMs = 0) {
+    # Fills a visible page a step at a time, below input priority, so a click or another page
+    # always wins and the page shows its content as each piece arrives.
+    $App.PageLoadName = $Name
+    $App.PageLoadSteps = @(Get-PageLoadSteps $Name)
+    $App.PageLoadIndex = 0
+    $App.PageLoadState = @{}
+    $App.PageLoadBusy = ($App.PageLoadSteps.Count -gt 0)
+    if ($null -ne $App.PageLoadTimer) { try { $App.PageLoadTimer.Stop() } catch { } }
+    if (-not [bool]$App.PageLoadBusy) { return }
+    if ($DelayMs -gt 0) {
+        # Let the slide-in finish before the first step touches the page.
+        if ($null -eq $App.PageLoadTimer) {
+            $App.PageLoadTimer = New-Object System.Windows.Threading.DispatcherTimer
+            Add-UiHandler $App.PageLoadTimer "Tick" "Invoke-UiPageLoadTimer"
+        }
+        $App.PageLoadTimer.Interval = [TimeSpan]::FromMilliseconds($DelayMs)
+        $App.PageLoadTimer.Start()
+        return
+    }
+    Request-UiPageLoadPump $App
+}
+
+function Invoke-UiPageLoadTimer($App, $Control, $Info) {
+    if ($null -ne $App.PageLoadTimer) { $App.PageLoadTimer.Stop() }
+    Request-UiPageLoadPump $App
+}
+
+function Request-UiPageLoadPump($App) {
+    if ([bool]$App.PageLoadScheduled -or $null -eq $App.Root) { return }
+    $App.PageLoadScheduled = $true
+    $App.Root.Dispatcher.BeginInvoke([Action]{
+        $a = Get-RebarApp
+        if ($null -eq $a) { return }
+        Invoke-UiPageLoadPump $a
+    }, [System.Windows.Threading.DispatcherPriority]::Background) | Out-Null
+}
+
+function Invoke-UiPageLoadPump($App) {
+    $App.PageLoadScheduled = $false
+    if (-not [bool]$App.PageLoadBusy) { return }
+    $name = [string]$App.PageLoadName
+    if ($name -eq "" -or [string]$App.Page -ne $name) { $App.PageLoadBusy = $false; return }
+    # The dusk intro owns the first frames; Complete-IntroFollowUp resumes the load.
+    if (Test-UiIntroRunning $App) { return }
+    $steps = @($App.PageLoadSteps)
+    $i = [int]$App.PageLoadIndex
+    if ($i -ge $steps.Count) { Complete-UiPageLoad $App; return }
+    $again = $false
+    try { $again = [bool](Invoke-PageLoadStep $App $name ([string]$steps[$i])) }
+    catch { try { Show-RebarError $_ } catch { } }
+    # A newer page may have started while this step ran.
+    if ([string]$App.PageLoadName -ne $name -or -not [bool]$App.PageLoadBusy) { return }
+    if (-not $again) { $App.PageLoadIndex = $i + 1 }
+    if ([int]$App.PageLoadIndex -ge $steps.Count) { Complete-UiPageLoad $App; return }
+    Request-UiPageLoadPump $App
+}
+
+function Complete-UiPageLoad($App) {
+    $name = [string]$App.PageLoadName
+    $App.PageLoadBusy = $false
+    if ($App.Animate -and $name -ne "" -and $App.El.ContainsKey("Page$name")) {
+        # Gradient flows for the controls this page just built.
+        try { Start-UiTreeGradientFlows $App.El["Page$name"] 9000 } catch { }
     }
 }
 
@@ -3298,16 +3581,9 @@ function Complete-PageLoad($App, [string]$Name) {
     if ([bool]$App.Headless -or $null -eq $App.Root) {
         Invoke-PageDataLoad $App $Name
     } else {
-        # Defer data loading until after WPF paints the visible page frame.
-        $App.PageDataPending = $Name
-        $App.Root.Dispatcher.BeginInvoke([Action]{
-            $a = Get-RebarApp
-            if ($null -eq $a) { return }
-            $p = [string]$a.PageDataPending
-            if ($p -eq "" -or [string]$a.Page -ne $p) { return }
-            $a.PageDataPending = ""
-            Invoke-PageDataLoad $a $p
-        }, [System.Windows.Threading.DispatcherPriority]::Background) | Out-Null
+        # The page is already visible. Its content arrives a step at a time below input priority,
+        # after the slide-in when there is one, so the transition stays smooth.
+        Start-UiPageLoad $App $Name $(if ($fade) { 190 } else { 0 })
     }
 
     if (-not $fade) {
@@ -3385,14 +3661,15 @@ function Show-Page($App, [string]$Name) {
         return
     }
 
-    # Yield so the Checked radio paints before Game Settings / Tools setup blocks the thread.
+    # Yield so the Checked radio paints, then show the page before anything else queued
+    # (Loaded runs ahead of the Background work that fills pages and finishes startup).
     $App.Root.Dispatcher.BeginInvoke([Action]{
         $a = Get-RebarApp
         if ($null -eq $a) { return }
         $pending = [string]$a.PagePending
         if ($pending -eq "") { Clear-PageBusy $a; return }
         try { Complete-PageLoad $a $pending } catch { Clear-PageBusy $a; Show-RebarError $_ }
-    }, [System.Windows.Threading.DispatcherPriority]::Background) | Out-Null
+    }, [System.Windows.Threading.DispatcherPriority]::Loaded) | Out-Null
 }
 
 function Invoke-UiNavChecked($App, $Control, $Info) {
@@ -3999,8 +4276,9 @@ function Build-GameSettingRowControl($App, $Row, $SegStyle, $TrackStyle, $PillSt
     $entry
 }
 
-function Ensure-GameSettingsPageRows($App, [string]$Page) {
+function Ensure-GameSettingsPageRows($App, [string]$Page, [int]$Limit = 0) {
     # Lazily build the WPF controls for a single Game Settings section so opening Game Settings is instant.
+    # Limit > 0 builds only that many new rows and leaves the section unfinished when more remain.
     if ([string]$Page -eq "") { return @() }
     if ($null -eq $App.GameF1PagesBuilt) { $App.GameF1PagesBuilt = @{} }
     if ($App.GameF1PagesBuilt.ContainsKey($Page) -and [bool]$App.GameF1PagesBuilt[$Page]) { return @() }
@@ -4018,26 +4296,40 @@ function Ensure-GameSettingsPageRows($App, [string]$Page) {
     $added = New-Object System.Collections.Generic.List[string]
     $prevLoading = [bool]$App.Loading
     $App.Loading = $true
+    $more = $false
     try {
         $pageRows = $App.GameF1RowsByPage[$Page]
         foreach ($r in $pageRows) {
             $k = [string](Get-CatalogProp $r "key" "")
             if ($k -eq "" -or $App.GameF1Controls.ContainsKey($k)) { continue }
+            if ($Limit -gt 0 -and $added.Count -ge $Limit) { $more = $true; break }
             $entry = Build-GameSettingRowControl $App $r $segStyle $trackStyle $pillStyle $pillMax
             [void]$hostPanel.Children.Add($entry.Grid)
             $App.GameF1Controls[$k] = $entry
             [void]$added.Add($k)
         }
-        $App.GameF1PagesBuilt[$Page] = $true
+        if (-not $more) { $App.GameF1PagesBuilt[$Page] = $true }
     } finally {
         $App.Loading = $prevLoading
     }
     $added.ToArray()
 }
 
-function Ensure-GameSettingsUi($App, [switch]$AllPages) {
+function Test-GameSettingsPageRowsLeft($App, [string]$Page) {
+    if ($null -eq $App.GameF1PagesBuilt) { return $true }
+    if ($App.GameF1PagesBuilt.ContainsKey($Page) -and [bool]$App.GameF1PagesBuilt[$Page]) { return $false }
+    if ($null -eq $App.GameF1RowsByPage -or -not $App.GameF1RowsByPage.ContainsKey($Page)) { return $false }
+    foreach ($r in $App.GameF1RowsByPage[$Page]) {
+        $k = [string](Get-CatalogProp $r "key" "")
+        if ($k -ne "" -and -not $App.GameF1Controls.ContainsKey($k)) { return $true }
+    }
+    $false
+}
+
+function Ensure-GameSettingsUi($App, [switch]$AllPages, [switch]$DeferRows) {
     # F1 page chips + cached row index. Interactive mode builds only the active section on demand
     # (15-20 rows instead of all 312 at once) so Game Settings opens immediately.
+    # -DeferRows builds the chips and the row index, and leaves the section rows for later slices.
     if ($App.GameF1Built) {
         if ($AllPages -or [bool]$App.Headless) {
             foreach ($pg in @($App.GameF1RowsByPage.Keys)) { [void](Ensure-GameSettingsPageRows $App ([string]$pg)) }
@@ -4093,7 +4385,7 @@ function Ensure-GameSettingsUi($App, [switch]$AllPages) {
         if ($AllPages -or [bool]$App.Headless) {
             foreach ($pg in $validPages) { [void](Ensure-GameSettingsPageRows $App $pg) }
             foreach ($pg in @($App.GameF1RowsByPage.Keys)) { [void](Ensure-GameSettingsPageRows $App ([string]$pg)) }
-        } else {
+        } elseif (-not $DeferRows) {
             [void](Ensure-GameSettingsPageRows $App ([string]$App.GameF1Page))
         }
 
@@ -6953,7 +7245,9 @@ function Invoke-UiModsExtraDirClear($App, $Control, $Info) {
     Set-Status $App "Cleared extra mods folder." "ok"
 }
 
-function Update-SavesView($App) {
+function Update-SavesView($App, [ValidateSet("All", "Paths", "Backup")][string]$Part = "All") {
+    # -Part lets the page loader fill the page in pieces, one per turn.
+    if ($Part -eq "Backup") { Update-SavesBackupView $App; return }
     $data = [string]$App.Folders.DataDir
     $title = Get-PcSetupTitleId
     $saves = if ($data -ne "") { [IO.Path]::Combine($data, $title, "saves") } else { "" }
@@ -6973,6 +7267,10 @@ function Update-SavesView($App) {
         }
     }
     if ([bool]$App.Headless) { Update-PcSetupSavePicker $App } else { Start-UiSaveSourcesLoad $App }
+    if ($Part -eq "All") { Update-SavesBackupView $App }
+}
+
+function Update-SavesBackupView($App) {
     if ($App.El.ContainsKey("BackupOn")) {
         $App.Loading = $true
         try {

@@ -347,6 +347,236 @@ function Remove-InstalledModByManifest([string]$Id, [string]$GameDir = "") {
     $removed
 }
 
+function Test-ModManifestFilesPresent($Manifest) {
+    if ($null -eq $Manifest) { return $false }
+    foreach ($fp in @($Manifest.Files)) {
+        $p = [string]$fp
+        if ($p -ne "" -and [IO.File]::Exists($p)) { return $true }
+    }
+    return $false
+}
+
+function Test-CatalogModInstalled($App, [string]$Id) {
+    $idLower = ([string]$Id).ToLowerInvariant()
+    $exe = ""
+    if ($null -ne $App -and $null -ne $App.Settings) { $exe = [string]$App.Settings.Exe }
+    if ($idLower -eq "vise") { return [bool](Get-ModPrerequisitesStatus $exe).ViseInstalled }
+    if ($idLower -eq "gta-vi-rich-presence") { return [bool](Get-GtaViRichPresenceStatus $exe).Installed }
+    if ($idLower -eq "vicehook") { return [bool](Get-ModPrerequisitesStatus $exe).ViceHookReady }
+    $safeId = ($Id -replace '[^A-Za-z0-9._-]', '_').ToLowerInvariant()
+    $path = [IO.Path]::Combine((Get-ModManifestsDir), "$safeId.json")
+    if (-not [IO.File]::Exists($path)) { return $false }
+    try { return (Test-ModManifestFilesPresent (Read-JsonFile $path)) } catch { return $false }
+}
+
+function Get-InstalledModManifest([string]$Id) {
+    $safeId = ($Id -replace '[^A-Za-z0-9._-]', '_').ToLowerInvariant()
+    $path = [IO.Path]::Combine((Get-ModManifestsDir), "$safeId.json")
+    if (-not [IO.File]::Exists($path)) { return $null }
+    try { return (Read-JsonFile $path) } catch { return $null }
+}
+
+function Get-AppSelectedExe($App) {
+    if ($null -eq $App -or $null -eq $App.Settings) { return "" }
+    [string]$App.Settings.Exe
+}
+
+function Get-AppExtraModsDir($App) {
+    if ($null -eq $App -or $null -eq $App.Settings) { return "" }
+    if ($App.Settings -is [System.Collections.IDictionary]) {
+        if ($App.Settings.Contains("ModsDir")) { return [string]$App.Settings.ModsDir }
+        return ""
+    }
+    if ($null -ne $App.Settings.PSObject.Properties["ModsDir"]) { return [string]$App.Settings.ModsDir }
+    ""
+}
+
+function Test-ViseRuntimePluginName([string]$Name) {
+    $leaf = [IO.Path]::GetFileName([string]$Name)
+    if ($leaf.EndsWith(".off", [StringComparison]::OrdinalIgnoreCase)) { $leaf = $leaf.Substring(0, $leaf.Length - 4) }
+    $leaf -match '(?i)^vise-[^\\/]+\.(asi|dll)$'
+}
+
+function New-ManagedInstalledMod([string]$Id, [string]$Name, [string]$Version, [string]$Detail, [string]$IniPath = "") {
+    [pscustomobject]@{
+        Kind       = "managed"
+        Id         = $Id
+        Name       = $Name
+        Version    = $Version
+        Detail     = $Detail
+        Enabled    = $true
+        CanToggle  = $false
+        Path       = ""
+        Folder     = $Detail
+        Size       = 0L
+        Shadowed   = $false
+        Duplicate  = $false
+        ManifestId = $Id
+        IniPath    = $IniPath
+    }
+}
+
+function Add-ManagedFilePaths($Set, $Manifest) {
+    if ($null -eq $Manifest) { return }
+    foreach ($fp in @($Manifest.Files)) {
+        $p = [string]$fp
+        if ($p -eq "") { continue }
+        try { $full = [IO.Path]::GetFullPath($p) } catch { $full = $p }
+        $Set[$full.ToLowerInvariant()] = $true
+        $Set[($full + ".off").ToLowerInvariant()] = $true
+    }
+}
+
+function Get-InstalledModsPageEntries($App) {
+    # Installed Mods is the managed installs (VISE, Rich Presence, catalog mods) plus
+    # user mod files. VISE's own plugins\ contents are part of VISE, not separate mods.
+    $exe = Get-AppSelectedExe $App
+    $extra = Get-AppExtraModsDir $App
+    $prereq = Get-ModPrerequisitesStatus $exe
+    $rpc = Get-GtaViRichPresenceStatus $exe
+    $list = New-Object System.Collections.Generic.List[object]
+    $seen = @{}
+    $owned = @{}
+
+    $addManaged = {
+        param($Id, $Name, $Version, $Detail, $IniPath)
+        $key = ([string]$Id).ToLowerInvariant()
+        if ($key -eq "" -or $seen.ContainsKey($key)) { return }
+        $seen[$key] = $true
+        $list.Add((New-ManagedInstalledMod $Id $Name $Version $Detail $IniPath))
+        Add-ManagedFilePaths $owned (Get-InstalledModManifest $Id)
+    }
+
+    if ([bool]$prereq.ViseInstalled) {
+        $man = Get-InstalledModManifest "vise"
+        $ver = if ($null -ne $man) { [string]$man.Version } else { "" }
+        $ini = [IO.Path]::Combine((Get-RebarViseStoreDir), "vise.ini")
+        if (-not [IO.File]::Exists($ini) -and [string]$prereq.ExeDir -ne "") { $ini = [IO.Path]::Combine([string]$prereq.ExeDir, "vise.ini") }
+        if ($ini -ne "" -and -not [IO.File]::Exists($ini)) { $ini = "" }
+        $viseDetail = Get-RebarModsRoot
+        & $addManaged "vise" "VISE Plugin Loader" $ver $viseDetail $ini
+        foreach ($base in @((Get-RebarViseStoreDir), [string]$prereq.ExeDir)) {
+            if ([string]$base -eq "") { continue }
+            foreach ($rel in @("xinput1_4.dll", "vise_core.dll", "ViceHook.dll", "vise.ini", "vise-bundle.json")) {
+                $owned[([IO.Path]::Combine($base, $rel)).ToLowerInvariant()] = $true
+            }
+        }
+        foreach ($plug in @((Get-RebarPluginsStoreDir), $(if ([string]$prereq.ExeDir -ne "") { [IO.Path]::Combine([string]$prereq.ExeDir, "plugins") } else { "" }))) {
+            if ($plug -eq "" -or -not [IO.Directory]::Exists($plug)) { continue }
+            foreach ($file in @([IO.Directory]::GetFiles($plug))) {
+                if (Test-ViseRuntimePluginName $file) { $owned[$file.ToLowerInvariant()] = $true }
+            }
+        }
+    }
+    if ([bool]$prereq.ViceHookReady) {
+        $man = Get-InstalledModManifest "vicehook"
+        $ver = if ($null -ne $man) { [string]$man.Version } else { "" }
+        $detail = [string]$prereq.ModsDir
+        & $addManaged "vicehook" "ViceHook ASI Loader" $ver $detail ""
+    }
+    if ([bool]$rpc.Installed) {
+        $man = Get-InstalledModManifest "gta-vi-rich-presence"
+        $ver = if ($null -ne $man) { [string]$man.Version } else { "" }
+        & $addManaged "gta-vi-rich-presence" "GTA VI Rich Presence" $ver ([string]$rpc.HomeDir) ""
+        $owned[([IO.Path]::Combine((Get-RebarScriptsStoreDir), "discord_rpc.luau")).ToLowerInvariant()] = $true
+        if ([string]$prereq.ScriptsDir -ne "") {
+            $owned[([IO.Path]::Combine([string]$prereq.ScriptsDir, "discord_rpc.luau")).ToLowerInvariant()] = $true
+        }
+    }
+    foreach ($man in @(Get-InstalledModManifests)) {
+        $id = [string]$man.Id
+        if ($id -eq "") { continue }
+        if (-not (Test-CatalogModInstalled $App $id)) { continue }
+        $name = if ([string]$man.Name -ne "") { [string]$man.Name } else { $id }
+        & $addManaged $id $name ([string]$man.Version) ([string]$man.TargetDir) ""
+    }
+
+    $nativeFolders = @(Get-ModFolders $exe "" $extra)
+    foreach ($m in @(Get-ModEntries $nativeFolders)) {
+        $pathKey = ([string]$m.Path).ToLowerInvariant()
+        $leaf = ([string]$m.Name).ToLowerInvariant()
+        if ($owned.ContainsKey($pathKey)) { continue }
+        if ($leaf -eq "vicehook.dll") { continue }
+        $list.Add([pscustomobject]@{
+            Kind = "file"; Id = ""; Name = [string]$m.Name; Version = ""; Detail = ""
+            Enabled = [bool]$m.Enabled; CanToggle = $true; Path = [string]$m.Path
+            Folder = [string]$m.Folder; Size = [long]$m.Size; Shadowed = [bool]$m.Shadowed
+            Duplicate = [bool]$m.Duplicate; ManifestId = ""; IniPath = ""
+        })
+    }
+
+    $pluginDirs = New-Object System.Collections.Generic.List[string]
+    if ([IO.Directory]::Exists((Get-RebarPluginsStoreDir))) { $pluginDirs.Add((Get-RebarPluginsStoreDir)) }
+    if ([string]$prereq.PluginsDir -ne "" -and [IO.Directory]::Exists([string]$prereq.PluginsDir)) {
+        $exePlug = [IO.Path]::GetFullPath([string]$prereq.PluginsDir).TrimEnd('\')
+        $storePlug = ""
+        try { $storePlug = [IO.Path]::GetFullPath((Get-RebarPluginsStoreDir)).TrimEnd('\') } catch { }
+        if (-not [string]::Equals($exePlug, $storePlug, [StringComparison]::OrdinalIgnoreCase)) { $pluginDirs.Add([string]$prereq.PluginsDir) }
+    }
+    $seenPlugins = @{}
+    foreach ($plugPath in $pluginDirs) {
+        $plugFolder = [pscustomobject]@{ Path = $plugPath; Label = "VISE plugins"; Exists = $true }
+        foreach ($m in @(Get-ModEntries @($plugFolder))) {
+            $pathKey = ([string]$m.Path).ToLowerInvariant()
+            $nameKey = ([string]$m.Name).ToLowerInvariant()
+            if ($owned.ContainsKey($pathKey)) { continue }
+            if ([bool]$prereq.ViseInstalled -and (Test-ViseRuntimePluginName $m.Name)) { continue }
+            if ($seenPlugins.ContainsKey($nameKey)) { continue }
+            $seenPlugins[$nameKey] = $true
+            $list.Add([pscustomobject]@{
+                Kind = "file"; Id = ""; Name = [string]$m.Name; Version = ""; Detail = ""
+                Enabled = [bool]$m.Enabled; CanToggle = $true; Path = [string]$m.Path
+                Folder = [string]$m.Folder; Size = [long]$m.Size; Shadowed = [bool]$m.Shadowed
+                Duplicate = [bool]$m.Duplicate; ManifestId = ""; IniPath = ""
+            })
+        }
+    }
+    $list.ToArray()
+}
+
+function Get-InstalledModsPageSummary($Entries, [bool]$NoMods) {
+    $all = @($Entries)
+    $skip = " All mods are currently disabled."
+    if ($all.Count -eq 0) { return $(if ($NoMods) { "No mods installed." + $skip } else { "No mods installed." }) }
+    $text = "$($all.Count) installed."
+    if ($NoMods) { $text += $skip }
+    $text
+}
+
+function Remove-ViseRuntimeFiles([string]$ExeDir) {
+    if ([string]::IsNullOrWhiteSpace($ExeDir) -or -not [IO.Directory]::Exists($ExeDir)) { return 0 }
+    $removed = 0
+    $paths = New-Object System.Collections.Generic.List[string]
+    foreach ($rel in @("xinput1_4.dll", "vise_core.dll", "ViceHook.dll", "vise.ini", "vise-bundle.json")) {
+        $paths.Add([IO.Path]::Combine($ExeDir, $rel))
+    }
+    $plug = [IO.Path]::Combine($ExeDir, "plugins")
+    if ([IO.Directory]::Exists($plug)) {
+        foreach ($file in @([IO.Directory]::GetFiles($plug))) {
+            if (Test-ViseRuntimePluginName $file) { $paths.Add($file) }
+        }
+    }
+    foreach ($p in $paths) {
+        foreach ($cand in @($p, "$p.off")) {
+            if ([IO.File]::Exists($cand)) {
+                try { [IO.File]::Delete($cand); $removed++ } catch { }
+            }
+        }
+    }
+    $removed
+}
+
+function Uninstall-ManagedMod([string]$Id, [string]$Exe = "", [string]$GameDir = "") {
+    if ($Id -ieq "gta-vi-rich-presence") { return (Uninstall-GtaViRichPresence) }
+    $n = Remove-InstalledModByManifest $Id $GameDir
+    if ($Id -ieq "vise") {
+        $n += Remove-RebarViseStore
+        $exeDir = if ($Exe -ne "" -and [IO.File]::Exists($Exe)) { [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($Exe)) } else { "" }
+        if ($exeDir -ne "") { $n += Remove-ViseRuntimeFiles $exeDir }
+    }
+    $n
+}
+
 function Get-ModPrerequisitesStatus([string]$Exe) {
     $exeDir = if ($Exe -ne "" -and [IO.File]::Exists($Exe)) { [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($Exe)) } else { "" }
     $modsDir = Get-RebarModsRoot
@@ -1489,8 +1719,11 @@ function Set-ModsTabButtonStyles($App, [string]$ActiveTab) {
     }
 }
 
-function Show-ModsSubTab($App, [string]$TabName) {
+function Show-ModsSubTab($App, [string]$TabName, [switch]$SkipSync, [ValidateSet("All", "Banner", "View", "Ini")][string]$Part = "All") {
+    # -Part lets the page loader run the tab in pieces (banner, rows, config picker), one per turn.
     if ($TabName -ne "Installed" -and $TabName -ne "Catalog") { $TabName = "Installed" }
+    if ($Part -eq "View") { Update-ModsView $App -SkipSync:$SkipSync; return }
+    if ($Part -eq "Ini") { Update-ModsIniPicker $App; return }
     $e = $App.El
     foreach ($t in "Installed", "Catalog") {
         $key = "ModsTab$t"
@@ -1502,8 +1735,9 @@ function Show-ModsSubTab($App, [string]$TabName) {
     Set-ModsTabButtonStyles $App $TabName
     Update-ModsPrereqBanner $App
     Update-DownloadsWatchBanner $App
+    if ($Part -eq "Banner" -and $TabName -eq "Installed") { return }
     if ($TabName -eq "Installed") {
-        Update-ModsView $App
+        Update-ModsView $App -SkipSync:$SkipSync
         Update-ModsIniPicker $App
     } elseif ($TabName -eq "Catalog") {
         Update-ModsCatalogList $App
@@ -1515,7 +1749,8 @@ function Show-ModsSubTab($App, [string]$TabName) {
 
 function Invoke-UiModsSubTab($App, $Control, $Info) {
     $tab = if ($null -ne $Control -and [string]$Control.Tag -ne "") { [string]$Control.Tag } else { "Installed" }
-    Show-ModsSubTab $App $tab
+    # Opening the page already started the background file sync; the tab switch only redraws.
+    Show-ModsSubTab $App $tab -SkipSync:(-not ([bool]$App.Headless -or $null -eq $App.Root))
 }
 
 function Update-ModsPrereqBanner($App) {
