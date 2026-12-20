@@ -59,6 +59,34 @@ Assert-True ([IO.File]::Exists([IO.Path]::Combine($modsOut, "Achievements.dll"))
 Assert-False ([IO.File]::Exists([IO.Path]::Combine($modsOut, "rebar-moddl-0123456789abcdef.dll"))) "and not under its temporary download name"
 [void](Remove-InstalledModByManifest "named-mod")
 
+# A release with a bare .asi and a config beside it installs both; the config is never the main file
+function Invoke-RestMethod {
+    param($Uri, $Headers, $TimeoutSec, $ErrorAction)
+    [pscustomobject]@{ tag_name = "v0.1.0"; draft = $false; prerelease = $false; assets = @(
+        [pscustomobject]@{ name = "ManualTransmission.ini"; size = 3183; browser_download_url = "https://example.invalid/ManualTransmission.ini"; digest = "" }
+        [pscustomobject]@{ name = "ManualTransmission.asi"; size = 372224; browser_download_url = "https://example.invalid/ManualTransmission.asi"; digest = "" }
+    ) }
+}
+function Invoke-WebRequest {
+    param($Uri, $OutFile, $Headers, [switch]$UseBasicParsing, $TimeoutSec, $ErrorAction)
+    [IO.File]::WriteAllText($OutFile, "Gear = 1`r`n")
+}
+try {
+    $eqMod = [pscustomobject]@{ Id = "eq"; Name = "Eq"; Repo = "owner/eq"; Host = "github.com"; ApiType = "github"; AssetPattern = '(?i)\.(zip|dll|asi)$' }
+    $eqAsset = Get-ModReleaseAsset $eqMod
+    Assert-Equal "ManualTransmission.asi" ([string]$eqAsset.Name) "the .asi is the main file, not the .ini"
+    Assert-Equal 1 @($eqAsset.Companions).Count "the .ini rides along as a companion"
+    $eqDir = [IO.Path]::Combine($tmp, "eqmods")
+    [void][IO.Directory]::CreateDirectory($eqDir)
+    $got = @(Install-ModCompanionFiles $eqAsset $eqDir)
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($eqDir, "ManualTransmission.ini"))) "the companion .ini is placed beside the mod"
+    [IO.File]::WriteAllText([IO.Path]::Combine($eqDir, "ManualTransmission.ini"), "Gear = 5`r`n")
+    [void](Install-ModCompanionFiles $eqAsset $eqDir)
+    Assert-True (([IO.File]::ReadAllText([IO.Path]::Combine($eqDir, "ManualTransmission.ini"))).Contains("Gear = 5")) "an .ini the user already has is kept"
+} finally {
+    Remove-Item function:Invoke-RestMethod, function:Invoke-WebRequest -ErrorAction SilentlyContinue
+}
+
 # Curated mods, including the PortWatch Rich Presence bridge
 $curated = @(Get-CuratedModsCatalog)
 Assert-Equal 12 $curated.Count "all 12 curated mods present"

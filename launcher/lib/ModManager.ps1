@@ -1428,7 +1428,7 @@ function Get-PortwatchGitHubAssets([string]$Repo, [bool]$IncludePrerelease = $fa
     foreach ($a in @(Get-CatalogProp $rel "assets" @())) {
         $name = [string](Get-CatalogProp $a "name" "")
         $ext = [IO.Path]::GetExtension($name).ToLowerInvariant()
-        if (@(".zip", ".dll", ".asi", ".luau") -notcontains $ext) { continue }
+        if (@(".zip", ".dll", ".asi", ".luau", ".ini", ".cfg", ".toml") -notcontains $ext) { continue }
         if ($name -match '(?i)(?:^|[-_.])(sdk|linux|macos|android|ps5|arm64|win32|x86|source|sources|src|symbols|debug|developer)(?:[-_.]|$)') { continue }
         $digest = [string](Get-CatalogProp $a "digest" "")
         $sha = if ($digest -match '(?i)^sha256:([0-9a-f]{64})$') { $Matches[1].ToLowerInvariant() } else { "" }
@@ -1448,7 +1448,7 @@ function Get-GiteaReleaseAssets([string]$HostName, [string]$Repo) {
     foreach ($a in @(Get-CatalogProp $rel "assets" @())) {
         $name = [string](Get-CatalogProp $a "name" "")
         $ext = [IO.Path]::GetExtension($name).ToLowerInvariant()
-        if (@(".zip", ".dll", ".asi", ".luau") -notcontains $ext) { continue }
+        if (@(".zip", ".dll", ".asi", ".luau", ".ini", ".cfg", ".toml") -notcontains $ext) { continue }
         $url = [string](Get-CatalogProp $a "browser_download_url" "")
         if ($url -eq "") { continue }
         $out.Add([pscustomobject]@{ Repo = $Repo; Tag = $tag; Name = $name; Size = [long](Get-CatalogProp $a "size" 0); Sha256 = ""; Url = $url })
@@ -1469,14 +1469,46 @@ function Get-ModReleaseAsset($Mod) {
         $assets = @(Get-PortwatchGitHubAssets ([string]$Mod.Repo) $false)
     }
     if ($assets.Count -eq 0) { return $null }
+    # Config files that ship beside a bare .dll/.asi are companions, never the thing to install.
+    $configExt = '(?i)\.(ini|cfg|toml)$'
+    $main = @($assets | Where-Object { $_.Name -notmatch $configExt })
+    $configs = @($assets | Where-Object { $_.Name -match $configExt })
+    if ($main.Count -eq 0) { return $null }
+    $pick = $null
     if ($pat -ne "") {
-        $matched = @($assets | Where-Object { $_.Name -match $pat })
-        if ($matched.Count -gt 0) { return $matched[0] }
+        $matched = @($main | Where-Object { $_.Name -match $pat })
+        if ($matched.Count -gt 0) { $pick = $matched[0] }
     }
-    # Prefer .zip, then .dll/.asi
-    $zips = @($assets | Where-Object { $_.Name -match '(?i)\.zip$' })
-    if ($zips.Count -gt 0) { return $zips[0] }
-    $assets[0]
+    if ($null -eq $pick) {
+        # Prefer .zip, then .dll/.asi
+        $zips = @($main | Where-Object { $_.Name -match '(?i)\.zip$' })
+        $pick = if ($zips.Count -gt 0) { $zips[0] } else { $main[0] }
+    }
+    $companions = if ($pick.Name -match '(?i)\.zip$') { @() } else { @($configs | Where-Object { $_.Size -le 1048576 }) }
+    Add-Member -InputObject $pick -NotePropertyName Companions -NotePropertyValue $companions -Force
+    $pick
+}
+
+# Download the config files that ship beside a bare .dll/.asi and place them next to it.
+# A file the user already has is kept (it may hold their settings); it still joins the mod's manifest.
+function Install-ModCompanionFiles($Asset, [string]$TargetDir) {
+    $done = New-Object System.Collections.Generic.List[string]
+    foreach ($c in @($Asset.Companions)) {
+        $leaf = [IO.Path]::GetFileName([string]$c.Name)
+        if ($leaf -eq "" -or -not (Test-SafeZipEntryName $leaf $false)) { continue }
+        $dest = [IO.Path]::Combine($TargetDir, $leaf)
+        if ([IO.File]::Exists($dest)) { $done.Add($dest); continue }
+        $tmp = [IO.Path]::Combine([IO.Path]::GetTempPath(), "rebar-moddl-" + [Guid]::NewGuid().ToString("N") + [IO.Path]::GetExtension($leaf))
+        try {
+            Invoke-WebRequest -Uri $c.Url -OutFile $tmp -Headers @{ "User-Agent" = (Get-RebarUpdateUserAgent) } -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop
+            if (-not [string]::IsNullOrEmpty([string]$c.Sha256) -and -not (Get-RebarFileSha256 $tmp).Equals([string]$c.Sha256, [StringComparison]::OrdinalIgnoreCase)) { continue }
+            [IO.File]::Copy($tmp, $dest, $false)
+            $done.Add($dest)
+        } catch { } finally {
+            if ([IO.File]::Exists($tmp)) { try { [IO.File]::Delete($tmp) } catch { } }
+        }
+    }
+    $done.ToArray()
 }
 
 # ---------------------------------------------------------------- Unified Mod Archive / File Installer
@@ -2541,6 +2573,11 @@ try {
     }
     $preserve = ([string]$Mod.TargetKind -eq "plugins" -or [string]$Mod.TargetKind -eq "gamedir")
     $res = Install-ModArchiveOrFile $tmp $target $Mod.Id $Mod.Name $asset.Tag $Mod.Source $false $asset.Sha256 $preserve $asset.Name
+    $extra = @(Install-ModCompanionFiles $asset $target)
+    if ($extra.Count -gt 0) {
+        $res.Files = @($res.Files) + $extra
+        [void](Save-ModManifest $Mod.Id $Mod.Name $asset.Tag $Mod.Source @($res.Files) $target $false)
+    }
     if ($Mod.Id -eq "truekeys" -and $DataDir -ne "") {
         [void](Set-VodkaBindingsEnabledForTrueKeys $DataDir $false)
     }
