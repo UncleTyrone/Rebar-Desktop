@@ -189,14 +189,40 @@ function Find-GameDumpFolders([string[]]$Roots = @(), [int]$MaxDepth = 3) {
 
 # ---------------------------------------------------------------- UI Handlers for Milestone 5 Settings & Diagnostics
 
+function Update-DiscordRichPresenceUi($App) {
+    $e = $App.El
+    $st = Get-GtaViRichPresenceStatus ([string]$App.Settings.Exe)
+    $fallbackId = ([string]$App.Settings.DiscordAppId).Trim()
+    if ($fallbackId -eq "") { $fallbackId = Get-DefaultDiscordAppId }
+    if ($e.ContainsKey("DiscordAppIdBox")) { $e.DiscordAppIdBox.Text = $fallbackId }
+    if ($e.ContainsKey("DiscordRpcCheck")) {
+        $e.DiscordRpcCheck.IsChecked = ([bool]$st.Installed -or [bool]$App.Settings.DiscordRpcEnabled)
+    }
+    if ($e.ContainsKey("DiscordRichPresenceInstallBtn")) {
+        $e.DiscordRichPresenceInstallBtn.Visibility = if ($st.Installed) { "Collapsed" } else { "Visible" }
+        $e.DiscordRichPresenceInstallBtn.IsEnabled = -not [bool]$App.Headless
+        $e.DiscordRichPresenceInstallBtn.Content = if ($st.ViseInstalled) { "Install GTA VI Rich Presence" } else { "Install with VISE" }
+    }
+    if ($e.ContainsKey("DiscordRichPresenceStatus")) {
+        if ($st.Installed) {
+            $e.DiscordRichPresenceStatus.Text = "GTA VI Rich Presence is installed. Live location, vehicles, and radio need the game running with VISE."
+        } elseif ($st.NeedsBuild) {
+            $e.DiscordRichPresenceStatus.Text = "GTA VI Rich Presence is not installed. Select a build on Play, then install it. It needs VISE. Until then, Rebar can use the application ID as a fallback."
+        } elseif (-not $st.ViseInstalled) {
+            $e.DiscordRichPresenceStatus.Text = "GTA VI Rich Presence is not installed. One click installs the PortWatch mod and VISE. Until then, Rebar can use the application ID as a fallback."
+        } else {
+            $e.DiscordRichPresenceStatus.Text = "GTA VI Rich Presence is not installed. One click installs the PortWatch mod. Until then, Rebar can use the application ID as a fallback."
+        }
+    }
+}
+
 function Update-SocialAndStorageUi($App, [bool]$RunStorageScan = $false) {
     $e = $App.El
     $s = $App.Settings
     $wasLoading = $App.Loading
     $App.Loading = $true
     try {
-        if ($e.ContainsKey("DiscordRpcCheck")) { $e.DiscordRpcCheck.IsChecked = [bool]$s.DiscordRpcEnabled }
-        if ($e.ContainsKey("DiscordAppIdBox")) { $e.DiscordAppIdBox.Text = [string]$s.DiscordAppId }
+        Update-DiscordRichPresenceUi $App
         if ($e.ContainsKey("GamepadNavCheck")) { $e.GamepadNavCheck.IsChecked = [bool]$s.GamepadNavEnabled }
     } finally { $App.Loading = $wasLoading }
     if ($e.ContainsKey("StorageSummaryText")) {
@@ -246,18 +272,103 @@ function Invoke-UiScanStorage($App, $Control, $Info) {
     Start-UiStorageScan $App -Force
 }
 
+function Enable-RebarDiscordFallback($App) {
+    $id = if ($App.El.ContainsKey("DiscordAppIdBox")) { ([string]$App.El.DiscordAppIdBox.Text).Trim() } else { "" }
+    if (-not (Test-ValidDiscordAppId $id)) { $id = Get-DefaultDiscordAppId }
+    $App.Settings.DiscordAppId = $id
+    $App.Settings.DiscordRpcEnabled = $true
+    Save-AppSettings $App
+    if (-not [bool]$App.Headless) { [void](Start-RebarDiscordPresence $App.Settings "In Rebar Launcher") }
+}
+
+function Invoke-UiDiscordRichPresenceInstall($App, $Control, $Info) {
+    $exe = [string]$App.Settings.Exe
+    if ($exe -eq "" -or -not [IO.File]::Exists($exe)) {
+        Set-Status $App "Select a build on Play before installing GTA VI Rich Presence." "warn"
+        return
+    }
+    $st = Get-GtaViRichPresenceStatus $exe
+    $need = if ($st.ViseInstalled) { "GTA VI Rich Presence" } else { "GTA VI Rich Presence and VISE" }
+    Set-Status $App "Installing $need..." "info"
+    if ($App.El.ContainsKey("DiscordRichPresenceInstallBtn")) { $App.El.DiscordRichPresenceInstallBtn.IsEnabled = $false }
+    [void](Start-UiJob $App "install-gta6-rpc" 'param($exePath, $dataDir) Install-GtaViRichPresence $exePath $dataDir' @($exe, [string]$App.Folders.DataDir) "Complete-UiDiscordRichPresenceInstall")
+}
+
+function Complete-UiDiscordRichPresenceInstall($App, $Result, [string]$ErrorText) {
+    if ($App.El.ContainsKey("DiscordRichPresenceInstallBtn")) { $App.El.DiscordRichPresenceInstallBtn.IsEnabled = $true }
+    if ($ErrorText -ne "") {
+        Set-Status $App "GTA VI Rich Presence install failed: $ErrorText" "bad"
+        [void](Show-RebarDialog -Title "Install Failed" -Kind "warn" -Message $ErrorText)
+        Update-DiscordRichPresenceUi $App
+        return
+    }
+    Stop-RebarDiscordPresence
+    $App.Settings.DiscordRpcEnabled = $false
+    Save-AppSettings $App
+    Update-ModsPrereqBanner $App
+    Update-SocialAndStorageUi $App
+    Set-Status $App "GTA VI Rich Presence is installed and running." "ok"
+}
+
 function Invoke-UiSocialSettingsChanged($App, $Control, $Info) {
     if ($App.Loading) { return }
     $e = $App.El
-    $App.Settings.DiscordRpcEnabled = if ($e.ContainsKey("DiscordRpcCheck")) { [bool]$e.DiscordRpcCheck.IsChecked } else { $false }
-    $App.Settings.DiscordAppId = if ($e.ContainsKey("DiscordAppIdBox")) { ([string]$e.DiscordAppIdBox.Text).Trim() } else { "" }
     $App.Settings.GamepadNavEnabled = if ($e.ContainsKey("GamepadNavCheck")) { [bool]$e.GamepadNavCheck.IsChecked } else { $true }
-    Save-AppSettings $App
-    if ([bool]$App.Settings.DiscordRpcEnabled -and (Test-ValidDiscordAppId $App.Settings.DiscordAppId)) {
-        [void](Start-RebarDiscordPresence $App.Settings "In Rebar Launcher")
-    } else {
-        Stop-RebarDiscordPresence
+    $typedId = if ($e.ContainsKey("DiscordAppIdBox")) { ([string]$e.DiscordAppIdBox.Text).Trim() } else { "" }
+    if ($typedId -ne "" -and $typedId -ne (Get-DefaultDiscordAppId)) { $App.Settings.DiscordAppId = $typedId }
+    $want = if ($e.ContainsKey("DiscordRpcCheck")) { [bool]$e.DiscordRpcCheck.IsChecked } else { $false }
+    $st = Get-GtaViRichPresenceStatus ([string]$App.Settings.Exe)
+    $fromPresenceCheck = ($null -ne $Control -and [string]$Control.Name -eq "DiscordRpcCheck")
+    if (-not $fromPresenceCheck) {
+        Save-AppSettings $App
+        if ([bool]$App.Settings.DiscordRpcEnabled -and -not $st.Installed -and (Test-ValidDiscordAppId ([string]$App.Settings.DiscordAppId)) -and -not [bool]$App.Headless) {
+            [void](Start-RebarDiscordPresence $App.Settings "In Rebar Launcher")
+        }
+        return
     }
+    if (-not $want) {
+        $App.Settings.DiscordRpcEnabled = $false
+        Save-AppSettings $App
+        Stop-RebarDiscordPresence
+        if ($st.Installed -and -not [bool]$App.Headless) { Stop-GtaViRichPresenceBridge }
+        Update-DiscordRichPresenceUi $App
+        return
+    }
+    if ($st.Installed) {
+        $App.Settings.DiscordRpcEnabled = $false
+        Save-AppSettings $App
+        Stop-RebarDiscordPresence
+        if (-not [bool]$App.Headless) { [void](Start-GtaViRichPresenceBridge) }
+        Update-DiscordRichPresenceUi $App
+        return
+    }
+    $viseLine = if ($st.ViseInstalled) { "VISE is already installed." } else { "VISE is not installed yet. Install adds VISE first." }
+    $buildLine = if ($st.NeedsBuild) { "Select a build on Play before installing." } else { "The selected build is ready." }
+    $answer = Show-RebarDialog -Title "Discord Rich Presence" -Kind "question" `
+        -Message "GTA VI Rich Presence is not installed. It shows live game activity on Discord and needs VISE for location, vehicles, and radio." `
+        -Details "$viseLine`r`n$buildLine`r`nPortWatch: $($st.ProjectUrl)`r`nUntil the mod is installed, Rebar can use application ID $(Get-DefaultDiscordAppId) as a fallback." `
+        -Buttons @("Install GTA VI Rich Presence", "Use Rebar fallback", "Cancel")
+    if ($answer -eq "Install GTA VI Rich Presence") {
+        if ($st.NeedsBuild) {
+            Set-Status $App "Select a build on Play before installing GTA VI Rich Presence." "warn"
+            $App.Loading = $true
+            try { $e.DiscordRpcCheck.IsChecked = $false } finally { $App.Loading = $false }
+            return
+        }
+        Invoke-UiDiscordRichPresenceInstall $App $Control $Info
+        return
+    }
+    if ($answer -eq "Use Rebar fallback") {
+        Enable-RebarDiscordFallback $App
+        Update-DiscordRichPresenceUi $App
+        Set-Status $App "Rebar Discord Rich Presence is on with the fallback application ID." "ok"
+        return
+    }
+    $App.Settings.DiscordRpcEnabled = $false
+    Save-AppSettings $App
+    $App.Loading = $true
+    try { if ($e.ContainsKey("DiscordRpcCheck")) { $e.DiscordRpcCheck.IsChecked = $false } } finally { $App.Loading = $false }
+    Update-DiscordRichPresenceUi $App
 }
 
 function Invoke-UiCreateDesktopShortcut($App, $Control, $Info) {

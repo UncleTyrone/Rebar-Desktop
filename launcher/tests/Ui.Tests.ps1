@@ -20,6 +20,12 @@ $theme = [IO.Path]::Combine($appRoot, "ui\Theme.xaml")
 $script:PrevLauncherHome = $env:REBAR_LAUNCHER_HOME
 $env:REBAR_LAUNCHER_HOME = Join-Path $env:TEMP ("rebar-ui-home-" + [guid]::NewGuid().ToString("n"))
 [void][IO.Directory]::CreateDirectory($env:REBAR_LAUNCHER_HOME)
+$script:PrevRpcHome = $env:REBAR_GTA6_RPC_HOME
+$script:PrevRpcStart = $env:REBAR_GTA6_RPC_STARTUP
+$env:REBAR_GTA6_RPC_HOME = Join-Path $env:REBAR_LAUNCHER_HOME "GTA6-Discord-RPC"
+$env:REBAR_GTA6_RPC_STARTUP = Join-Path $env:REBAR_LAUNCHER_HOME "GTA6-Discord-RPC.vbs"
+$script:PrevModsRoot = $env:REBAR_MODS_ROOT
+$env:REBAR_MODS_ROOT = Join-Path $env:REBAR_LAUNCHER_HOME "mods"
 try {
 
 # ---------------------------------------------------------------- every XAML file loads
@@ -545,6 +551,16 @@ Assert-Equal "Collapsed" ([string]$e.FrameGenAddonsPanel.Visibility) "and only t
 # Categories: one row, never scrolled; the long Quality page is split into topics.
 Assert-True ($e.GamePageSegmentFit -is [System.Windows.Controls.Viewbox] -and [string]$e.GamePageSegmentFit.StretchDirection -eq "DownOnly") "the category chips shrink to fit instead of scrolling"
 Assert-Equal "0" ([string]$e.PageGameScroll.Margin.Right) "the Game page's scroll bar is inside the clipped area, so it shows"
+$gameRaw = [IO.File]::ReadAllText([IO.Path]::Combine($appRoot, "ui\Main.xaml"))
+Assert-True ($gameRaw.IndexOf('Header="Profile &amp; VRAM Fit"') -lt $gameRaw.IndexOf('Header="Categories"')) "Profile and VRAM Fit sits above the category chips"
+Assert-True ($main.Names.ContainsKey("DiscordRichPresenceInstallBtn") -and $main.Names.ContainsKey("DiscordRichPresenceStatus")) "Settings offers the GTA VI Rich Presence install beside the application ID"
+$rpcUi = Get-GtaViRichPresenceStatus ([string]$app.Settings.Exe)
+Assert-False ([bool]$rpcUi.Installed) "a selected build without VISE and the Rich Presence script is not installed"
+Assert-Equal "Visible" ([string]$e.DiscordRichPresenceInstallBtn.Visibility) "Settings still offers Install on that build"
+Assert-True ([string]$e.DiscordRichPresenceStatus.Text -like "GTA VI Rich Presence is not installed*") "Settings does not say Rich Presence is installed on a fresh build"
+Assert-True ($main.Names.ContainsKey("RememberWindowStateCheck") -and $main.Names.ContainsKey("AutoRuntimesCheck")) "Settings has vodka's remember-window and automatic runtime install switches"
+Assert-True ($main.Names.ContainsKey("ShaderReplaceBrowse") -and $main.Names.ContainsKey("ShaderReplaceClear")) "Shaders offers a replacements folder of one's own"
+Assert-True ($main.Names.DiscordAppIdBox.ToolTip -match "fallback") "the application ID box is the Rebar fallback"
 Assert-Equal "Collapsed" ([string]$e.GameTopicFit.Visibility) "a page without topics has no second row"
 Set-GameF1PageVisible $app "ingame-quality"
 Assert-Equal "Visible" ([string]$e.GameTopicFit.Visibility) "Quality shows its topics"

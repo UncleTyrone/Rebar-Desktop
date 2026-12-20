@@ -361,6 +361,11 @@ function Get-LauncherDefaultsVersion {
     2
 }
 
+function Get-DefaultDiscordAppId {
+    # Rebar's own Discord application. Used only as the fallback when GTA VI Rich Presence is not installed.
+    "1583976165687959585"
+}
+
 function Get-ReservedSwitches {
     # Names the grid may not set, because the launcher owns them.
     [ordered]@{

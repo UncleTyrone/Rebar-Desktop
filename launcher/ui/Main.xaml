@@ -1706,10 +1706,15 @@
                       <ColumnDefinition Width="*"/>
                       <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <CheckBox x:Name="DiscordRpcCheck" Content="Discord Rich Presence" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                    <TextBox x:Name="DiscordAppIdBox" Grid.Column="1" MinHeight="32" Height="32" VerticalContentAlignment="Center" Tag="Enter your Discord Application ID (17-20 digits)" ToolTip="Optional Discord Application ID (17-20 digits)"/>
-                    <CheckBox x:Name="GamepadNavCheck" Grid.Column="2" Content="Gamepad Navigation" VerticalAlignment="Center" Margin="14,0,0,0"/>
+                    <CheckBox x:Name="DiscordRpcCheck" Content="Discord Rich Presence" VerticalAlignment="Center" Margin="0,0,10,0"
+                              ToolTip="Uses GTA VI Rich Presence when it is installed. Otherwise Rebar can show a basic fallback with the application ID."/>
+                    <TextBox x:Name="DiscordAppIdBox" Grid.Column="1" MinHeight="36" Height="36" VerticalContentAlignment="Center" Tag="Discord Application ID"
+                             ToolTip="Rebar fallback Discord Application ID, used when GTA VI Rich Presence is not installed"/>
+                    <Button x:Name="DiscordRichPresenceInstallBtn" Grid.Column="2" Style="{StaticResource Primary}" Content="Install GTA VI Rich Presence" MinHeight="36" Height="36" Padding="12,0" FontSize="11" Margin="8,0,0,0"
+                            ToolTip="Install GTA VI Rich Presence from PortWatch. VISE is installed too when it is missing."/>
                   </Grid>
+                  <TextBlock x:Name="DiscordRichPresenceStatus" Style="{StaticResource Caption}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,8" Text=""/>
+                  <CheckBox x:Name="GamepadNavCheck" Content="Gamepad Navigation" VerticalAlignment="Center" Margin="0,0,0,10"/>
                   <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                     <Button x:Name="CreateDesktopShortcutBtn" Content="Desktop Shortcut" MinHeight="28" Height="28" Padding="12,0" FontSize="11" Margin="0,0,8,0"/>
                     <Button x:Name="AutoFindGameBtn" Content="Find Game Folder" MinHeight="28" Height="28" Padding="12,0" FontSize="11" Margin="0,0,8,0"/>

@@ -59,6 +59,8 @@ $Global:RebarHardwareFacts = $saved
 Assert-False (Test-PresetModified $s) "an untouched profile is not modified"
 Assert-Equal 0 @(Get-SettingsProblems $s).Count "the defaults are launchable ($(@(Get-SettingsProblems $s) -join ' | '))"
 Assert-False $s.KeepLogs "run logs start off"
+Assert-False ([bool]$s.DiscordRpcEnabled) "Discord Rich Presence starts off until the mod or the fallback is chosen"
+Assert-Equal "" ([string]$s.DiscordAppId) "the fallback application id is offered in the window, not written until it is chosen"
 Assert-Equal (Get-LauncherDefaultsVersion) $s.DefaultsVersion "the defaults carry the launcher's defaults version"
 Assert-True ($s.GuardOn -and $s.GuardGB -eq 0.6) "the memory guard is on at 0.6 GB"
 Assert-Equal @("series-x", "series-s") @(Get-Consoles | Sort-Object -Descending) "the consoles come from the profiles' own run lines"
@@ -194,6 +196,16 @@ $legacy = Join-Path $fdir "legacy-launcher-settings.json"
 [IO.File]::WriteAllText($legacy, '{ "GuardGB": 3, "DefaultsVersion": 2 }')
 $lg = Read-RebarSettings (Join-Path $fdir "missing.json") $legacy
 Assert-True ($lg.Source -eq "legacy" -and [double]$lg.Settings.GuardGB -eq 3) "the old launcher-settings.json is read once when the new file is missing"
+$discordOld = Join-Path $fdir "discord-old.json"
+[IO.File]::WriteAllText($discordOld, '{ "DiscordRpcEnabled": false, "DiscordAppId": "", "DefaultsVersion": 2 }')
+$discordRead = Read-RebarSettings $discordOld
+Assert-False ([bool]$discordRead.Settings.DiscordRpcEnabled) "an empty saved Discord choice stays off"
+Assert-Equal "" ([string]$discordRead.Settings.DiscordAppId) "and does not write the fallback id until it is chosen"
+$discordCustom = Join-Path $fdir "discord-custom.json"
+[IO.File]::WriteAllText($discordCustom, '{ "DiscordRpcEnabled": false, "DiscordAppId": "123456789012345678", "DefaultsVersion": 2 }')
+$discordKept = Read-RebarSettings $discordCustom
+Assert-False ([bool]$discordKept.Settings.DiscordRpcEnabled) "a saved Discord choice stays off when the user turned it off"
+Assert-Equal "123456789012345678" ([string]$discordKept.Settings.DiscordAppId) "and keeps the application id the user set"
 
 # ---------------------------------------------------------------- checks
 

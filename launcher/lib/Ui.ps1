@@ -2073,6 +2073,11 @@ function New-RebarWindow {
     Connect-RebarHandlers $app
     Set-PlayView $app
     Set-SettingsView $app
+    if (-not $Headless -and (Test-GtaViRichPresenceInstalled ([string]$app.Settings.Exe))) {
+        try { [void](Start-GtaViRichPresenceBridge) } catch { }
+    } elseif (-not $Headless -and [bool]$app.Settings.DiscordRpcEnabled -and (Test-ValidDiscordAppId ([string]$app.Settings.DiscordAppId))) {
+        try { [void](Start-RebarDiscordPresence $app.Settings "In Rebar Launcher") } catch { }
+    }
     Set-SwitchGrid $app
     Show-Page $app "Play"
     if ($app.El.ContainsKey("DumpShots")) { $app.El.DumpShots.IsChecked = [bool]$app.Settings.IncludeScreenshots }
@@ -2248,6 +2253,7 @@ function Connect-RebarHandlers($App) {
         foreach ($ev in "Checked", "Unchecked") { Add-UiHandler $e.DiscordRpcCheck $ev "Invoke-UiSocialSettingsChanged" }
     }
     if ($e.ContainsKey("DiscordAppIdBox")) { Add-UiHandler $e.DiscordAppIdBox "LostFocus" "Invoke-UiSocialSettingsChanged" }
+    if ($e.ContainsKey("DiscordRichPresenceInstallBtn")) { Add-UiHandler $e.DiscordRichPresenceInstallBtn "Click" "Invoke-UiDiscordRichPresenceInstall" }
     if ($e.ContainsKey("GamepadNavCheck")) {
         foreach ($ev in "Checked", "Unchecked") { Add-UiHandler $e.GamepadNavCheck $ev "Invoke-UiSocialSettingsChanged" }
     }

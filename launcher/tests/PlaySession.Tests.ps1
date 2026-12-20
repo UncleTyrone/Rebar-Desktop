@@ -18,6 +18,7 @@ Assert-Equal "2h 5m" (Format-PlaytimeDuration 7500) "duration formatted as 2h 5m
 
 # Discord RPC App ID validation & binary IPC frame builder
 Assert-True (Test-ValidDiscordAppId "123456789012345678") "18-digit Discord App ID accepted"
+Assert-True (Test-ValidDiscordAppId (Get-DefaultDiscordAppId)) "Rebar's Discord application id is accepted"
 Assert-False (Test-ValidDiscordAppId "") "empty App ID rejected"
 Assert-False (Test-ValidDiscordAppId "abc") "non-numeric App ID rejected"
 
