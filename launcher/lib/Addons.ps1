@@ -207,16 +207,6 @@ function Get-FrameGenMultiplierFromIni($Ini, [int]$Max = 6) {
     0
 }
 
-function Get-OptiScalerMultiplierNote([int]$Multiplier, [string]$ExeDir = "") {
-    # What the chosen multiplier still needs, from OptiScaler.ini's own comments: its DLSS-G output reads
-    # Streamline's DLLs from a streamline\ folder (and nvngx_dlssg.dll). Looks beside rebar.exe; "" when nothing is missing or unknown.
-    if ($ExeDir -eq "" -or -not [IO.Directory]::Exists($ExeDir)) { return "" }
-    $missing = New-Object System.Collections.Generic.List[string]
-    $sl = [IO.Path]::Combine($ExeDir, "streamline")
-    if (-not [IO.File]::Exists([IO.Path]::Combine($sl, "sl.interposer.dll")) -or -not [IO.File]::Exists([IO.Path]::Combine($sl, "nvngx_dlssg.dll"))) { $missing.Add("Streamline's DLLs and nvngx_dlssg.dll in a streamline\ folder (Configure OptiScaler places them once Streamline is downloaded)") }
-    if ($missing.Count -eq 0) { return "" }
-    "OptiScaler's DLSS-G output also needs " + ($missing -join " and ") + " beside rebar.exe; without them OptiScaler falls back to a lower multiplier."
-}
 function Set-OptiScalerForRebar([string]$IniPath, [int]$Multiplier) {
     # Writes the guide's lines into OptiScaler.ini (made when missing); the first time, the file as it
     # was is kept beside it as OptiScaler.ini.before-rebar. Returns the new text.
@@ -530,58 +520,13 @@ function Install-OptiScalerRelease([string]$ExeDir, $Asset = $null) {
     }
 }
 
-function Test-OptiScalerStreamlineReady([string]$ExeDir) {
-    # streamline\ beside rebar.exe holds what OptiScaler's DLSS-G output loads.
-    if ($ExeDir -eq "") { return $false }
-    $sl = [IO.Path]::Combine($ExeDir, "streamline")
-    [IO.File]::Exists([IO.Path]::Combine($sl, "sl.interposer.dll")) -and [IO.File]::Exists([IO.Path]::Combine($sl, "nvngx_dlssg.dll"))
-}
-
-function Get-OptiScalerStreamlineFiles { @("sl.interposer.dll", "sl.common.dll", "sl.dlss.dll", "sl.dlss_g.dll", "sl.reflex.dll", "sl.pcl.dll", "nvngx_dlssg.dll") }
-
-function Sync-OptiScalerStreamline([string]$ExeDir, [string[]]$SourceDirs) {
-    # OptiScaler's DLSS-G output reads Streamline's DLLs and nvngx_dlssg.dll from a streamline\ folder beside it
-    # (OptiScaler.ini: 'dlssg - requires streamline dlls inside OptiScaler/streamline folder + nvngx_dlssg.dll').
-    # rebar.exe reads streamline\ beside itself too, so whatever of those files is missing there is copied in from the
-    # Streamline Rebar already downloaded (SHA-256 pinned, NVIDIA-signed), first folder that has it winning.
-    # Returns @{ Ok; Message; Missing } (Missing: the file names no source had).
-    $result = { param($ok, $m, $miss) [pscustomobject]@{ Ok = $ok; Message = $m; Missing = @($miss) } }
-    if ($ExeDir -eq "" -or -not [IO.Directory]::Exists($ExeDir)) { return (& $result $false "No rebar.exe folder." @()) }
-    $dest = [IO.Path]::Combine($ExeDir, "streamline")
-    $destFull = [IO.Path]::GetFullPath($dest).TrimEnd("\")
-    $dirs = @($SourceDirs | Where-Object { [string]$_ -ne "" -and [IO.Directory]::Exists([string]$_) -and -not [IO.Path]::GetFullPath([string]$_).TrimEnd("\").Equals($destFull, [StringComparison]::OrdinalIgnoreCase) })
-    $missing = New-Object System.Collections.Generic.List[string]
-    $copied = 0
-    try {
-        foreach ($f in @(Get-OptiScalerStreamlineFiles)) {
-            $to = [IO.Path]::Combine($dest, $f)
-            if ([IO.File]::Exists($to)) { continue }
-            $from = ""
-            foreach ($d in $dirs) { $c = [IO.Path]::Combine([string]$d, $f); if ([IO.File]::Exists($c)) { $from = $c; break } }
-            if ($from -eq "") { $missing.Add($f); continue }
-            [void][IO.Directory]::CreateDirectory($dest)
-            [IO.File]::Copy($from, $to, $true); $copied++
-        }
-    } catch { return (& $result $false "Could not copy Streamline into ${dest}: $($_.Exception.Message)" @()) }
-    if ($missing.Count -gt 0) { return (& $result $false "OptiScaler's DLSS-G output still needs these in streamline\ beside rebar.exe: $($missing -join ', '). Download Streamline (and the DLSS runtimes) first." $missing) }
-    $msg = if ($copied -gt 0) { "Streamline copied into streamline\ beside rebar.exe ($copied files), where OptiScaler looks." } else { "streamline\ beside rebar.exe already has what OptiScaler needs." }
-    & $result $true $msg @()
-}
-function Test-OptiScalerNeedsStreamline($Found) {
-    # OptiScaler beside rebar.exe, set up with its DLSS-G output (FGOutput=dlssg).
-    $null -ne $Found -and [string]$Found.OptiScaler -ne "" -and [string]$Found.Route -ne "off" -and $null -ne $Found.Ini -and [string]$Found.Ini.Output -eq "dlssg"
-}
-
 function Get-OptiScalerNeedsText($Found, [string]$ExeDir) {
     # What OptiScaler's own setup still lacks beside rebar.exe, for the panel's note ("" when nothing).
-    # Streamline's folder when its DLSS-G output is on; MFG Unlocker's plugin past 4x on the XeFG output.
+    # On the XeFG output: MFG Unlocker's plugin, which gives 5x and 6x. Nothing else (no streamline\ folder, no DLSS files).
     if ($null -eq $Found -or [string]$Found.OptiScaler -eq "" -or $null -eq $Found.Ini) { return "" }
     if ([string]$Found.Ini.Output -eq "xefg") {
         if (-not [IO.File]::Exists((Get-OptiScalerMfgPluginPath $ExeDir))) { return "OptiScaler's MFG Unlocker plugin (OptiScaler\plugins\MFGUnlocker.asi, which gives 5x and 6x) is missing: Configure OptiScaler downloads it." }
         return ""
     }
-    if ([string]$Found.Ini.Output -ne "dlssg") { return "" }
-    $mult = 2
-    if ([string]$Found.Ini.Interpolation -match '^\d+$') { $mult = [int]$Found.Ini.Interpolation + 1 }
-    Get-OptiScalerMultiplierNote $mult $ExeDir
+    ""
 }

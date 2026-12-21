@@ -751,7 +751,6 @@ function Update-RuntimeSdkStatus($App, [switch]$WithScript, [switch]$Cached) {
             $abtn.VerticalAlignment = "Top"
             $abtn.ToolTip = switch ([string]$item.Action) {
                 "optiscaler-download" { "Download the OptiScaler build Rebar's setup uses (with MFG Unlocker as its plugin, for up to 6x), check it and install it beside rebar.exe" }
-                "optiscaler-streamline" { "Put Streamline and nvngx_dlssg.dll in streamline\ beside rebar.exe where OptiScaler loads them (downloads them first when missing)" }
                 "optiscaler-mfg" { "Download MFG Unlocker and put it in OptiScaler\plugins\ where OptiScaler loads it: 5x and 6x need nothing else" }
                 default { "" }
             }
@@ -943,22 +942,6 @@ function Start-RuntimeFetch($App, [string[]]$Ids) {
     Update-RuntimeSdkStatus $App
 }
 
-function Complete-UiOptiScalerStreamline($App, $Requested) {
-    # A Streamline or DLSS download just ended: with OptiScaler set up for its DLSS-G output, put the files where it looks.
-    try {
-        if (@($Requested | Where-Object { $_ -eq "streamline" -or $_ -eq "dlss" }).Count -eq 0) { return }
-        $dir = Get-UiRebarExeDir $App
-        if ($dir -eq "") { return }
-        $rebarHomeDir = Get-AppOverride $App "RebarHome"
-        $found = Find-FrameGenAddons $dir $(if ($null -ne $rebarHomeDir) { [string]$rebarHomeDir } else { "" })
-        if ([string]$found.OptiScaler -eq "" -and -not [bool]$App.OptiScalerStreamlinePending) { return }
-        $sync = Sync-OptiScalerStreamline $dir (Get-UiOptiScalerStreamlineSources $App $dir)
-        if ($sync.Ok) { $App.OptiScalerStreamlinePending = $false }
-        Update-RuntimeSdkStatus $App
-        Update-FrameGenAddonsPanel $App
-    } catch { }
-}
-
 function Complete-RuntimeFetch($App) {
     # Poll tick: the download ended. Checks each requested runtime and presents a clean summary.
     if ($null -eq $App.RuntimeFetch -or -not $App.RuntimeFetch.HasExited) { return }
@@ -985,7 +968,6 @@ function Complete-RuntimeFetch($App) {
     # File presence is enough to decide Ready / Failed. get-runtimes.ps1 -Status is a child
     # PowerShell of a few seconds and used to freeze the whole window before this dialog.
     Update-RuntimeSdkStatus $App
-    Complete-UiOptiScalerStreamline $App $requested
     $byId = @{}
     foreach ($it in @($App.RuntimeSdks.Items)) { $byId[[string]$it.Id] = $it }
     $installed = New-Object System.Collections.Generic.List[string]
@@ -1046,27 +1028,12 @@ function Invoke-UiRuntimeFetchAll($App, $Control, $Info) {
 }
 
 function Invoke-UiRuntimeAddonAction($App, $Control, $Info) {
-    # The Runtimes panel's button on an add-on row (OptiScaler, its streamline\ folder).
+    # The Runtimes panel's button on an add-on row (OptiScaler, its MFG Unlocker plugin).
     if ($null -eq $Control) { return }
     switch ([string]$Control.Tag) {
         "optiscaler-download" { Invoke-UiOptiScalerDownload $App $null $null }
-        "optiscaler-streamline" { Invoke-UiOptiScalerStreamline $App }
         "optiscaler-mfg" { Invoke-UiOptiScalerMfg $App }
     }
-}
-
-function Invoke-UiOptiScalerStreamline($App) {
-    # Puts streamline\ beside rebar.exe where OptiScaler loads it: copies Streamline and nvngx_dlssg.dll from what Rebar
-    # downloaded, and downloads those first when missing (the copy then happens when that download ends).
-    $dir = Get-UiRebarExeDir $App
-    if ($dir -eq "") { Set-Status $App "Select a build on Play first." "warn"; return }
-    if (-not (Test-UiAddonsChangeAllowed $App "set up OptiScaler's streamline folder")) { return }
-    $App.OptiScalerStreamlinePending = $true
-    $warns = @(Update-UiOptiScalerPrerequisites $App $dir 2)
-    Update-RuntimeSdkStatus $App
-    Update-FrameGenAddonsPanel $App
-    if (Test-OptiScalerStreamlineReady $dir) { $App.OptiScalerStreamlinePending = $false; Set-Status $App "streamline\ is set up beside rebar.exe for OptiScaler." "ok" }
-    else { Set-Status $App ($warns -join " ") "warn" }
 }
 
 function Invoke-UiRuntimeFetchOne($App, $Control, $Info) {
@@ -1396,7 +1363,7 @@ function Invoke-UiAutoRuntimesBeforeLaunch($App) {
     try { Update-RuntimeSdkStatus $App } catch { return $true }
     $launchEnv = Get-GameEnvironment $App.Settings $App.Folders
     $need = @()
-    try { $need = @(Get-RuntimeLaunchWarnings $App.RuntimeSdks $launchEnv (Test-UiOptiScalerDlssg $App)) } catch { $need = @() }
+    try { $need = @(Get-RuntimeLaunchWarnings $App.RuntimeSdks $launchEnv) } catch { $need = @() }
     $exp = Get-ExperimentalRuntimeIds
     $ids = @($need | ForEach-Object { [string]$_.Item.Id } | Where-Object { (Get-FetchableRuntimeIds) -contains $_ -and $exp -notcontains $_ } | Select-Object -Unique)
     if ($ids.Count -eq 0) { return $true }
@@ -1526,30 +1493,6 @@ function Invoke-UiOptiScalerInstall($App, $Control, $Info) {
         -Message "$($r.Message)`r`n`r`nSet up its OptiScaler.ini for rebar now (FSR frame generation in, XeFG out, $([string]$App.El.FrameGenOptiMultiplier.SelectedItem.Content))? Rebar's FSR and XeSS runtimes are needed too; Configure downloads them."
     if ($answer -eq "Set up OptiScaler.ini") { Invoke-UiOptiScalerSetup $App $null $null }
     Set-Status $App "OptiScaler installed beside rebar.exe." "ok"
-}
-
-function Test-UiOptiScalerDlssg($App) {
-    # OptiScaler is beside rebar.exe and set up with its DLSS-G output: it loads Streamline and nvngx_dlssg.dll.
-    try {
-        $dir = Get-UiRebarExeDir $App
-        if ($dir -eq "") { return $false }
-        $rebarHomeDir = Get-AppOverride $App "RebarHome"
-        return [bool](Test-OptiScalerNeedsStreamline (Find-FrameGenAddons $dir $(if ($null -ne $rebarHomeDir) { [string]$rebarHomeDir } else { "" })))
-    } catch { return $false }
-}
-
-function Get-UiOptiScalerStreamlineSources($App, [string]$ExeDir) {
-    # Where Rebar's own downloads of Streamline and nvngx_dlssg.dll can be: the runtimes the launcher found, plus the usual folders.
-    $dirs = New-Object System.Collections.Generic.List[string]
-    foreach ($id in "streamline", "dlss") {
-        $it = Get-RuntimeItemById $App $id
-        if ($null -ne $it -and [bool]$it.Present -and [string]$it.Where -ne "") { $dirs.Add([string]$it.Where) }
-    }
-    $dirs.Add([IO.Path]::Combine($ExeDir, "dlss"))
-    $rebarHomeDir = Get-AppOverride $App "RebarHome"
-    $homeDir = if ($null -ne $rebarHomeDir) { [string]$rebarHomeDir } else { Get-RebarHomeDir }
-    if ($homeDir -ne "") { $dirs.Add([IO.Path]::Combine($homeDir, "dlss")); $dirs.Add([IO.Path]::Combine($homeDir, "streamline")) }
-    $dirs.ToArray()
 }
 
 function Set-UiXefgRebarSettings($App) {
@@ -1758,7 +1701,7 @@ function Get-UiLaunchWarnings($App) {
     try {
         Update-RuntimeSdkStatus $App
         $launchEnv = Get-GameEnvironment $App.Settings $App.Folders -NoRuntimes
-        $found = @(Get-RuntimeLaunchWarnings $App.RuntimeSdks $launchEnv (Test-UiOptiScalerDlssg $App))
+        $found = @(Get-RuntimeLaunchWarnings $App.RuntimeSdks $launchEnv)
         $w = Get-RuntimeWarning $found $launchEnv $facts
         if ($null -ne $w) { $out.Add($w) }
         $w = Get-FrameGenerationSettingsWarning $launchEnv $facts
@@ -1854,7 +1797,7 @@ function Get-UiRecommendations($App, [switch]$All) {
         Update-RuntimeSdkStatus $App
         $used = @{}
         $launchEnv = Get-GameEnvironment $s $App.Folders -NoRuntimes
-        foreach ($w in @(Get-RuntimeLaunchWarnings $App.RuntimeSdks $launchEnv (Test-UiOptiScalerDlssg $App))) { $used[[string]$w.Item.Id] = [string]$w.Why }
+        foreach ($w in @(Get-RuntimeLaunchWarnings $App.RuntimeSdks $launchEnv)) { $used[[string]$w.Item.Id] = [string]$w.Why }
         $nvidia = Test-NvidiaGpu ([string]$facts.Gpu)
         $isRtx20or30 = ([string]$facts.Gpu) -imatch 'RTX\s*[23]\d{3}'
         $slItem = @($App.RuntimeSdks.Items | Where-Object { $null -ne $_ -and [string]$_.Id -eq "streamline" }) | Select-Object -First 1
@@ -2369,7 +2312,7 @@ function New-RebarWindow {
         Builds = @(); Containment = $null; HeldLocks = @(); LockKey = $null; HashCache = [hashtable]::Synchronized(@{}); HashJob = $null; HashPending = $false
         Reference = $null; ReferenceError = ""; ReferenceDoc = $null; CheckCache = $null; CheckJob = $null; CheckResult = $null; CheckError = ""; PendingLaunch = $false
         D3d12 = $null; D3d12Notified = $false; D3d12Probe = $(if ($null -ne $D3d12Probe) { $D3d12Probe } else { { Test-Direct3D12 } })
-        RuntimeSdks = $null; RuntimeSdksNotified = $false; RuntimeFetch = $null; OptiScalerBusy = $false; OptiScalerMfgBusy = $false; OptiScalerStreamlinePending = $false; RuntimeFetchIds = @(); RuntimeFetchCommand = ""; RuntimeFetchNames = ""; RuntimeFetchLog = ""
+        RuntimeSdks = $null; RuntimeSdksNotified = $false; RuntimeFetch = $null; OptiScalerBusy = $false; OptiScalerMfgBusy = $false; RuntimeFetchIds = @(); RuntimeFetchCommand = ""; RuntimeFetchNames = ""; RuntimeFetchLog = ""
         Run = $null; Memory = $null; Preload = $null; PreloadRunning = $false; PreloadTick = 0; Warmup = $null; LaunchAfterWarmup = $false; Compile = $null; Prereqs = $null
         Elevated = $null; ContainmentLog = ""; ContainmentCommand = ""; Jobs = (New-Object System.Collections.Generic.List[object])
         Loading = $false; Page = ""; PageBusy = $false; PageBusySince = $null; PagePending = ""; PageDataPending = ""; PageNavSync = $false

@@ -91,7 +91,7 @@ To install a copy you downloaded yourself instead:
    ```
 
    Configure OptiScaler also puts MFG Unlocker in `OptiScaler\plugins\` when it is not there, and sets `REBAR_FRAME_GENERATOR=fsr` and `REBAR_FRAME_GENERATION=2x`, and starts the download of
-   the FSR and XeSS runtimes when they are missing. Rebar does not need DLSS or Streamline for this setup.
+   the FSR and XeSS runtimes when they are missing. Rebar does not need DLSS or Streamline for this setup, and OptiScaler needs no `streamline\` folder: the files this setup installs are OptiScaler, its `OptiScaler\` libraries (XeSS, FidelityFX, D3D12Core) and the MFG Unlocker plugin.
 5. In the game, leave Frame generator on FSR and Frame generation on 2x: the multiplier is OptiScaler's. Press **Insert**
    in the game to open OptiScaler's own menu.
 
@@ -105,9 +105,6 @@ generation does nothing. Without that setting OptiScaler writes no log at all.
 
 The F9 panel shows the title's own frame rate and frame time as the headline (the graph is labelled "Real frame time"), and a badge with the generator and the pictures shown, such as `OptiScaler 4x`, with the total picture rate. Rebar counts the pictures from Streamline's report first. OptiScaler makes its frames below the title's Present, where that report can stay at one picture a frame, so when it does and frame generation is on, Rebar reads the swap chain's own present count (DXGI frame statistics) and shows the pictures from that. The badge carries the name of the add-on that is loaded (`OptiScaler`).
 
-### If you use OptiScaler's DLSS-G output instead
-
-That is a different setup you write into `OptiScaler.ini` yourself (`FGInput = dlssg`, `FGOutput = dlssg`, `[DLSSG] InterpolationCount`): it needs the Streamline DLLs and `nvngx_dlssg.dll` in `streamline\` beside `rebar.exe`, MFG Unlocker on an RTX 20/30/40. The launcher still warns about a missing piece when it sees that output in the ini. Rebar's own DLSS frame generation (Frame generator DLSS and Frame generation up to 6x in F10, with OptiScaler's frame generation off) needs only Streamline and, on an RTX 20/30/40, MFG Unlocker.
 ## Trouble
 
 - **"dxgi.dll is already there and is not OptiScaler"**: another mod uses that proxy name beside

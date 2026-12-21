@@ -35,13 +35,7 @@ Assert-Equal "[a]`nx = 2`n[b]`nx = 9`n" $t "the same key in another section stay
 
 # ---------------------------------------------------------------- the guide's lines
 
-$noteDir = Join-Path ([IO.Path]::GetTempPath()) ("rebar-opti-note-" + [Guid]::NewGuid().ToString("N")); [void][IO.Directory]::CreateDirectory($noteDir)
-Assert-True ((Get-OptiScalerMultiplierNote 5 $noteDir) -match "streamline") "the DLSS-G output names what is missing"
-[void][IO.Directory]::CreateDirectory((Join-Path $noteDir "streamline"))
-Assert-True ((Get-OptiScalerMultiplierNote 2 $noteDir) -match "streamline") "an empty streamline\ folder is not enough: its files are needed"
-foreach ($n in "sl.interposer.dll", "nvngx_dlssg.dll") { [IO.File]::WriteAllText((Join-Path $noteDir "streamline\$n"), "x") }
-Assert-Equal "" (Get-OptiScalerMultiplierNote 6 $noteDir) "with both there is nothing to say"
-Remove-Item -LiteralPath $noteDir -Recurse -Force
+Assert-Equal "" (Get-OptiScalerNeedsText ([pscustomobject]@{ OptiScaler = "x"; Ini = (Read-OptiScalerIniText "[FrameGen]`nFGInput=fsrfg`nFGOutput=nofg`n") }) $env:TEMP) "an output that is not XeFG needs nothing"
 Assert-Equal "5" (Read-OptiScalerIniText "[FrameGen]`nFGOutput=dlssg`n[DLSSG]`nInterpolationCount=5").Interpolation "the DLSS-G output's interpolation count is read"
 $iniPath = [IO.Path]::Combine($exeDir, "OptiScaler.ini")
 [IO.File]::WriteAllText($iniPath, "; made-up pack file`r`n[DLSS]`r`nRenderPresetOverride = true`r`nRenderPresetForAll = 1`r`n[Menu]`r`nScale = 1.0`r`n")
@@ -163,25 +157,6 @@ try {
     Assert-False (@(Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Directory -Filter "rebar-optiscaler-dl-*" -ErrorAction SilentlyContinue).Count -gt 0) "the download folder is cleaned up"
     Assert-True (-not (Install-OptiScalerRelease "").Ok) "no rebar.exe folder is refused"
 
-    # Streamline goes where OptiScaler looks.
-    $slSrc = Join-Path $dlWork "dlss"; [void][IO.Directory]::CreateDirectory($slSrc)
-    foreach ($n in "sl.interposer.dll", "sl.common.dll", "sl.dlss_g.dll") { [IO.File]::WriteAllText((Join-Path $slSrc $n), $n) }
-    $sync = Sync-OptiScalerStreamline $dlExe @($slSrc)
-    Assert-True (-not $sync.Ok -and @($sync.Missing) -contains "nvngx_dlssg.dll") "a source without nvngx_dlssg.dll is reported, naming it"
-    [IO.File]::WriteAllText((Join-Path $slSrc "nvngx_dlssg.dll"), "g")
-    foreach ($n in "sl.dlss.dll", "sl.reflex.dll", "sl.pcl.dll") { [IO.File]::WriteAllText((Join-Path $slSrc $n), $n) }
-    $sync = Sync-OptiScalerStreamline $dlExe @("", (Join-Path $dlWork "nowhere"), $slSrc)
-    Assert-True $sync.Ok "with everything in a source folder it is copied: $($sync.Message)"
-    Assert-True ([IO.File]::Exists((Join-Path $dlExe "streamline\sl.interposer.dll")) -and [IO.File]::Exists((Join-Path $dlExe "streamline\nvngx_dlssg.dll"))) "into streamline\ beside rebar.exe"
-    Assert-True ((Sync-OptiScalerStreamline $dlExe @()).Ok) "a second run has nothing left to do"
-    Assert-Equal "" (Get-OptiScalerMultiplierNote 4 $dlExe) "and OptiScaler's 4x needs nothing more"
-    $ds = Read-OptiScalerIniText "[FrameGen]`nEnabled=true`nFGInput=dlssg`nFGOutput=dlssg`n"
-    $foundFake = [pscustomobject]@{ OptiScaler = "x"; Route = "streamline"; Ini = $ds }
-    Assert-True (Test-OptiScalerNeedsStreamline $foundFake) "the DLSS-G output needs Streamline"
-    Assert-False (Test-OptiScalerNeedsStreamline ([pscustomobject]@{ OptiScaler = "x"; Route = "own"; Ini = (Read-OptiScalerIniText "[FrameGen]`nFGInput=fsr3`nFGOutput=fsr3`n") })) "the other outputs do not"
-    $slRows = [pscustomobject]@{ Items = @([pscustomobject]@{ Id = "streamline"; Present = $false }, [pscustomobject]@{ Id = "dlss"; Present = $false }) }
-    Assert-Equal "streamline,dlss" ((@(Get-RuntimeLaunchWarnings $slRows ([ordered]@{ REBAR_UPSCALER = "fsr"; REBAR_FRAME_GENERATOR = "fsr" }) $true) | ForEach-Object { [string]$_.Item.Id }) -join ",") "launch warns for Streamline and DLSS when OptiScaler uses the DLSS-G output"
-    Assert-Equal "" ((@(Get-RuntimeLaunchWarnings $slRows ([ordered]@{ REBAR_UPSCALER = "fsr"; REBAR_FRAME_GENERATOR = "fsr" })) | ForEach-Object { [string]$_.Item.Id }) -join ",") "and not otherwise"
 } finally {
     Remove-Item function:Invoke-RestMethod, function:Invoke-WebRequest -ErrorAction SilentlyContinue
     if ($null -ne $origTool) { ${function:Get-AddonTool} = $origTool }

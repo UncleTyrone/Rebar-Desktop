@@ -811,14 +811,12 @@ function Get-RuntimeSdkStatus {
     $optiFound = $null
     try { if ($exeDir -ne "") { $optiFound = Find-FrameGenAddons $exeDir "" } } catch { }
     $optiHere = $null -ne $optiFound -and [string]$optiFound.OptiScaler -ne ""
-    $slReady = $exeDir -ne "" -and (Test-OptiScalerStreamlineReady $exeDir)
     $optiVer = if ($optiHere -and [string]$optiFound.OptiScalerVersion -ne "") { " (" + [string]$optiFound.OptiScalerVersion + ")" } else { "" }
     $items.Add([pscustomobject]@{ Id = "optiscaler"; Label = "OptiScaler (frame generation up to 6x, with MFG Unlocker built in)"; Needed = "optional"; Addon = $true; Present = $optiHere
         Where = $(if ($optiHere) { $exeDir } else { $null }); Source = $(if ($optiHere) { "beside rebar.exe" } else { "" }); AutoEnv = $null
         Action = "optiscaler-download"; ActionLabel = $(if ($optiHere) { "Update" } else { "Download" })
         Cost = "OptiScaler's menu and its frame generation up to 6x (XeFG, with MFG Unlocker as its plugin) are not available (Rebar's own frame generation is not affected)."
         Note = $(if ($optiHere) { "found: $($optiFound.OptiScaler)$optiVer" } else { "not installed. Download fetches the OptiScaler build Rebar's setup uses from GitHub, checks it and installs it as dxgi.dll beside rebar.exe." }) })
-    $slDir = if ($exeDir -ne "") { [IO.Path]::Combine($exeDir, "streamline") } else { "" }
     $mfgPlug = $exeDir -ne "" -and [IO.File]::Exists((Get-OptiScalerMfgPluginPath $exeDir))
     $mfgPlugPath = if ($exeDir -ne "") { Get-OptiScalerMfgPluginPath $exeDir } else { "" }
     $items.Add([pscustomobject]@{ Id = "optiscaler-mfg"; Label = "OptiScaler's MFG Unlocker plugin (5x and 6x)"; Needed = "optional"; Addon = $true; Present = $mfgPlug
@@ -826,11 +824,6 @@ function Get-RuntimeSdkStatus {
         Action = "optiscaler-mfg"; ActionLabel = "Set up"
         Cost = "OptiScaler stops at 4x: 5x and 6x come from MFG Unlocker, which OptiScaler loads as a plugin (OptiScaler\plugins\MFGUnlocker.asi)."
         Note = $(if ($mfgPlug) { "found: $mfgPlugPath (loaded by OptiScaler, no other setup for 5x and 6x)" } else { "not set up. Download OptiScaler installs it with OptiScaler; Set up downloads it (about 5 MB, SHA-256 checked) into OptiScaler\plugins\ beside rebar.exe." }) })
-    $items.Add([pscustomobject]@{ Id = "optiscaler-streamline"; Label = "OptiScaler's streamline\ folder (DLSS-G output)"; Needed = "optional"; Addon = $true; Present = $slReady
-        Where = $(if ($slReady) { $slDir } else { $null }); Source = $(if ($slReady) { "beside rebar.exe" } else { "" }); AutoEnv = $null
-        Action = "optiscaler-streamline"; ActionLabel = "Set up"
-        Cost = "OptiScaler's DLSS-G output cannot start: it loads Streamline's DLLs and nvngx_dlssg.dll from streamline\ beside rebar.exe."
-        Note = $(if ($slReady) { "found: $slDir (sl.*.dll and nvngx_dlssg.dll)" } else { "not set up (needs sl.interposer.dll and nvngx_dlssg.dll in streamline\ beside rebar.exe). Set up copies them from the Streamline and DLSS runtimes above, downloading those first when they are missing." }) })
     $all = $items.ToArray()
     [pscustomobject]@{
         Home = $exeDir
@@ -913,7 +906,7 @@ function Add-RuntimesScriptInfo($Status, [string]$AppRoot = "") {
     $Status
 }
 
-function Get-RuntimeLaunchWarnings($Status, $LaunchEnv, [bool]$OptiScalerDlssg = $false) {
+function Get-RuntimeLaunchWarnings($Status, $LaunchEnv) {
     # The missing runtimes this launch would use (Get-RuntimeSdkStatus items + the launch's REBAR_*
     # values). Each: Item, Why (the setting that uses it). A missing runtime the settings do not use
     # is left out: FSR is not asked for when DLSS upscales.
@@ -966,11 +959,6 @@ function Get-RuntimeLaunchWarnings($Status, $LaunchEnv, [bool]$OptiScalerDlssg =
         & $add "streamline" $whySl
     }
     if ($mfgOn) { & $add "mfg" "REBAR_MFG_UNLOCKER=$mfg" }
-    if ($OptiScalerDlssg) {
-        # OptiScaler beside rebar.exe makes the frames with its DLSS-G output (OptiScaler.ini): it loads Streamline and nvngx_dlssg.dll.
-        & $add "streamline" "OptiScaler.ini FGOutput=dlssg (OptiScaler loads Streamline for its DLSS-G output)"
-        & $add "dlss" "OptiScaler.ini FGOutput=dlssg (OptiScaler loads nvngx_dlssg.dll)"
-    }
     $out.ToArray()
 }
 
