@@ -834,7 +834,7 @@ function Get-RuntimeSdkStatus {
         $inc = if ([bool]$enabler.Installed) { "; it includes its own OptiScaler (use it OR a separate OptiScaler, never both)" } else { "" }
         "found: " + ($bits -join ", ") + $tail + $inc
     } else { "not found. DLSS Enabler is its own frame generation stack and includes its own OptiScaler (0.9.4), so install it OR a separate OptiScaler, never both. Rebar cannot download it: Get it opens its page." }
-    $items.Add([pscustomobject]@{ Id = "dlss-enabler"; Label = "DLSS Enabler (OptiScaler 5x and 6x)"; Needed = "optional"; Addon = $true; Present = $enabHere
+    $items.Add([pscustomobject]@{ Id = "dlss-enabler"; Label = "DLSS Enabler (frame generation up to 6x)"; Needed = "optional"; Addon = $true; Present = $enabHere
         Where = $(if ($enabHere) { $exeDir } else { $null }); Source = $(if ($enabHere) { "beside rebar.exe" } else { "" }); AutoEnv = $null
         Action = "dlss-enabler-page"; ActionLabel = "Get it"
         Cost = "OptiScaler stays at 4x or less; its 5x and 6x need dlss-enabler-headless.dll."

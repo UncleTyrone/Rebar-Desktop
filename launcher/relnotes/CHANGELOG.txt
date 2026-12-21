@@ -19,6 +19,8 @@ NEW
   * Settings can remember the window size, install runtimes automatically, and point shader replacements at a folder of your own.
   * The keybindings editor shows vodka's mouse and keyboard switches.
   * The in-game F9 and F10 overlay wears the launcher's own colours (the new Rebar theme, now the default) and shows the Rebar logo in place of the orange V and the REBAR text.
+  * Options > Frame generation has a DLSS Enabler row under OptiScaler's: it edits nvngx.ini with the same settings and offers 1x (off) to 6x, while standalone OptiScaler offers 1x (off) to 4x.
+  * The F9 panel shows OptiScaler's and DLSS Enabler's generated frames next to the title's real ones (it reads the swap chain's own present count when Streamline's report stays at one picture a frame), and the badge names the add-on.
   * Game Settings > Display has Borderless: keep compositing (on by default and recommended). It keeps the borderless window one pixel short of the monitor so Windows keeps compositing it, for PCs whose screens go gray or whose monitors drop out when the game starts borderless with frame generation or HDR.
 
 IMPROVED

@@ -89,6 +89,23 @@ pub(crate) fn presented_more(n: u64) {
     PRESENTS.fetch_add(n, Ordering::Relaxed);
 }
 
+/// The swap chain's own present count (`IDXGISwapChain::GetFrameStatistics`),
+/// last read. Counts every picture put on the swap chain, including those
+/// a proxy such as OptiScaler or DLSS Enabler presents below the title's
+/// Present call, which Streamline's state does not always report.
+static NATIVE_COUNT: AtomicU32 = AtomicU32::new(0);
+
+/// Whether a present should read the swap chain's count: the panel shows and
+/// frame generation is asked for.
+pub(crate) fn wants_present_count() -> bool {
+    panel_open() && crate::dlssfg::generated_each() > 0
+}
+
+/// The swap chain's present count as read after a present.
+pub(crate) fn native_count(count: u32) {
+    NATIVE_COUNT.store(count, Ordering::Relaxed);
+}
+
 /// The frame line's figures of its last second, as f32 bits (NaN before
 /// the first): the card's busy share in percent, and the megabytes of title
 /// memory a frame copied.
@@ -425,7 +442,7 @@ mod sampler {
     use rebar_overlay::PerfView;
 
     use crate::overlay::{self, advisor};
-    use super::{COPIED, Ordering, PRESENTS, Size, TOGGLES, toggles};
+    use super::{COPIED, NATIVE_COUNT, Ordering, PRESENTS, Size, TOGGLES, toggles};
 
     const GRAPH_OVER_MS: f64 = 12_000.0;
     const GRAPH_MAX: usize = 3072;
@@ -454,6 +471,8 @@ mod sampler {
         refreshed: Option<Instant>,
         /// The presents' count at the last refreshes, oldest first.
         presents: VecDeque<(Instant, u64)>,
+        /// The swap chain's own present count at the same refreshes.
+        native: VecDeque<(Instant, u32)>,
     }
 
     impl Sampler {
@@ -467,6 +486,7 @@ mod sampler {
                 minute_ms: 0.0,
                 refreshed: None,
                 presents: VecDeque::with_capacity(PRESENT_SAMPLES + 1),
+                native: VecDeque::with_capacity(PRESENT_SAMPLES + 1),
             }
         }
 
@@ -502,6 +522,7 @@ mod sampler {
             self.times.clone_from(&from.times);
             self.minute.clone_from(&from.minute);
             self.presents.clone_from(&from.presents);
+            self.native.clone_from(&from.native);
         }
     }
 
@@ -598,6 +619,10 @@ mod sampler {
         if s.presents.len() > PRESENT_SAMPLES {
             s.presents.pop_front();
         }
+        s.native.push_back((now, NATIVE_COUNT.load(Ordering::Relaxed)));
+        if s.native.len() > PRESENT_SAMPLES {
+            s.native.pop_front();
+        }
         if start_worker() {
             stage(s);
         } else {
@@ -613,6 +638,47 @@ mod sampler {
         each: u32,
         xess: Option<u32>,
         running: Option<crate::dlssfg::Generator>,
+        /// The proxy that makes the frames in DLSS-G's place ("" for none).
+        addon: &'static str,
+    }
+
+    /// OptiScaler or DLSS Enabler beside the title, which hand DLSS-G's
+    /// frames over to their own generator: found once, as they are loaded
+    /// with the process. DLSS Enabler carries its own OptiScaler, so it wins.
+    #[cfg(windows)]
+    fn addon() -> &'static str {
+        use windows_sys::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW};
+        fn loaded(name: &str) -> *mut std::ffi::c_void {
+            let wide: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
+            // SAFETY: a terminated name; this only looks up a loaded module.
+            unsafe { GetModuleHandleW(wide.as_ptr()) }
+        }
+        static ADDON: OnceLock<&'static str> = OnceLock::new();
+        ADDON.get_or_init(|| {
+            if !loaded("dlss-enabler-upscaler.dll").is_null() || !loaded("dlss-enabler.dll").is_null() {
+                return "DLSS Enabler";
+            }
+            if !loaded("OptiScaler.dll").is_null() {
+                return "OptiScaler";
+            }
+            // OptiScaler is installed as dxgi.dll beside the executable.
+            let dxgi = loaded("dxgi.dll");
+            let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(std::path::Path::to_path_buf));
+            if let (false, Some(exe)) = (dxgi.is_null(), exe) {
+                let mut path = [0u16; 520];
+                // SAFETY: a writable buffer of the length given.
+                let n = unsafe { GetModuleFileNameW(dxgi, path.as_mut_ptr(), path.len() as u32) } as usize;
+                let path = std::path::PathBuf::from(String::from_utf16_lossy(&path[..n.min(path.len())]));
+                if path.parent().is_some_and(|dir| dir == exe) {
+                    return "OptiScaler";
+                }
+            }
+            ""
+        })
+    }
+    #[cfg(not(windows))]
+    fn addon() -> &'static str {
+        ""
     }
 
     impl FrameGen {
@@ -621,6 +687,7 @@ mod sampler {
                 each: crate::dlssfg::generated_each(),
                 xess: crate::xefg::status().map(|(_, shown_each)| shown_each),
                 running: crate::dlssfg::running(),
+                addon: addon(),
             }
         }
 
@@ -634,6 +701,8 @@ mod sampler {
         fn backend(self) -> &'static str {
             if self.xess.is_some() {
                 "XeSS"
+            } else if self.addon != "" && self.each > 0 && self.running != Some(crate::dlssfg::Generator::Fsr) {
+                self.addon
             } else {
                 self.running.map_or("", crate::dlssfg::Generator::name)
             }
@@ -675,15 +744,33 @@ mod sampler {
         }
 
         fn generated(&self, fg: FrameGen, title: f64) -> Option<FrameGeneration> {
-            let &(t0, c0) = self.presents.front()?;
-            let &(t1, c1) = self.presents.back()?;
-            if !fg.on() || t1 <= t0 {
+            if !fg.on() {
                 return None;
             }
-            // XeSS's proxy presents once per game frame and reports how
-            // many pictures it shows. Other backends already count them.
-            let rate = (c1 - c0) as f64 / t1.duration_since(t0).as_secs_f64();
-            frame_generation(fg.backend(), rate * f64::from(fg.xess.unwrap_or(1)), title)
+            let counted = self.presents.front().zip(self.presents.back()).and_then(|(&(t0, c0), &(t1, c1))| {
+                if t1 <= t0 {
+                    return None;
+                }
+                // XeSS's proxy presents once per game frame and reports how
+                // many pictures it shows. Other backends already count them.
+                let rate = (c1 - c0) as f64 / t1.duration_since(t0).as_secs_f64();
+                frame_generation(fg.backend(), rate * f64::from(fg.xess.unwrap_or(1)), title)
+            });
+            // OptiScaler and DLSS Enabler make the frames below the title's
+            // Present, where Streamline's count can stay at one picture a frame:
+            // the swap chain's own present count then still shows them.
+            counted.or_else(|| self.native_generated(fg, title))
+        }
+
+        fn native_generated(&self, fg: FrameGen, title: f64) -> Option<FrameGeneration> {
+            let &(t0, c0) = self.native.front()?;
+            let &(t1, c1) = self.native.back()?;
+            if fg.xess.is_some() || fg.each == 0 || t1 <= t0 {
+                return None;
+            }
+            let rate = f64::from(c1.wrapping_sub(c0)) / t1.duration_since(t0).as_secs_f64();
+            // Counts that did not move were never read: not a picture rate.
+            (c1 != c0).then(|| frame_generation(fg.backend(), rate, title)).flatten()
         }
 
         fn view(&self) -> PerfView {
@@ -874,6 +961,38 @@ mod sampler {
                     backend: "XeSS".into(), fps: 200.0, ratio: 2.0,
                 }));
             }
+        }
+
+        #[test]
+        fn a_proxys_frames_show_from_the_swap_chains_count_and_carry_its_name() {
+            let at = Instant::now();
+            let off = FrameGen::default();
+            let proxy = FrameGen { each: 3, running: Some(Generator::Dlss), addon: "OptiScaler", ..off };
+            let mut s = Sampler::new(Size::Full as u32, at);
+            s.minute.extend([10.0; 100]);
+            // Streamline counts one picture a frame; the swap chain counts four.
+            s.presents.extend([(at, 1000), (at + Duration::from_secs(1), 1100)]);
+            assert!(s.view_with(proxy, None).frame_generation.is_none());
+            s.native.extend([(at, u32::MAX - 49), (at + Duration::from_secs(1), 350)]);
+            let view = s.view_with(proxy, None);
+            assert_eq!(view.fps, Some(100.0));
+            assert_eq!(view.frame_generation, Some(FrameGeneration { backend: "OptiScaler".into(), fps: 400.0, ratio: 4.0 }));
+            let enabler = FrameGen { addon: "DLSS Enabler", ..proxy };
+            assert_eq!(s.view_with(enabler, None).frame_generation.unwrap().backend, "DLSS Enabler");
+            // Streamline's own count wins when it already shows the frames.
+            s.presents[1].1 = 1300;
+            let counted = s.view_with(proxy, None).frame_generation.unwrap();
+            assert_eq!((counted.ratio, counted.backend.as_str()), (3.0, "OptiScaler"));
+            // A count that never moved is not a rate, and nothing asked: no frames.
+            s.presents[1].1 = 1100;
+            s.native.clear();
+            s.native.extend([(at, 7), (at + Duration::from_secs(1), 7)]);
+            assert!(s.view_with(proxy, None).frame_generation.is_none());
+            assert!(s.view_with(FrameGen { each: 0, ..proxy }, None).frame_generation.is_none());
+            // FSR keeps its own name.
+            let fsr = FrameGen { each: 2, running: Some(Generator::Fsr), addon: "OptiScaler", ..off };
+            s.presents[1].1 = 1200;
+            assert_eq!(s.view_with(fsr, None).frame_generation.unwrap().backend, "FSR");
         }
 
         #[test]

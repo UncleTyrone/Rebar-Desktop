@@ -216,3 +216,25 @@ try {
     $free = Join-Path $rmDir "free.dll"; [IO.File]::WriteAllText($free, "x"); Remove-AddonPath $free
     Assert-False ([IO.File]::Exists($free)) "a free file is simply deleted"
 } finally { Remove-Item -LiteralPath $rmDir -Recurse -Force -ErrorAction SilentlyContinue }
+
+# DLSS Enabler: nvngx.ini carries OptiScaler's keys; 1x is off, up to 6x.
+$deDir = Join-Path ([IO.Path]::GetTempPath()) ("rebar-de-" + [Guid]::NewGuid().ToString("N")); [void][IO.Directory]::CreateDirectory($deDir)
+try {
+    $s0 = Get-DlssEnablerState $deDir
+    Assert-True (-not $s0.Installed -and $s0.Text -match 'never both') "no DLSS Enabler: not installed, and the text says it is one or the other"
+    [IO.File]::WriteAllText((Join-Path $deDir "dlss-enabler-upscaler.dll"), "x")
+    $s1 = Get-DlssEnablerState $deDir
+    Assert-True ($s1.Installed -and $s1.IniPath -eq (Join-Path $deDir "nvngx.ini") -and $s1.Multiplier -eq 0) "installed, with nvngx.ini as its ini and no multiplier set yet"
+    Assert-True ($s1.Text -match 'nvngx\.ini was not found') "a missing nvngx.ini is said so"
+    [void](Set-OptiScalerForRebar $s1.IniPath 6)
+    $s2 = Get-DlssEnablerState $deDir
+    Assert-Equal 6 $s2.Multiplier "6x is written to nvngx.ini and read back"
+    Assert-True ((Get-Content -LiteralPath $s1.IniPath -Raw) -match '(?m)^FGNvngxReplacement\s*=\s*Arturs') "5x and 6x ask for the Arturs provider"
+    [void](Set-OptiScalerForRebar $s1.IniPath 3)
+    Assert-Equal 3 (Get-DlssEnablerState $deDir).Multiplier "3x replaces it, and the Arturs line goes back to auto"
+    Assert-True ((Get-Content -LiteralPath $s1.IniPath -Raw) -match '(?m)^FGNvngxReplacement\s*=\s*auto') "so an old 6x run is not left behind"
+    [void](Set-OptiScalerForRebar $s1.IniPath 1)
+    Assert-Equal 1 (Get-DlssEnablerState $deDir).Multiplier "1x turns frame generation off"
+    Assert-Equal 1 @(Get-FrameGenIniLines 1).Count "1x is one line: Enabled=false"
+    Assert-Equal 4 (Get-FrameGenMultiplierFromIni (Read-OptiScalerIniText "[FrameGen]`nEnabled=true`n[DLSSG]`nInterpolationCount=5") 4) "a 6x ini reads as 4x for OptiScaler alone (its limit)"
+} finally { Remove-Item -LiteralPath $deDir -Recurse -Force -ErrorAction SilentlyContinue }

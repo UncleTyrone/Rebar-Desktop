@@ -19052,6 +19052,7 @@ impl Host {
                 let hr = p.swap_chain.Present(sync_interval, flags);
                 crate::reflex::present_call_end(reflex_frame);
                 presented(hr);
+                note_present_count(&p.swap_chain);
                 note_hitch_us(HITCH_PRESENT, present_t0.elapsed().as_micros() as u64);
                 if xefg {
                     crate::xefg::after_present();
@@ -19500,6 +19501,29 @@ fn leave_dxgi_fullscreen(swap_chain: &IDXGISwapChain3) {
     match unsafe { swap_chain.SetFullscreenState(false, None) } {
         Ok(()) => tracing::info!("display mode: left DXGI exclusive fullscreen"),
         Err(e) => tracing::warn!(error = %e, "display mode: could not leave DXGI exclusive fullscreen"),
+    }
+}
+
+/// Reads the swap chain's own present count for the performance panel (every
+/// 100 ms at most, and only while it shows with frame generation on).
+pub(crate) fn note_present_count(swap_chain: &IDXGISwapChain3) {
+    static LAST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+    if !crate::overlay::perf::wants_present_count() {
+        return;
+    }
+    let now = std::time::Instant::now();
+    {
+        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+        if last.is_some_and(|t| now.duration_since(t) < std::time::Duration::from_millis(100)) {
+            return;
+        }
+        *last = Some(now);
+    }
+    let mut stats = DXGI_FRAME_STATISTICS::default();
+    // SAFETY: a live swap chain and a writable statistics block. It can fail (not flip
+    // model, no frame shown yet): then the count is left as it was.
+    if unsafe { swap_chain.GetFrameStatistics(&mut stats) }.is_ok() {
+        crate::overlay::perf::native_count(stats.PresentCount);
     }
 }
 

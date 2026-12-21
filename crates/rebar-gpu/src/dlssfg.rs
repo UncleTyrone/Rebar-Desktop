@@ -1631,6 +1631,7 @@ impl Presenting {
         let returned = Instant::now();
         crate::reflex::present_call_end(reflex_frame);
         crate::host::presented(hr);
+        crate::host::note_present_count(&self.swap_chain);
         ATTEMPTS.fetch_add(1, Relaxed);
         if hr.0 == 0 && matches!(shown, Shown::Generated(_)) {
             GENERATED_PRESENTED.fetch_add(1, Relaxed);

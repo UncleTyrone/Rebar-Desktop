@@ -188,6 +188,48 @@ function Get-OptiScalerRebarLines([int]$Multiplier) {
     $lines
 }
 
+function Get-FrameGenIniLines([int]$Multiplier) {
+    # The lines for the multiplier shown in the panels: 1x is frame generation off (Enabled=false, the rest of the file
+    # stays); 2x to 6x are Get-OptiScalerRebarLines.
+    if ($Multiplier -le 1) { return , @("FrameGen", "Enabled", "false") }
+    Get-OptiScalerRebarLines $Multiplier
+}
+
+function Get-FrameGenMultiplierFromIni($Ini, [int]$Max = 6) {
+    # The multiplier an OptiScaler-format ini (OptiScaler.ini, DLSS Enabler's nvngx.ini) is set to: 1 (off), 2..$Max;
+    # 0 when it says nothing about frame generation yet.
+    if ($null -eq $Ini) { return 0 }
+    if ([string]$Ini.Enabled -eq "false" -or [string]$Ini.Enabled -eq "0") { return 1 }
+    if ([string]$Ini.Interpolation -match '^\d+$') { return [Math]::Min([int]$Ini.Interpolation + 1, $Max) }
+    0
+}
+
+function Get-DlssEnablerState([string]$ExeDir) {
+    # DLSS Enabler beside rebar.exe and its nvngx.ini (the same settings as OptiScaler.ini: it carries OptiScaler).
+    # Returns @{ Installed; Version; IniPath; Ini; Multiplier (0 unset, 1 off, 2..6); Headless; Text }.
+    $r = [ordered]@{ Installed = $false; Version = ""; IniPath = ""; Ini = $null; Multiplier = 0; Headless = $false; Text = "" }
+    $en = Find-DlssEnabler $ExeDir
+    if (-not [bool]$en.Installed) {
+        $r.Text = "Not installed beside rebar.exe. DLSS Enabler includes its own OptiScaler and goes up to 6x; install it OR OptiScaler, never both."
+        return [pscustomobject]$r
+    }
+    $r.Installed = $true
+    $r.Version = [string]$en.Version
+    $r.Headless = [string]$en.Headless -ne ""
+    $r.IniPath = [IO.Path]::Combine($ExeDir, "nvngx.ini")
+    if ([IO.File]::Exists($r.IniPath)) {
+        try { $r.Ini = Read-OptiScalerIniText ([IO.File]::ReadAllText($r.IniPath)) } catch { }
+    }
+    $r.Multiplier = Get-FrameGenMultiplierFromIni $r.Ini 6
+    $v = if ($r.Version -ne "") { " $($r.Version)" } else { "" }
+    $what = if ($r.Multiplier -eq 1) { "frame generation is off in nvngx.ini (1x)" }
+        elseif ($r.Multiplier -ge 2) { "nvngx.ini sets frame generation to $($r.Multiplier)x (FGInput=$($r.Ini.Input), FGOutput=$($r.Ini.Output))" }
+        elseif ([IO.File]::Exists($r.IniPath)) { "nvngx.ini does not set up frame generation yet: click Configure DLSS Enabler" }
+        else { "nvngx.ini was not found beside rebar.exe: click Configure DLSS Enabler to create it" }
+    $r.Text = "Installed$v ($ExeDir). $what."
+    [pscustomobject]$r
+}
+
 function Get-OptiScalerMultiplierNote([int]$Multiplier, [string]$ExeDir = "") {
     # What the chosen multiplier still needs, from OptiScaler.ini's own comments: its DLSS-G output reads
     # Streamline's DLLs from a streamline\ folder (and nvngx_dlssg.dll), and above 4x it also needs DLSS
@@ -207,7 +249,7 @@ function Set-OptiScalerForRebar([string]$IniPath, [int]$Multiplier) {
     $backup = "$IniPath.before-rebar"
     if ($text -ne "" -and -not [IO.File]::Exists($backup)) { [IO.File]::WriteAllText($backup, $text, (New-Object System.Text.UTF8Encoding $false)) }
     $new = $text
-    foreach ($l in @(Get-OptiScalerRebarLines $Multiplier)) { $new = Set-IniKeyText $new $l[0] $l[1] $l[2] }
+    foreach ($l in @(Get-FrameGenIniLines $Multiplier)) { $new = Set-IniKeyText $new $l[0] $l[1] $l[2] }
     [IO.File]::WriteAllText($IniPath, $new, (New-Object System.Text.UTF8Encoding $false))
     $new
 }

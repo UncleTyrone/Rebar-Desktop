@@ -100,6 +100,14 @@ both are already there. Pick one; to switch, remove the other first (DLSS Enable
 Configure OptiScaler turns on OptiScaler's own log (`OptiScaler.log` beside `rebar.exe`), which is the file to read when frame
 generation does nothing. Without that setting OptiScaler writes no log at all.
 
+### DLSS Enabler in the launcher
+
+Under the OptiScaler row, Options > Frame generation has a DLSS Enabler row with the same controls. It edits DLSS Enabler's `nvngx.ini` (beside `rebar.exe`, the same keys as `OptiScaler.ini`) with the same recommended lines, and offers **1x (off) to 6x**. Standalone OptiScaler offers **1x (off) to 4x**: 5x and 6x are DLSS Enabler's, through its `dlss-enabler-headless.dll`. The first change keeps `nvngx.ini.before-rebar`. The row is enabled once DLSS Enabler is installed; **Get DLSS Enabler** opens its releases page, since its installer is yours to run.
+
+### The F9 panel with OptiScaler or DLSS Enabler
+
+The F9 panel shows the title's own frame rate and frame time as the headline (the graph is labelled "Real frame time"), and a badge with the generator and the pictures shown, such as `OptiScaler 4x` or `DLSS Enabler 6x`, with the total picture rate. Rebar counts the pictures from Streamline's report first. OptiScaler and DLSS Enabler make their frames below the title's Present, where that report can stay at one picture a frame, so when it does and frame generation is on, Rebar reads the swap chain's own present count (DXGI frame statistics) and shows the pictures from that. The badge carries the name of the add-on that is loaded (`OptiScaler`, or `DLSS Enabler`, which wins since it carries its own OptiScaler).
+
 ### What the DLSS-G output needs
 
 OptiScaler's DLSS-G output is its own and reads these beside `rebar.exe` (from OptiScaler's own notes in
