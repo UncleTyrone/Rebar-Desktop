@@ -306,6 +306,23 @@ function Install-OptiScaler([string]$Source, [string]$ExeDir) {
     }
 }
 
+function Remove-AddonPath([string]$Path) {
+    # Deletes a file or folder. One that is in use (the launcher is rebar.exe, which loads OptiScaler's dxgi.dll and DLLs, and
+    # Windows refuses to delete a loaded DLL) is renamed to <name>.rebar-old instead, which stops it being loaded;
+    # Remove-AddonLeftovers deletes it once nothing holds it.
+    if ([IO.Directory]::Exists($Path)) {
+        try { [IO.Directory]::Delete($Path, $true); return } catch { }
+        foreach ($f in @(Get-ChildItem -LiteralPath $Path -Recurse -Force -File -ErrorAction SilentlyContinue)) { Remove-AddonPath $f.FullName }
+        try { [IO.Directory]::Delete($Path, $true) } catch { }
+        return
+    }
+    if (-not [IO.File]::Exists($Path)) { return }
+    try { [IO.File]::Delete($Path); return } catch { }
+    $old = "$Path.rebar-old"
+    if ([IO.File]::Exists($old)) { try { [IO.File]::Delete($old) } catch { } }
+    try { [IO.File]::Move($Path, $old) } catch { throw "Could not remove $([IO.Path]::GetFileName($Path)): it is in use. Close the game and any other rebar.exe, then try again." }
+}
+
 function Remove-OptiScaler([string]$ExeDir) {
     # Takes OptiScaler out of the folder of rebar.exe: what the launcher recorded putting there, else
     # the guide's list (the OptiScaler proxy, OptiScaler.ini, Intel's XeSS / XeLL files and
@@ -317,14 +334,14 @@ function Remove-OptiScaler([string]$ExeDir) {
         else { @("OptiScaler.ini", "libxess_fg.dll", "libxell.dll", "libxess.dll", "D3D12_Optiscaler\") }
     foreach ($n in @(Get-OptiScalerNames)) {
         $p = [IO.Path]::Combine($ExeDir, $n)
-        if ((Get-AddonTool $p) -eq "optiscaler") { Remove-Item -LiteralPath $p -Force; $removed.Add($n) }
+        if ((Get-AddonTool $p) -eq "optiscaler") { Remove-AddonPath $p; $removed.Add($n) }
     }
     foreach ($n in $names) {
         $isDir = $n.EndsWith("\")
         $p = [IO.Path]::Combine($ExeDir, $n.TrimEnd("\"))
         if (@(Get-OptiScalerNames) -contains $n) { continue }   # proxies: only by their version resource, above
-        if ($isDir -and [IO.Directory]::Exists($p)) { Remove-Item -LiteralPath $p -Recurse -Force; $removed.Add($n) }
-        elseif (-not $isDir -and [IO.File]::Exists($p)) { Remove-Item -LiteralPath $p -Force; $removed.Add($n) }
+        if ($isDir -and [IO.Directory]::Exists($p)) { Remove-AddonPath $p; $removed.Add($n) }
+        elseif (-not $isDir -and [IO.File]::Exists($p)) { Remove-AddonPath $p; $removed.Add($n) }
     }
     if ([IO.File]::Exists($record)) { Remove-Item -LiteralPath $record -Force }
     Remove-AddonLeftovers $ExeDir

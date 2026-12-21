@@ -203,3 +203,16 @@ try {
     Assert-True (-not $r.Ok -and $r.Message -match 'one or the other') "the one-click download refuses before downloading anything"
     Assert-True ((Find-DlssEnabler $ceDir).Installed) "Find-DlssEnabler reports it as installed"
 } finally { Remove-Item -LiteralPath $ceDir -Recurse -Force -ErrorAction SilentlyContinue }
+
+# Removing a file that is in use (a loaded DLL) renames it aside instead of failing.
+$rmDir = Join-Path ([IO.Path]::GetTempPath()) ("rebar-rm-" + [Guid]::NewGuid().ToString("N")); [void][IO.Directory]::CreateDirectory($rmDir)
+try {
+    $busy = Join-Path $rmDir "busy.dll"; [IO.File]::WriteAllText($busy, "x")
+    $hold = New-Object IO.FileStream $busy, ([IO.FileMode]::Open), ([IO.FileAccess]::Read), ([IO.FileShare]::Read -bor [IO.FileShare]::Delete)
+    try { Remove-AddonPath $busy } finally { $hold.Dispose() }
+    Assert-False ([IO.File]::Exists($busy)) "an in-use file no longer has its name (so nothing loads it)"
+    Remove-AddonLeftovers $rmDir
+    Assert-False ([IO.File]::Exists("$busy.rebar-old")) "and nothing is left once it is free"
+    $free = Join-Path $rmDir "free.dll"; [IO.File]::WriteAllText($free, "x"); Remove-AddonPath $free
+    Assert-False ([IO.File]::Exists($free)) "a free file is simply deleted"
+} finally { Remove-Item -LiteralPath $rmDir -Recurse -Force -ErrorAction SilentlyContinue }
