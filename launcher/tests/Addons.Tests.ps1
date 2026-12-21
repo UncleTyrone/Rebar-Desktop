@@ -36,10 +36,11 @@ Assert-Equal "[a]`nx = 2`n[b]`nx = 9`n" $t "the same key in another section stay
 # ---------------------------------------------------------------- the guide's lines
 
 $lines = @(Get-OptiScalerRebarLines 3 | ForEach-Object { "[$($_[0])] $($_[1])=$($_[2])" })
-Assert-Equal "[Upscalers] Dx12Upscaler=dlss,[FrameGen] Enabled=true,[FrameGen] FGInput=dlssg,[FrameGen] FGOutput=dlssg,[DLSSG] InterpolationCount=2,[DLSS] RenderPresetOverride=auto" ($lines -join ",") "3x is the DLSS-G output's interpolation count 2, with the guide's other lines"
+Assert-Equal "[Upscalers] Dx12Upscaler=dlss,[FrameGen] Enabled=true,[FrameGen] FGInput=dlssg,[FrameGen] FGOutput=dlssg,[DLSSG] InterpolationCount=2,[DLSS] RenderPresetOverride=auto,[Log] LogToFile=true,[Log] LogLevel=2,[FrameGen] FGNvngxReplacement=auto" ($lines -join ",") "3x is the DLSS-G output's interpolation count 2, with the guide's other lines"
 Assert-Equal "1" (@(Get-OptiScalerRebarLines 1)[4][2]) "below 2x is 2x"
 Assert-Equal "5" (@(Get-OptiScalerRebarLines 9)[4][2]) "above 6x is 6x"
-Assert-Equal 0 @(Get-OptiScalerRebarLines 4 | Where-Object { $_[1] -eq "FGNvngxReplacement" }).Count "up to 4x leaves the Nvngx replacement alone"
+Assert-Equal "auto" (@(Get-OptiScalerRebarLines 4 | Where-Object { $_[1] -eq "FGNvngxReplacement" })[0][2]) "up to 4x puts the Nvngx replacement back to auto (an earlier 5x run must not leave Arturs behind)"
+Assert-True (@(Get-OptiScalerRebarLines 2 | Where-Object { $_[0] -eq "Log" -and $_[1] -eq "LogToFile" -and $_[2] -eq "true" }).Count -eq 1) "OptiScaler's own log file is turned on, so there is an OptiScaler.log to read"
 Assert-Equal "Arturs" (@(Get-OptiScalerRebarLines 6 | Where-Object { $_[1] -eq "FGNvngxReplacement" })[0][2]) "5x and 6x ask for the DLSS Enabler provider"
 $noteDir = Join-Path ([IO.Path]::GetTempPath()) ("rebar-opti-note-" + [Guid]::NewGuid().ToString("N")); [void][IO.Directory]::CreateDirectory($noteDir)
 Assert-True ((Get-OptiScalerMultiplierNote 5 $noteDir) -match "dlss-enabler-headless.dll" -and (Get-OptiScalerMultiplierNote 5 $noteDir) -match "streamline") "5x names what is missing"
@@ -185,3 +186,20 @@ try {
     $keep = New-Object IO.FileStream $same, ([IO.FileMode]::Open), ([IO.FileAccess]::Read), ([IO.FileShare]::Read)
     try { Copy-AddonFile $srcFile $same; Assert-True $true "identical bytes in use are left alone" } finally { $keep.Dispose() }
 } finally { Remove-Item -LiteralPath $lockDir -Recurse -Force -ErrorAction SilentlyContinue }
+
+# DLSS Enabler includes its own OptiScaler: a separate one beside it is refused, never installed as a second copy.
+$ceDir = Join-Path ([IO.Path]::GetTempPath()) ("rebar-clash-" + [Guid]::NewGuid().ToString("N")); [void][IO.Directory]::CreateDirectory($ceDir)
+try {
+    Assert-Equal "" (Get-OptiScalerEnablerConflict $ceDir) "an empty folder has no clash"
+    [IO.File]::WriteAllText((Join-Path $ceDir "dlss-enabler-headless.dll"), "x")
+    Assert-Equal "" (Get-OptiScalerEnablerConflict $ceDir) "a lone dlss-enabler-headless.dll is not DLSS Enabler itself"
+    [IO.File]::WriteAllText((Join-Path $ceDir "dlss-enabler-upscaler.dll"), "x")
+    Assert-True ((Get-OptiScalerEnablerConflict $ceDir) -match 'already includes its own OptiScaler') "its own OptiScaler build (dlss-enabler-upscaler.dll) means DLSS Enabler is installed"
+    $pk = Join-Path $ceDir "pack"; [void][IO.Directory]::CreateDirectory($pk); [IO.File]::WriteAllText((Join-Path $pk "OptiScaler.dll"), "x")
+    $r = Install-OptiScaler $pk $ceDir
+    Assert-True (-not $r.Ok -and $r.Message -match 'one or the other') "installing OptiScaler next to DLSS Enabler is refused"
+    Assert-False ([IO.File]::Exists((Join-Path $ceDir "dxgi.dll"))) "and nothing is copied"
+    $r = Install-OptiScalerRelease $ceDir
+    Assert-True (-not $r.Ok -and $r.Message -match 'one or the other') "the one-click download refuses before downloading anything"
+    Assert-True ((Find-DlssEnabler $ceDir).Installed) "Find-DlssEnabler reports it as installed"
+} finally { Remove-Item -LiteralPath $ceDir -Recurse -Force -ErrorAction SilentlyContinue }

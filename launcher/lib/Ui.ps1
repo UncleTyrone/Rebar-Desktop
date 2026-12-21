@@ -1466,6 +1466,8 @@ function Update-FrameGenAddonsPanel($App) {
     if (-not $haveDir) { $notes.Add("Select a build on Play to manage frame generation add-ons.") }
     if ([string]$text.Other -ne "") { $notes.Add($text.Other) }
     if ($haveOpti -and [string]$found.Route -eq "streamline") { $notes.Add("In F10: Upscaler DLSS, Frame generator DLSS, Frame generation 2x, Reflex on. Press Insert in-game to open OptiScaler.") }
+    $clashNote = if ($haveOpti) { Get-OptiScalerEnablerConflict $dir } else { "" }
+    if ($clashNote -ne "") { $notes.Add($clashNote) }
     if ($haveOpti -and (Test-OptiScalerNeedsStreamline $found)) { $needs = Get-OptiScalerNeedsText $found ([string]$found.ExeDir); if ($needs -ne "") { $notes.Add($needs) } }
     if ($haveOpti -and $null -ne $found.Ini -and [bool]$found.Ini.PresetOverride) { $notes.Add("OptiScaler is overriding the DLSS preset, which can cause surface shimmer. Click Configure OptiScaler to restore automatic selection.") }
     $e.FrameGenAddonsNote.Text = ($notes -join " ")
@@ -1611,10 +1613,26 @@ function Invoke-UiOptiScalerSetup($App, $Control, $Info, [string]$Lead = "") {
     if ($null -eq $found -or [string]$found.OptiScaler -eq "") { Set-Status $App "OptiScaler is not beside rebar.exe: install it first." "warn"; return }
     $item = $App.El.FrameGenOptiMultiplier.SelectedItem
     $mult = if ($null -ne $item) { [int]$item.Tag } else { 2 }
+    $clash = Get-OptiScalerEnablerConflict ([string]$found.ExeDir)
+    if ($clash -ne "") {
+        Set-Status $App "Not configured: DLSS Enabler and a separate OptiScaler cannot both be installed." "warn"
+        [void](Show-RebarDialog -Title "DLSS Enabler is installed" -Kind "warn" -Buttons @("OK") -Message $clash)
+        return
+    }
+    $capNote = ""
+    if ($mult -gt 4) {
+        $en = Find-DlssEnabler ([string]$found.ExeDir)
+        if ([string]$en.Headless -eq "") {
+            # Written as Arturs without its DLL, OptiScaler gets no frame generation at all: keep what works.
+            $capNote = "${mult}x needs dlss-enabler-headless.dll beside rebar.exe (DLSS Enabler), which is not there, so OptiScaler is set to 4x instead."
+            $mult = 4
+        }
+    }
     $ini = [IO.Path]::Combine([string]$found.ExeDir, "OptiScaler.ini")
     try { [void](Set-OptiScalerForRebar $ini $mult) }
     catch { Set-Status $App "Could not write ${ini}: $($_.Exception.Message)" "bad"; return }
     $warns = @(Update-UiOptiScalerPrerequisites $App ([string]$found.ExeDir) $mult)
+    if ($capNote -ne "") { $warns = @($capNote) + $warns }
     Update-RuntimeSdkStatus $App
     Update-FrameGenAddonsPanel $App
     $lead = if ($Lead -ne "") { "$Lead " } else { "" }

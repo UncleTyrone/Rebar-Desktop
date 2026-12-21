@@ -90,6 +90,16 @@ To install a copy you downloaded yourself instead:
 The OptiScaler row reports what it found. If it says OptiScaler makes frames from its own inputs, or
 that its frame generation is off in `OptiScaler.ini`, run **Configure OptiScaler** again.
 
+### DLSS Enabler and OptiScaler: one or the other
+
+DLSS Enabler includes its own build of OptiScaler (`dlss-enabler-upscaler.dll`, configured in `nvngx.ini`, with its `version.dll`
+as the loader). A separate OptiScaler beside it (`dxgi.dll`, `OptiScaler.ini`) is a second copy, and the two fight: frame
+generation can stop altogether. Rebar refuses to install or configure OptiScaler while DLSS Enabler is installed, and warns if
+both are already there. Pick one; to switch, remove the other first (DLSS Enabler has an `unins000.exe`; **Remove** takes out OptiScaler).
+
+Configure OptiScaler turns on OptiScaler's own log (`OptiScaler.log` beside `rebar.exe`), which is the file to read when frame
+generation does nothing. Without that setting OptiScaler writes no log at all.
+
 ### What the DLSS-G output needs
 
 OptiScaler's DLSS-G output is its own and reads these beside `rebar.exe` (from OptiScaler's own notes in

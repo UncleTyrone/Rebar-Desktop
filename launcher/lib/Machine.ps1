@@ -812,12 +812,13 @@ function Get-RuntimeSdkStatus {
     try { if ($exeDir -ne "") { $optiFound = Find-FrameGenAddons $exeDir ""; $enabler = Find-DlssEnabler $exeDir } } catch { }
     $optiHere = $null -ne $optiFound -and [string]$optiFound.OptiScaler -ne ""
     $slReady = $exeDir -ne "" -and (Test-OptiScalerStreamlineReady $exeDir)
+    $enabClash = if ($optiHere) { Get-OptiScalerEnablerConflict $exeDir } else { "" }
     $optiVer = if ($optiHere -and [string]$optiFound.OptiScalerVersion -ne "") { " (" + [string]$optiFound.OptiScalerVersion + ")" } else { "" }
     $items.Add([pscustomobject]@{ Id = "optiscaler"; Label = "OptiScaler (frame generation menu and outputs)"; Needed = "optional"; Addon = $true; Present = $optiHere
         Where = $(if ($optiHere) { $exeDir } else { $null }); Source = $(if ($optiHere) { "beside rebar.exe" } else { "" }); AutoEnv = $null
         Action = "optiscaler-download"; ActionLabel = $(if ($optiHere) { "Update" } else { "Download" })
         Cost = "OptiScaler's menu and its DLSS-G, FSR and XeSS frame generation outputs are not available (Rebar's own frame generation is not affected)."
-        Note = $(if ($optiHere) { "found: $($optiFound.OptiScaler)$optiVer" } else { "not installed. Download fetches the newest release from GitHub, checks it and installs it as dxgi.dll beside rebar.exe." }) })
+        Note = $(if ($optiHere) { "found: $($optiFound.OptiScaler)$optiVer$(if ([string]$enabClash -ne '') { ' - CONFLICT: ' + $enabClash })" } else { "not installed. Download fetches the newest release from GitHub, checks it and installs it as dxgi.dll beside rebar.exe (not with DLSS Enabler, which includes its own OptiScaler)." }) })
     $slDir = if ($exeDir -ne "") { [IO.Path]::Combine($exeDir, "streamline") } else { "" }
     $items.Add([pscustomobject]@{ Id = "optiscaler-streamline"; Label = "OptiScaler's streamline\ folder (DLSS-G output)"; Needed = "optional"; Addon = $true; Present = $slReady
         Where = $(if ($slReady) { $slDir } else { $null }); Source = $(if ($slReady) { "beside rebar.exe" } else { "" }); AutoEnv = $null
@@ -830,8 +831,9 @@ function Get-RuntimeSdkStatus {
         if ([string]$enabler.Proxy -ne "") { $bits.Add("version.dll" + $(if ([string]$enabler.Version -ne "") { " " + [string]$enabler.Version } else { "" })) }
         foreach ($n in @($enabler.Files)) { $bits.Add([string]$n) }
         $tail = if ([string]$enabler.Headless -eq "") { "; dlss-enabler-headless.dll is missing, which OptiScaler needs for 5x and 6x" } else { "" }
-        "found: " + ($bits -join ", ") + $tail
-    } else { "not found (it installs as version.dll next to OptiScaler's dxgi.dll, and its installer also provides dlss-enabler-headless.dll). Rebar cannot download it: Get it opens its page." }
+        $inc = if ([bool]$enabler.Installed) { "; it includes its own OptiScaler (use it OR a separate OptiScaler, never both)" } else { "" }
+        "found: " + ($bits -join ", ") + $tail + $inc
+    } else { "not found. DLSS Enabler is its own frame generation stack and includes its own OptiScaler (0.9.4), so install it OR a separate OptiScaler, never both. Rebar cannot download it: Get it opens its page." }
     $items.Add([pscustomobject]@{ Id = "dlss-enabler"; Label = "DLSS Enabler (OptiScaler 5x and 6x)"; Needed = "optional"; Addon = $true; Present = $enabHere
         Where = $(if ($enabHere) { $exeDir } else { $null }); Source = $(if ($enabHere) { "beside rebar.exe" } else { "" }); AutoEnv = $null
         Action = "dlss-enabler-page"; ActionLabel = "Get it"

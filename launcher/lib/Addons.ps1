@@ -169,8 +169,8 @@ function Get-OptiScalerRebarLines([int]$Multiplier) {
     # The OptiScaler.ini lines frame-generation.md gives for rebar (section, key, value): DLSS as its
     # upscaler, frame generation on, taking DLSS-G's inputs (rebar's Streamline backend answers) and
     # making the frames with its DLSS-G output, the multiplier as [DLSSG] InterpolationCount (2x = 1, up
-    # to 6x = 5), and the DLSS preset left to rebar. Above 4x OptiScaler needs DLSS Enabler's provider
-    # (FGNvngxReplacement = Arturs); the line is only written then, so a replacement the user chose stays.
+    # to 6x = 5), and the DLSS preset left to rebar, with OptiScaler's own log file on (OptiScaler.log). Above 4x
+    # OptiScaler needs DLSS Enabler's provider (FGNvngxReplacement = Arturs); at 4x and below that line is put back to auto.
     if ($Multiplier -lt 2) { $Multiplier = 2 }
     if ($Multiplier -gt 6) { $Multiplier = 6 }
     $lines = @(
@@ -179,9 +179,12 @@ function Get-OptiScalerRebarLines([int]$Multiplier) {
         @("FrameGen", "FGInput", "dlssg"),
         @("FrameGen", "FGOutput", "dlssg"),
         @("DLSSG", "InterpolationCount", [string]($Multiplier - 1)),
-        @("DLSS", "RenderPresetOverride", "auto")
+        @("DLSS", "RenderPresetOverride", "auto"),
+        @("Log", "LogToFile", "true"),
+        @("Log", "LogLevel", "2")
     )
-    if ($Multiplier -gt 4) { $lines += , @("FrameGen", "FGNvngxReplacement", "Arturs") }
+    # 5x and 6x go through DLSS Enabler's Arturs provider; anything lower must not keep that setting from an earlier run.
+    $lines += , @("FrameGen", "FGNvngxReplacement", $(if ($Multiplier -gt 4) { "Arturs" } else { "auto" }))
     $lines
 }
 
@@ -260,6 +263,8 @@ function Install-OptiScaler([string]$Source, [string]$ExeDir) {
     # Returns @{ Ok; Message; Files }.
     $fail = { param($m) [pscustomobject]@{ Ok = $false; Message = $m; Files = @() } }
     if ($ExeDir -eq "" -or -not [IO.Directory]::Exists($ExeDir)) { return (& $fail "No rebar.exe is selected, so there is no folder to put OptiScaler in.") }
+    $clash = Get-OptiScalerEnablerConflict $ExeDir
+    if ($clash -ne "") { return (& $fail $clash) }
     $temp = ""
     try {
         if ([IO.File]::Exists($Source) -and $Source -match '(?i)\.zip$') {
@@ -393,6 +398,8 @@ function Install-OptiScalerRelease([string]$ExeDir, $Asset = $null) {
     # rebar.exe as Install-OptiScaler does. Returns @{ Ok; Message; Tag; Files }. Nothing is kept but what is installed.
     $fail = { param($m) [pscustomobject]@{ Ok = $false; Message = $m; Tag = ""; Files = @() } }
     if ($ExeDir -eq "" -or -not [IO.Directory]::Exists($ExeDir)) { return (& $fail "No rebar.exe is selected, so there is no folder to put OptiScaler in.") }
+    $clash = Get-OptiScalerEnablerConflict $ExeDir
+    if ($clash -ne "") { return (& $fail $clash) }
     $work = [IO.Path]::Combine([IO.Path]::GetTempPath(), "rebar-optiscaler-dl-" + [Guid]::NewGuid().ToString("N"))
     try {
         if ($null -eq $Asset) {
@@ -422,8 +429,9 @@ function Install-OptiScalerRelease([string]$ExeDir, $Asset = $null) {
 function Find-DlssEnabler([string]$ExeDir) {
     # DLSS Enabler beside rebar.exe: usually installed as version.dll next to OptiScaler (recognised by its version
     # resource), with dlss-enabler*.dll files (dlss-enabler-headless.dll is the one OptiScaler's 5x and 6x ask for).
-    # Returns @{ Present; Proxy; Headless; Version; Files }.
-    $r = [ordered]@{ Present = $false; Proxy = ""; Headless = ""; Version = ""; Files = @() }
+    # DLSS Enabler ships its own build of OptiScaler (dlss-enabler-upscaler.dll), so it and a standalone OptiScaler must never
+    # both be installed. Returns @{ Present; Installed; Proxy; Headless; Version; Files }.
+    $r = [ordered]@{ Present = $false; Installed = $false; Proxy = ""; Headless = ""; Version = ""; Files = @() }
     if ($ExeDir -eq "" -or -not [IO.Directory]::Exists($ExeDir)) { return [pscustomobject]$r }
     $files = New-Object System.Collections.Generic.List[string]
     foreach ($f in @(Get-ChildItem -LiteralPath $ExeDir -File -Filter "dlss-enabler*.dll" -ErrorAction SilentlyContinue)) {
@@ -440,7 +448,18 @@ function Find-DlssEnabler([string]$ExeDir) {
     }
     $r.Files = $files.ToArray()
     $r.Present = $r.Proxy -ne "" -or $files.Count -gt 0
+    # Installed: DLSS Enabler itself (its version.dll, or its own build of OptiScaler), not just a stray dlss-enabler-headless.dll.
+    $r.Installed = $r.Proxy -ne "" -or [IO.File]::Exists([IO.Path]::Combine($ExeDir, "dlss-enabler-upscaler.dll"))
     [pscustomobject]$r
+}
+
+function Get-OptiScalerEnablerConflict([string]$ExeDir) {
+    # "" or the sentence for DLSS Enabler installed beside rebar.exe: it already includes OptiScaler (0.9.4), so a standalone
+    # OptiScaler next to it is a second copy that fights it. One or the other, never both.
+    if ($ExeDir -eq "") { return "" }
+    $en = Find-DlssEnabler $ExeDir
+    if (-not [bool]$en.Installed) { return "" }
+    "DLSS Enabler is installed beside rebar.exe and already includes its own OptiScaler (dlss-enabler-upscaler.dll, configured in nvngx.ini). A separate OptiScaler next to it is a second copy and the two fight, so use one or the other: remove DLSS Enabler (its unins000.exe), or keep it and skip this OptiScaler."
 }
 
 function Test-OptiScalerStreamlineReady([string]$ExeDir) {
