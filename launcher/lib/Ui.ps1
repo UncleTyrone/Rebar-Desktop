@@ -678,9 +678,9 @@ function Update-RuntimeSdkStatus($App, [switch]$WithScript, [switch]$Cached) {
         } elseif ($missing.Count -eq 0) {
             $e.RuntimeSdkLede.Text = "All runtimes are installed and ready for the selected build."
         } elseif ($canFetch -and $fetchable.Count -gt 0) {
-            $e.RuntimeSdkLede.Text = "$($missing.Count) of $(@($status.Items).Count) runtimes are missing. Click Download Missing to install them automatically."
+            $e.RuntimeSdkLede.Text = "$($missing.Count) of $(@($status.Items | Where-Object { $null -eq $_.PSObject.Properties["Addon"] }).Count) runtimes are missing. Click Download Missing to install them automatically."
         } else {
-            $e.RuntimeSdkLede.Text = "$($missing.Count) of $(@($status.Items).Count) runtimes are missing for the selected build."
+            $e.RuntimeSdkLede.Text = "$($missing.Count) of $(@($status.Items | Where-Object { $null -eq $_.PSObject.Properties["Addon"] }).Count) runtimes are missing for the selected build."
         }
     }
     if ($e.ContainsKey("RuntimeSdkFetch")) {
@@ -709,7 +709,8 @@ function Update-RuntimeSdkStatus($App, [switch]$WithScript, [switch]$Cached) {
         [System.Windows.Controls.Grid]::SetColumn($stack, 1)
         $title = New-Object System.Windows.Controls.TextBlock
         $title.FontSize = 12; $title.FontWeight = "SemiBold"
-        $state = if ($item.Present) { "present" } else { "missing" }
+        $isAddon = $null -ne $item.PSObject.Properties["Addon"]
+        $state = if ($isAddon) { if ($item.Present) { "installed" } else { "not installed" } } elseif ($item.Present) { "present" } else { "missing" }
         $title.Text = "$($item.Label)  -  $state ($($item.Needed))"
         [void]$stack.Children.Add($title)
         $lines = New-Object System.Collections.Generic.List[string]
@@ -738,6 +739,23 @@ function Update-RuntimeSdkStatus($App, [switch]$WithScript, [switch]$Cached) {
             [System.Windows.Controls.Grid]::SetColumn($btn, 2)
             Add-UiHandler $btn "Click" "Invoke-UiRuntimeFetchOne"
             [void]$row.Children.Add($btn)
+        }
+        if ($isAddon -and $null -ne $item.PSObject.Properties["Action"] -and $haveExe) {
+            $abtn = New-Object System.Windows.Controls.Button
+            $abtn.Content = [string]$item.ActionLabel
+            $abtn.Tag = [string]$item.Action
+            $abtn.FontSize = 11; $abtn.MinHeight = 24; $abtn.Height = 24
+            $abtn.Padding = New-Object System.Windows.Thickness(10, 0, 10, 0)
+            $abtn.Margin = New-Object System.Windows.Thickness(10, 0, 0, 0)
+            $abtn.VerticalAlignment = "Top"
+            $abtn.ToolTip = switch ([string]$item.Action) {
+                "optiscaler-download" { "Download the newest OptiScaler release from GitHub, check it and install it beside rebar.exe" }
+                "optiscaler-streamline" { "Put Streamline and nvngx_dlssg.dll in streamline\ beside rebar.exe where OptiScaler loads them (downloads them first when missing)" }
+                default { "Open the DLSS Enabler releases page (its installer has to be run by you)" }
+            }
+            [System.Windows.Controls.Grid]::SetColumn($abtn, 2)
+            Add-UiHandler $abtn "Click" "Invoke-UiRuntimeAddonAction"
+            [void]$row.Children.Add($abtn)
         }
         [void]$panel.Children.Add($row)
     }
@@ -927,9 +945,14 @@ function Complete-UiOptiScalerStreamline($App, $Requested) {
     # A Streamline or DLSS download just ended: with OptiScaler set up for its DLSS-G output, put the files where it looks.
     try {
         if (@($Requested | Where-Object { $_ -eq "streamline" -or $_ -eq "dlss" }).Count -eq 0) { return }
-        if (-not (Test-UiOptiScalerDlssg $App)) { return }
         $dir = Get-UiRebarExeDir $App
-        [void](Sync-OptiScalerStreamline $dir (Get-UiOptiScalerStreamlineSources $App $dir))
+        if ($dir -eq "") { return }
+        $rebarHomeDir = Get-AppOverride $App "RebarHome"
+        $found = Find-FrameGenAddons $dir $(if ($null -ne $rebarHomeDir) { [string]$rebarHomeDir } else { "" })
+        if ([string]$found.OptiScaler -eq "" -and -not [bool]$App.OptiScalerStreamlinePending) { return }
+        $sync = Sync-OptiScalerStreamline $dir (Get-UiOptiScalerStreamlineSources $App $dir)
+        if ($sync.Ok) { $App.OptiScalerStreamlinePending = $false }
+        Update-RuntimeSdkStatus $App
         Update-FrameGenAddonsPanel $App
     } catch { }
 }
@@ -1018,6 +1041,33 @@ function Complete-RuntimeFetch($App) {
 
 function Invoke-UiRuntimeFetchAll($App, $Control, $Info) {
     Start-RuntimeFetch $App @(Get-RuntimeFetchIds $App.RuntimeSdks)
+}
+
+function Invoke-UiRuntimeAddonAction($App, $Control, $Info) {
+    # The Runtimes panel's button on an add-on row (OptiScaler, its streamline\ folder, DLSS Enabler).
+    if ($null -eq $Control) { return }
+    switch ([string]$Control.Tag) {
+        "optiscaler-download" { Invoke-UiOptiScalerDownload $App $null $null }
+        "optiscaler-streamline" { Invoke-UiOptiScalerStreamline $App }
+        "dlss-enabler-page" {
+            $url = "https://github.com/artur-graniszewski/DLSS-Enabler/releases"
+            if ($App.Headless) { $App.Opened.Add($url) } else { Start-Process $url }
+        }
+    }
+}
+
+function Invoke-UiOptiScalerStreamline($App) {
+    # Puts streamline\ beside rebar.exe where OptiScaler loads it: copies Streamline and nvngx_dlssg.dll from what Rebar
+    # downloaded, and downloads those first when missing (the copy then happens when that download ends).
+    $dir = Get-UiRebarExeDir $App
+    if ($dir -eq "") { Set-Status $App "Select a build on Play first." "warn"; return }
+    if (-not (Test-UiAddonsChangeAllowed $App "set up OptiScaler's streamline folder")) { return }
+    $App.OptiScalerStreamlinePending = $true
+    $warns = @(Update-UiOptiScalerPrerequisites $App $dir 2)
+    Update-RuntimeSdkStatus $App
+    Update-FrameGenAddonsPanel $App
+    if (Test-OptiScalerStreamlineReady $dir) { $App.OptiScalerStreamlinePending = $false; Set-Status $App "streamline\ is set up beside rebar.exe for OptiScaler." "ok" }
+    else { Set-Status $App ($warns -join " ") "warn" }
 }
 
 function Invoke-UiRuntimeFetchOne($App, $Control, $Info) {
@@ -1551,6 +1601,7 @@ function Complete-UiOptiScalerDownload($App, $Result, [string]$ErrorText) {
         return
     }
     Update-FrameGenAddonsPanel $App
+    Update-RuntimeSdkStatus $App
     Invoke-UiOptiScalerSetup $App $null $null ([string]$Result.Message)
 }
 
@@ -1564,6 +1615,7 @@ function Invoke-UiOptiScalerSetup($App, $Control, $Info, [string]$Lead = "") {
     try { [void](Set-OptiScalerForRebar $ini $mult) }
     catch { Set-Status $App "Could not write ${ini}: $($_.Exception.Message)" "bad"; return }
     $warns = @(Update-UiOptiScalerPrerequisites $App ([string]$found.ExeDir) $mult)
+    Update-RuntimeSdkStatus $App
     Update-FrameGenAddonsPanel $App
     $lead = if ($Lead -ne "") { "$Lead " } else { "" }
     if ($warns.Count -gt 0) {
@@ -2282,7 +2334,7 @@ function New-RebarWindow {
         Builds = @(); Containment = $null; HeldLocks = @(); LockKey = $null; HashCache = [hashtable]::Synchronized(@{}); HashJob = $null; HashPending = $false
         Reference = $null; ReferenceError = ""; ReferenceDoc = $null; CheckCache = $null; CheckJob = $null; CheckResult = $null; CheckError = ""; PendingLaunch = $false
         D3d12 = $null; D3d12Notified = $false; D3d12Probe = $(if ($null -ne $D3d12Probe) { $D3d12Probe } else { { Test-Direct3D12 } })
-        RuntimeSdks = $null; RuntimeSdksNotified = $false; RuntimeFetch = $null; OptiScalerBusy = $false; RuntimeFetchIds = @(); RuntimeFetchCommand = ""; RuntimeFetchNames = ""; RuntimeFetchLog = ""
+        RuntimeSdks = $null; RuntimeSdksNotified = $false; RuntimeFetch = $null; OptiScalerBusy = $false; OptiScalerStreamlinePending = $false; RuntimeFetchIds = @(); RuntimeFetchCommand = ""; RuntimeFetchNames = ""; RuntimeFetchLog = ""
         Run = $null; Memory = $null; Preload = $null; PreloadRunning = $false; PreloadTick = 0; Warmup = $null; LaunchAfterWarmup = $false; Compile = $null; Prereqs = $null
         Elevated = $null; ContainmentLog = ""; ContainmentCommand = ""; Jobs = (New-Object System.Collections.Generic.List[object])
         Loading = $false; Page = ""; PageBusy = $false; PageBusySince = $null; PagePending = ""; PageDataPending = ""; PageNavSync = $false

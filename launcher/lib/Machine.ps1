@@ -806,12 +806,44 @@ function Get-RuntimeSdkStatus {
         AutoEnv = $null; Cost = (Get-RuntimeDocText "REBAR_MFG_UNLOCKER")
         Note = $(if ($null -ne $mfgHit) { "found: $mfgHit (passed via REBAR_MFG_UNLOCKER when enabled)" } else { "not found (looks in mfg\ beside rebar.exe, <Rebar folder>\mfg, and %LOCALAPPDATA%\rebar\mfg)" }) })
 
+    # Third-party add-ons beside rebar.exe that OptiScaler's frame generation uses. Listed with the runtimes (their state,
+    # where they are, how to get them) but never counted as missing: they are optional and only what you chose to use.
+    $optiFound = $null; $enabler = $null
+    try { if ($exeDir -ne "") { $optiFound = Find-FrameGenAddons $exeDir ""; $enabler = Find-DlssEnabler $exeDir } } catch { }
+    $optiHere = $null -ne $optiFound -and [string]$optiFound.OptiScaler -ne ""
+    $slReady = $exeDir -ne "" -and (Test-OptiScalerStreamlineReady $exeDir)
+    $optiVer = if ($optiHere -and [string]$optiFound.OptiScalerVersion -ne "") { " (" + [string]$optiFound.OptiScalerVersion + ")" } else { "" }
+    $items.Add([pscustomobject]@{ Id = "optiscaler"; Label = "OptiScaler (frame generation menu and outputs)"; Needed = "optional"; Addon = $true; Present = $optiHere
+        Where = $(if ($optiHere) { $exeDir } else { $null }); Source = $(if ($optiHere) { "beside rebar.exe" } else { "" }); AutoEnv = $null
+        Action = "optiscaler-download"; ActionLabel = $(if ($optiHere) { "Update" } else { "Download" })
+        Cost = "OptiScaler's menu and its DLSS-G, FSR and XeSS frame generation outputs are not available (Rebar's own frame generation is not affected)."
+        Note = $(if ($optiHere) { "found: $($optiFound.OptiScaler)$optiVer" } else { "not installed. Download fetches the newest release from GitHub, checks it and installs it as dxgi.dll beside rebar.exe." }) })
+    $slDir = if ($exeDir -ne "") { [IO.Path]::Combine($exeDir, "streamline") } else { "" }
+    $items.Add([pscustomobject]@{ Id = "optiscaler-streamline"; Label = "OptiScaler's streamline\ folder (DLSS-G output)"; Needed = "optional"; Addon = $true; Present = $slReady
+        Where = $(if ($slReady) { $slDir } else { $null }); Source = $(if ($slReady) { "beside rebar.exe" } else { "" }); AutoEnv = $null
+        Action = "optiscaler-streamline"; ActionLabel = "Set up"
+        Cost = "OptiScaler's DLSS-G output cannot start: it loads Streamline's DLLs and nvngx_dlssg.dll from streamline\ beside rebar.exe."
+        Note = $(if ($slReady) { "found: $slDir (sl.*.dll and nvngx_dlssg.dll)" } else { "not set up (needs sl.interposer.dll and nvngx_dlssg.dll in streamline\ beside rebar.exe). Set up copies them from the Streamline and DLSS runtimes above, downloading those first when they are missing." }) })
+    $enabHere = $null -ne $enabler -and [bool]$enabler.Present
+    $enabNote = if ($enabHere) {
+        $bits = New-Object System.Collections.Generic.List[string]
+        if ([string]$enabler.Proxy -ne "") { $bits.Add("version.dll" + $(if ([string]$enabler.Version -ne "") { " " + [string]$enabler.Version } else { "" })) }
+        foreach ($n in @($enabler.Files)) { $bits.Add([string]$n) }
+        $tail = if ([string]$enabler.Headless -eq "") { "; dlss-enabler-headless.dll is missing, which OptiScaler needs for 5x and 6x" } else { "" }
+        "found: " + ($bits -join ", ") + $tail
+    } else { "not found (it installs as version.dll next to OptiScaler's dxgi.dll, and its installer also provides dlss-enabler-headless.dll). Rebar cannot download it: Get it opens its page." }
+    $items.Add([pscustomobject]@{ Id = "dlss-enabler"; Label = "DLSS Enabler (OptiScaler 5x and 6x)"; Needed = "optional"; Addon = $true; Present = $enabHere
+        Where = $(if ($enabHere) { $exeDir } else { $null }); Source = $(if ($enabHere) { "beside rebar.exe" } else { "" }); AutoEnv = $null
+        Action = "dlss-enabler-page"; ActionLabel = "Get it"
+        Cost = "OptiScaler stays at 4x or less; its 5x and 6x need dlss-enabler-headless.dll."
+        Note = $enabNote })
+
     $all = $items.ToArray()
     [pscustomobject]@{
         Home = $exeDir
         Repo = $null
         Items = $all
-        Missing = @($all | Where-Object { -not $_.Present })
+        Missing = @($all | Where-Object { -not $_.Present -and $null -eq $_.PSObject.Properties["Addon"] })
         MissingNeeded = @($all | Where-Object { -not $_.Present -and $_.Needed -eq "needed" })
         AutoEnv = [ordered]@{}
     }

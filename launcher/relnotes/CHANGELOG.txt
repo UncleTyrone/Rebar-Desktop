@@ -74,6 +74,7 @@ FIXED
   * OptiScaler setup goes up to 6x: Configure OptiScaler now writes DLSS-G's inputs and OptiScaler's DLSS-G output (`[DLSSG] InterpolationCount` 1 to 5) instead of XeSS frame generation, which stops at 2x on NVIDIA and AMD. 5x and 6x also set `FGNvngxReplacement = Arturs`, and Configure tells you when `dlss-enabler-headless.dll` or the `streamline\` folder is missing beside rebar.exe.
   * OptiScaler is one click: Download OptiScaler (Options > Frame generation) fetches the newest release from GitHub, checks it against GitHub's SHA-256, installs it beside rebar.exe, writes its OptiScaler.ini for Rebar and fetches Streamline into streamline\ where its DLSS-G output reads it. Launch warnings now also list Streamline and the DLSS runtime when OptiScaler uses that output, and Configure says when 5x/6x still needs dlss-enabler-headless.dll (DLSS Enabler ships it only inside its installer, so you copy it in).
   * Installing or updating OptiScaler no longer fails with 'cannot access the file ... because it is being used by another process': files rebar.exe has loaded are swapped by renaming the old copy aside, and identical files are left alone.
+  * The Runtimes list now shows OptiScaler, OptiScaler's streamline\ folder (Streamline plus nvngx_dlssg.dll, which its DLSS-G output loads) and DLSS Enabler (version.dll / dlss-enabler-headless.dll beside rebar.exe), each with where it is, what it costs to lack, and a button: Download or Update, Set up, or Get it. They are optional, so they are never counted as missing runtimes.
 
 REBAR V0.8.0
 

@@ -419,6 +419,37 @@ function Install-OptiScalerRelease([string]$ExeDir, $Asset = $null) {
     }
 }
 
+function Find-DlssEnabler([string]$ExeDir) {
+    # DLSS Enabler beside rebar.exe: usually installed as version.dll next to OptiScaler (recognised by its version
+    # resource), with dlss-enabler*.dll files (dlss-enabler-headless.dll is the one OptiScaler's 5x and 6x ask for).
+    # Returns @{ Present; Proxy; Headless; Version; Files }.
+    $r = [ordered]@{ Present = $false; Proxy = ""; Headless = ""; Version = ""; Files = @() }
+    if ($ExeDir -eq "" -or -not [IO.Directory]::Exists($ExeDir)) { return [pscustomobject]$r }
+    $files = New-Object System.Collections.Generic.List[string]
+    foreach ($f in @(Get-ChildItem -LiteralPath $ExeDir -File -Filter "dlss-enabler*.dll" -ErrorAction SilentlyContinue)) {
+        $files.Add($f.Name)
+        if ($f.Name -ieq "dlss-enabler-headless.dll") { $r.Headless = $f.FullName }
+    }
+    $proxy = [IO.Path]::Combine($ExeDir, "version.dll")
+    if ([IO.File]::Exists($proxy)) {
+        try {
+            $v = [Diagnostics.FileVersionInfo]::GetVersionInfo($proxy)
+            $text = "$($v.ProductName) $($v.FileDescription) $($v.OriginalFilename) $($v.InternalName) $($v.CompanyName)"
+            if ($text -match '(?i)dlss[ _-]?enabler') { $r.Proxy = $proxy; $r.Version = ([string]$v.ProductVersion).Trim() }
+        } catch { }
+    }
+    $r.Files = $files.ToArray()
+    $r.Present = $r.Proxy -ne "" -or $files.Count -gt 0
+    [pscustomobject]$r
+}
+
+function Test-OptiScalerStreamlineReady([string]$ExeDir) {
+    # streamline\ beside rebar.exe holds what OptiScaler's DLSS-G output loads.
+    if ($ExeDir -eq "") { return $false }
+    $sl = [IO.Path]::Combine($ExeDir, "streamline")
+    [IO.File]::Exists([IO.Path]::Combine($sl, "sl.interposer.dll")) -and [IO.File]::Exists([IO.Path]::Combine($sl, "nvngx_dlssg.dll"))
+}
+
 function Get-OptiScalerStreamlineFiles { @("sl.interposer.dll", "sl.common.dll", "sl.dlss.dll", "sl.dlss_g.dll", "sl.reflex.dll", "sl.pcl.dll", "nvngx_dlssg.dll") }
 
 function Sync-OptiScalerStreamline([string]$ExeDir, [string[]]$SourceDirs) {
