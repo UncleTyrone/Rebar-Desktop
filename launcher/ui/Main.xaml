@@ -1177,7 +1177,7 @@
                           <Button x:Name="FrameGenOptiInstall" Content="Install from folder..." Padding="12,0" MinHeight="30" Height="30" VerticalAlignment="Center"
                                   ToolTip="Pick the folder an OptiScaler release unpacked to: its files are copied beside rebar.exe, OptiScaler.dll as dxgi.dll"/>
                           <ComboBox x:Name="FrameGenOptiMultiplier" MinHeight="36" Height="36" FontSize="12" MinWidth="90" Margin="8,0,0,0" VerticalAlignment="Center"
-                                    ToolTip="XeSS Frame Generation multiplier. Start at 2x."/>
+                                    ToolTip="Frame generation multiplier written to OptiScaler.ini (2x to 6x). Start at 2x; 5x and 6x need DLSS Enabler's dlss-enabler-headless.dll."/>
                           <Button x:Name="FrameGenOptiSetup" Content="Configure OptiScaler" Style="{StaticResource Primary}" Padding="12,0" MinHeight="30" Height="30" Margin="8,0,0,0" VerticalAlignment="Center"
                                   ToolTip="Write recommended OptiScaler settings for Rebar."/>
                           <Button x:Name="FrameGenOptiRemove" Content="Remove" Padding="12,0" MinHeight="30" Height="30" Margin="8,0,0,0" VerticalAlignment="Center"

@@ -36,17 +36,23 @@ Assert-Equal "[a]`nx = 2`n[b]`nx = 9`n" $t "the same key in another section stay
 # ---------------------------------------------------------------- the guide's lines
 
 $lines = @(Get-OptiScalerRebarLines 3 | ForEach-Object { "[$($_[0])] $($_[1])=$($_[2])" })
-Assert-Equal "[Upscalers] Dx12Upscaler=dlss,[FrameGen] Enabled=true,[FrameGen] FGInput=dlssg,[FrameGen] FGOutput=xefg,[XeFG] InterpolationCount=2,[DLSS] RenderPresetOverride=auto" ($lines -join ",") "3x is XeFG's interpolation count 2, with the guide's other lines"
+Assert-Equal "[Upscalers] Dx12Upscaler=dlss,[FrameGen] Enabled=true,[FrameGen] FGInput=dlssg,[FrameGen] FGOutput=dlssg,[DLSSG] InterpolationCount=2,[DLSS] RenderPresetOverride=auto" ($lines -join ",") "3x is the DLSS-G output's interpolation count 2, with the guide's other lines"
 Assert-Equal "1" (@(Get-OptiScalerRebarLines 1)[4][2]) "below 2x is 2x"
-Assert-Equal "3" (@(Get-OptiScalerRebarLines 9)[4][2]) "above 4x is 4x: XeFG goes no higher"
-Assert-Equal "" (Get-OptiScalerMultiplierNote 2 @("NVIDIA GeForce RTX 4080")) "2x needs no note"
-Assert-True ((Get-OptiScalerMultiplierNote 5 @("NVIDIA GeForce RTX 4080")) -match "limited to 2x") "above 2x on NVIDIA says OptiScaler makes 2x"
-Assert-Equal "" (Get-OptiScalerMultiplierNote 4 @("NVIDIA GeForce RTX 4080", "Intel(R) Arc(TM) A770")) "an Intel Arc card takes 3x and 4x"
+Assert-Equal "5" (@(Get-OptiScalerRebarLines 9)[4][2]) "above 6x is 6x"
+Assert-Equal 0 @(Get-OptiScalerRebarLines 4 | Where-Object { $_[1] -eq "FGNvngxReplacement" }).Count "up to 4x leaves the Nvngx replacement alone"
+Assert-Equal "Arturs" (@(Get-OptiScalerRebarLines 6 | Where-Object { $_[1] -eq "FGNvngxReplacement" })[0][2]) "5x and 6x ask for the DLSS Enabler provider"
+$noteDir = Join-Path ([IO.Path]::GetTempPath()) ("rebar-opti-note-" + [Guid]::NewGuid().ToString("N")); [void][IO.Directory]::CreateDirectory($noteDir)
+Assert-True ((Get-OptiScalerMultiplierNote 5 $noteDir) -match "dlss-enabler-headless.dll" -and (Get-OptiScalerMultiplierNote 5 $noteDir) -match "streamline") "5x names what is missing"
+Assert-False ((Get-OptiScalerMultiplierNote 2 $noteDir) -match "dlss-enabler") "2x does not ask for DLSS Enabler"
+[void][IO.Directory]::CreateDirectory((Join-Path $noteDir "streamline")); [IO.File]::WriteAllText((Join-Path $noteDir "dlss-enabler-headless.dll"), "x")
+Assert-Equal "" (Get-OptiScalerMultiplierNote 6 $noteDir) "with both there is nothing to say"
+Remove-Item -LiteralPath $noteDir -Recurse -Force
+Assert-Equal "5" (Read-OptiScalerIniText "[FrameGen]`nFGOutput=dlssg`n[DLSSG]`nInterpolationCount=5").Interpolation "the DLSS-G output's interpolation count is read"
 $iniPath = [IO.Path]::Combine($exeDir, "OptiScaler.ini")
 [IO.File]::WriteAllText($iniPath, "; made-up pack file`r`n[DLSS]`r`nRenderPresetOverride = true`r`nRenderPresetForAll = 1`r`n[Menu]`r`nScale = 1.0`r`n")
 $new = Set-OptiScalerForRebar $iniPath 2
 $back = Read-OptiScalerIniText ([IO.File]::ReadAllText($iniPath))
-Assert-True ($back.Input -eq "dlssg" -and $back.Output -eq "xefg" -and $back.Enabled -eq "true" -and $back.Interpolation -eq "1" -and $back.Upscaler -eq "dlss") "the ini is set up for rebar"
+Assert-True ($back.Input -eq "dlssg" -and $back.Output -eq "dlssg" -and $back.Enabled -eq "true" -and $back.Interpolation -eq "1" -and $back.Upscaler -eq "dlss") "the ini is set up for rebar"
 Assert-False $back.PresetOverride "the forced DLSS preset is back to auto"
 Assert-True ($new -match '(?m)^Scale = 1\.0' -and $new -match '; made-up pack file') "every other line stays"
 Assert-True ([IO.File]::ReadAllText("$iniPath.before-rebar") -match 'RenderPresetOverride = true') "the file as it was is kept beside it"

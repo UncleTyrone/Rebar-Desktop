@@ -71,7 +71,7 @@ FIXED
   * Mods hosted on Codeberg, Codefloe and GitLab install in one click like GitHub ones. A mod that really has no package (a standalone app, source only, or no release yet) opens its page and says so.
   * The frame generation Setup guide button works: it said 'frame-generation.md is not packed with this launcher' because the guide was never written. It now opens a guide to Streamline, MFG Unlocker, XeSS frame generation and setting up OptiScaler.
   * The frame generation Setup guide button works: it said 'frame-generation.md is not packed with this launcher' because the guide was never written. It now opens a guide to Streamline, MFG Unlocker, XeSS frame generation and setting up OptiScaler.
-  * OptiScaler's multiplier no longer offers 5x: OptiScaler makes its frames with XeSS frame generation, which stops at 4x, and runs 2x on NVIDIA and AMD cards (3x and 4x need an Intel Arc). Configure OptiScaler now says so when the multiplier you picked cannot run, and points to Rebar's own DLSS frame generation for 3x to 6x.
+  * OptiScaler setup goes up to 6x: Configure OptiScaler now writes DLSS-G's inputs and OptiScaler's DLSS-G output (`[DLSSG] InterpolationCount` 1 to 5) instead of XeSS frame generation, which stops at 2x on NVIDIA and AMD. 5x and 6x also set `FGNvngxReplacement = Arturs`, and Configure tells you when `dlss-enabler-headless.dll` or the `streamline\` folder is missing beside rebar.exe.
 
 REBAR V0.8.0
 

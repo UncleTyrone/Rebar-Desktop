@@ -60,7 +60,8 @@ function Read-OptiScalerIniText([string]$Text) {
             "framegen/enabled" { $o.Enabled = $value }
             "framegen/fginput" { $o.Input = $value }
             "framegen/fgoutput" { $o.Output = $value }
-            "xefg/interpolationcount" { $o.Interpolation = $value }
+            "xefg/interpolationcount" { if ($o.Interpolation -eq "") { $o.Interpolation = $value } }
+            "dlssg/interpolationcount" { $o.Interpolation = $value }
             "upscalers/dx12upscaler" { $o.Upscaler = $value }
             "dlss/renderpresetoverride" { $o.PresetOverride = ($value -eq "true" -or $value -eq "1") }
         }
@@ -166,28 +167,35 @@ function Set-IniKeyText([string]$Text, [string]$Section, [string]$Key, [string]$
 
 function Get-OptiScalerRebarLines([int]$Multiplier) {
     # The OptiScaler.ini lines frame-generation.md gives for rebar (section, key, value): DLSS as its
-    # upscaler, frame generation on, taking DLSS-G's inputs and making the frames with XeFG, the
-    # multiplier as XeFG's interpolation count (2x = 1), and the DLSS preset left to rebar.
+    # upscaler, frame generation on, taking DLSS-G's inputs (rebar's Streamline backend answers) and
+    # making the frames with its DLSS-G output, the multiplier as [DLSSG] InterpolationCount (2x = 1, up
+    # to 6x = 5), and the DLSS preset left to rebar. Above 4x OptiScaler needs DLSS Enabler's provider
+    # (FGNvngxReplacement = Arturs); the line is only written then, so a replacement the user chose stays.
     if ($Multiplier -lt 2) { $Multiplier = 2 }
-    if ($Multiplier -gt 4) { $Multiplier = 4 }   # XeFG's most (Intel's multi-frame rate)
-    @(
+    if ($Multiplier -gt 6) { $Multiplier = 6 }
+    $lines = @(
         @("Upscalers", "Dx12Upscaler", "dlss"),
         @("FrameGen", "Enabled", "true"),
         @("FrameGen", "FGInput", "dlssg"),
-        @("FrameGen", "FGOutput", "xefg"),
-        @("XeFG", "InterpolationCount", [string]($Multiplier - 1)),
+        @("FrameGen", "FGOutput", "dlssg"),
+        @("DLSSG", "InterpolationCount", [string]($Multiplier - 1)),
         @("DLSS", "RenderPresetOverride", "auto")
     )
+    if ($Multiplier -gt 4) { $lines += , @("FrameGen", "FGNvngxReplacement", "Arturs") }
+    $lines
 }
 
-function Get-OptiScalerMultiplierNote([int]$Multiplier, [string[]]$GpuNames = @()) {
-    # Why a multiplier above 2x will not run: OptiScaler makes its frames with XeFG, and Intel's library gives
-    # 3x and 4x only on Intel Arc; on NVIDIA and AMD it runs at 2x. "" when there is nothing to say.
-    if ($Multiplier -le 2) { return "" }
-    foreach ($g in @($GpuNames)) { if ([string]$g -match '(?i)Intel.*(Arc|Battlemage|Alchemist)') { return "" } }
-    "XeSS frame generation is limited to 2x on NVIDIA and AMD cards (3x and 4x need an Intel Arc GPU), so OptiScaler will make 2x whatever is set here. For 3x to 6x use Rebar's own DLSS frame generation: Frame generator DLSS in F10, without OptiScaler's frame generation."
+function Get-OptiScalerMultiplierNote([int]$Multiplier, [string]$ExeDir = "") {
+    # What the chosen multiplier still needs, from OptiScaler.ini's own comments: its DLSS-G output reads
+    # Streamline's DLLs from a streamline\ folder (and nvngx_dlssg.dll), and above 4x it also needs DLSS
+    # Enabler's dlss-enabler-headless.dll. Looks beside rebar.exe; "" when nothing is missing or unknown.
+    if ($ExeDir -eq "" -or -not [IO.Directory]::Exists($ExeDir)) { return "" }
+    $missing = New-Object System.Collections.Generic.List[string]
+    if (-not [IO.Directory]::Exists([IO.Path]::Combine($ExeDir, "streamline"))) { $missing.Add("a streamline\ folder with Streamline's DLLs") }
+    if ($Multiplier -gt 4 -and -not [IO.File]::Exists([IO.Path]::Combine($ExeDir, "dlss-enabler-headless.dll"))) { $missing.Add("dlss-enabler-headless.dll (from DLSS Enabler, for 5x and 6x)") }
+    if ($missing.Count -eq 0) { return "" }
+    "OptiScaler's DLSS-G output also needs " + ($missing -join " and ") + " beside rebar.exe; without it OptiScaler falls back to a lower multiplier."
 }
-
 function Set-OptiScalerForRebar([string]$IniPath, [int]$Multiplier) {
     # Writes the guide's lines into OptiScaler.ini (made when missing); the first time, the file as it
     # was is kept beside it as OptiScaler.ini.before-rebar. Returns the new text.
