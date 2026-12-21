@@ -1930,7 +1930,12 @@ function Format-IniKeyLabel([string]$Key) {
     $s
 }
 
-function Test-IniBooleanSetting([string]$Key, [string]$Value) {
+function Test-IniBooleanSetting([string]$Key, [string]$Value, [string]$Comment = "") {
+    # A setting whose note offers "off" as one answer among others (a button name, a key: key_clutch, hands_off ...)
+    # only reads off right now. It stays a text box so any of those can be typed back in.
+    if (([string]$Value).Trim() -ieq "off" -and $Comment -match '(?i)(\bor\s+"off"|"off"\s*\.|\bcan be\s+"off")') {
+        return [pscustomobject]@{ IsBool = $false; Style = "text"; Checked = $false }
+    }
     $v = ([string]$Value).Trim().ToLowerInvariant()
     if ($v -eq "true" -or $v -eq "false") { return [pscustomobject]@{ IsBool = $true; Style = "truefalse"; Checked = ($v -eq "true") } }
     if ($v -eq "yes" -or $v -eq "no") { return [pscustomobject]@{ IsBool = $true; Style = "yesno"; Checked = ($v -eq "yes") } }
@@ -1980,7 +1985,7 @@ function ConvertFrom-IniStructure([string]$Text) {
                 $inlineComment = $Matches[3].Trim()
             }
             $hint = if ($inlineComment -ne "") { $inlineComment } else { $pendingComment }
-            $bInfo = Test-IniBooleanSetting $k $v
+            $bInfo = Test-IniBooleanSetting $k $v $hint
             $lines.Add([pscustomobject]@{
                 Index    = $idx
                 Kind     = "pair"

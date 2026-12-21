@@ -238,6 +238,8 @@ $parsedIni = ConvertFrom-IniStructure $iniRaw
 $pairs = @($parsedIni.Lines | Where-Object { $_.Kind -eq "pair" })
 Assert-Equal 2 $pairs.Count "2 key/value settings parsed from INI"
 Assert-True (Test-IniBooleanSetting "Enabled" "true").IsBool "boolean INI setting detected"
+Assert-True (-not (Test-IniBooleanSetting "hands_off" "off" 'hold DOWN is the map. Or "off".').IsBool) "a button setting that reads off stays a text box"
+Assert-True (Test-IniBooleanSetting "hud" "off" "Show the gauge.").IsBool "a plain on/off setting is still a toggle"
 $pairs[0].Value = "false"
 $rebuiltIni = ConvertTo-IniText $parsedIni
 Assert-True ($rebuiltIni -match 'Enabled = false') "edited value written cleanly"
