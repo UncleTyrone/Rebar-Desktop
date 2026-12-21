@@ -587,6 +587,20 @@ Assert-Equal "streamline" ([string]$e.FrameGenStreamlineFetch.Tag) "the Streamli
 Set-GameF1PageVisible $app "frame-generation"
 Assert-Equal "Visible" ([string]$e.FrameGenAddonsPanel.Visibility) "the add-ons panel shows on the frame generation page"
 Assert-True ([string]$e.FrameGenOptiText.Text -ne "") "and says what it found"
+# Configure OptiScaler with one warning, many, or none must not trip over a single string (a regression: 'Count' not found).
+$optiTmp = Join-Path ([IO.Path]::GetTempPath()) ("rebar-opti-ui-" + [Guid]::NewGuid().ToString("N")); [void][IO.Directory]::CreateDirectory($optiTmp)
+$savedAddons = $app.FrameGenAddons
+try {
+    [IO.File]::WriteAllText((Join-Path $optiTmp "OptiScaler.ini"), "[FrameGen]`r`nEnabled=auto`r`n")
+    [void][IO.Directory]::CreateDirectory((Join-Path $optiTmp "OptiScaler\plugins")); [IO.File]::WriteAllText((Join-Path $optiTmp "OptiScaler\plugins\MFGUnlocker.asi"), "x")
+    $app.FrameGenAddons = [pscustomobject]@{ ExeDir = $optiTmp; OptiScaler = (Join-Path $optiTmp "dxgi.dll"); Ini = $null; Route = "off"; Mfg = ""; Other = @() }
+    foreach ($m in 1, 2, 6) {
+        foreach ($item in @($e.FrameGenOptiMultiplier.Items)) { if ([int]$item.Tag -eq $m) { $e.FrameGenOptiMultiplier.SelectedItem = $item } }
+        $threw = ""
+        try { Invoke-UiOptiScalerSetup $app $null $null } catch { $threw = $_.Exception.Message }
+        Assert-Equal "" $threw "Configure OptiScaler at ${m}x does not throw ($threw)"
+    }
+} finally { $app.FrameGenAddons = $savedAddons; Remove-Item -LiteralPath $optiTmp -Recurse -Force -ErrorAction SilentlyContinue }
 Set-GameF1PageVisible $app "upscaling"
 Assert-True ($e.ContainsKey("UpscalingAddonsPanel")) "Main.xaml has UpscalingAddonsPanel"
 Assert-Equal "Visible" ([string]$e.UpscalingAddonsPanel.Visibility) "the Upscaling page shows the DLSS 5 download panel"

@@ -1648,7 +1648,7 @@ function Invoke-UiOptiScalerSetup($App, $Control, $Info, [string]$Lead = "") {
     $ini = [IO.Path]::Combine([string]$found.ExeDir, "OptiScaler.ini")
     try { [void](Set-OptiScalerForRebar $ini $mult) }
     catch { Set-Status $App "Could not write ${ini}: $($_.Exception.Message)" "bad"; return }
-    $warns = if ($mult -le 1) { @() } else { @(Update-UiOptiScalerPrerequisites $App ([string]$found.ExeDir) $mult) }
+    $warns = @(if ($mult -gt 1) { Update-UiOptiScalerPrerequisites $App ([string]$found.ExeDir) $mult })
     Update-RuntimeSdkStatus $App
     Update-FrameGenAddonsPanel $App
     $lead = if ($Lead -ne "") { "$Lead " } else { "" }
