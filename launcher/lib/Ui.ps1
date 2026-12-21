@@ -750,9 +750,10 @@ function Update-RuntimeSdkStatus($App, [switch]$WithScript, [switch]$Cached) {
             $abtn.Margin = New-Object System.Windows.Thickness(10, 0, 0, 0)
             $abtn.VerticalAlignment = "Top"
             $abtn.ToolTip = switch ([string]$item.Action) {
-                "optiscaler-download" { "Download the newest OptiScaler release from GitHub, check it and install it beside rebar.exe" }
+                "optiscaler-download" { "Download the OptiScaler build Rebar's setup uses (with MFG Unlocker as its plugin, for up to 6x), check it and install it beside rebar.exe" }
                 "optiscaler-streamline" { "Put Streamline and nvngx_dlssg.dll in streamline\ beside rebar.exe where OptiScaler loads them (downloads them first when missing)" }
-                default { "Open the DLSS Enabler releases page (its installer has to be run by you)" }
+                "optiscaler-mfg" { "Download MFG Unlocker and put it in OptiScaler\plugins\ where OptiScaler loads it: 5x and 6x need nothing else" }
+                default { "" }
             }
             [System.Windows.Controls.Grid]::SetColumn($abtn, 2)
             Add-UiHandler $abtn "Click" "Invoke-UiRuntimeAddonAction"
@@ -1045,14 +1046,12 @@ function Invoke-UiRuntimeFetchAll($App, $Control, $Info) {
 }
 
 function Invoke-UiRuntimeAddonAction($App, $Control, $Info) {
-    # The Runtimes panel's button on an add-on row (OptiScaler, its streamline\ folder, DLSS Enabler).
+    # The Runtimes panel's button on an add-on row (OptiScaler, its streamline\ folder).
     if ($null -eq $Control) { return }
     switch ([string]$Control.Tag) {
         "optiscaler-download" { Invoke-UiOptiScalerDownload $App $null $null }
         "optiscaler-streamline" { Invoke-UiOptiScalerStreamline $App }
-        "dlss-enabler-page" {
-            Invoke-UiEnablerPage $App $null $null
-        }
+        "optiscaler-mfg" { Invoke-UiOptiScalerMfg $App }
     }
 }
 
@@ -1439,13 +1438,13 @@ function Update-FrameGenAddonsPanel($App) {
         $e.FrameGenXessText.Text = if ($null -eq $xe) { "Not checked." } elseif ($xe.Present) { "Installed ($($xe.Where))." } else { "Not installed - download Intel XeSS for XeSS Frame Generation." }
     }
     if ($e.FrameGenOptiMultiplier.Items.Count -eq 0) {
-        foreach ($m in 1, 2, 3, 4) {
+        foreach ($m in 1, 2, 3, 4, 5, 6) {
             $item = New-Object System.Windows.Controls.ComboBoxItem
             $item.Content = $(if ($m -eq 1) { "1x (off)" } else { "${m}x" }); $item.Tag = $m
             [void]$e.FrameGenOptiMultiplier.Items.Add($item)
         }
     }
-    $want = Get-FrameGenMultiplierFromIni $found.Ini 4
+    $want = Get-FrameGenMultiplierFromIni $found.Ini 6
     if ($want -lt 1) { $want = 2 }
     foreach ($item in @($e.FrameGenOptiMultiplier.Items)) { if ([int]$item.Tag -eq $want) { $e.FrameGenOptiMultiplier.SelectedItem = $item } }
     if ($null -eq $e.FrameGenOptiMultiplier.SelectedItem) { $e.FrameGenOptiMultiplier.SelectedIndex = 0 }
@@ -1461,32 +1460,13 @@ function Update-FrameGenAddonsPanel($App) {
     $e.FrameGenStreamlineFetch.IsEnabled = $haveDir -and ($null -eq $sl -or -not $sl.Present)
     if ($e.ContainsKey("FrameGenLatewarpFetch")) { $e.FrameGenLatewarpFetch.IsEnabled = $haveDir -and ($null -eq $lw -or -not $lw.Present) }
     if ($e.ContainsKey("FrameGenXessFetch")) { $e.FrameGenXessFetch.IsEnabled = $haveDir -and ($null -eq $xe -or -not $xe.Present) }
-    if ($e.ContainsKey("FrameGenEnablerText")) {
-        $en = Get-DlssEnablerState $dir
-        $e.FrameGenEnablerText.Text = $en.Text
-        if ($e.FrameGenEnablerMultiplier.Items.Count -eq 0) {
-            foreach ($m in 1, 2, 3, 4, 5, 6) {
-                $item = New-Object System.Windows.Controls.ComboBoxItem
-                $item.Content = $(if ($m -eq 1) { "1x (off)" } else { "${m}x" }); $item.Tag = $m
-                [void]$e.FrameGenEnablerMultiplier.Items.Add($item)
-            }
-        }
-        $wantEn = if ([int]$en.Multiplier -ge 1) { [int]$en.Multiplier } else { 2 }
-        foreach ($item in @($e.FrameGenEnablerMultiplier.Items)) { if ([int]$item.Tag -eq $wantEn) { $e.FrameGenEnablerMultiplier.SelectedItem = $item } }
-        if ($null -eq $e.FrameGenEnablerMultiplier.SelectedItem) { $e.FrameGenEnablerMultiplier.SelectedIndex = 1 }
-        $e.FrameGenEnablerMultiplier.IsEnabled = [bool]$en.Installed
-        $e.FrameGenEnablerSetup.IsEnabled = [bool]$en.Installed
-        $e.FrameGenEnablerPage.IsEnabled = $true
-    }
     $notes = New-Object System.Collections.Generic.List[string]
     if (-not $haveDir) { $notes.Add("Select a build on Play to manage frame generation add-ons.") }
     if ([string]$text.Other -ne "") { $notes.Add($text.Other) }
+    if ($haveOpti -and [string]$found.Route -eq "own" -and [string]$found.Ini.Input -eq "fsrfg" -and [string]$found.Ini.Output -eq "xefg") { $notes.Add("In F10 leave Frame generator FSR and Frame generation 2x: the multiplier (up to 6x, MFG Unlocker included) is OptiScaler's. Press Insert in-game to open OptiScaler.") }
     if ($haveOpti -and [string]$found.Route -eq "streamline") { $notes.Add("In F10: Upscaler DLSS, Frame generator DLSS, Frame generation 2x, Reflex on. Press Insert in-game to open OptiScaler.") }
-    $clashNote = if ($haveOpti) { Get-OptiScalerEnablerConflict $dir } else { "" }
-    if ($clashNote -ne "") { $notes.Add($clashNote) }
-    if ($haveOpti -and (Test-OptiScalerNeedsStreamline $found)) { $needs = Get-OptiScalerNeedsText $found ([string]$found.ExeDir); if ($needs -ne "") { $notes.Add($needs) } }
+    if ($haveOpti) { $needs = Get-OptiScalerNeedsText $found ([string]$found.ExeDir); if ($needs -ne "") { $notes.Add($needs) } }
     if ($haveOpti -and $null -ne $found.Ini -and [bool]$found.Ini.PresetOverride) { $notes.Add("OptiScaler is overriding the DLSS preset, which can cause surface shimmer. Click Configure OptiScaler to restore automatic selection.") }
-    if ($e.ContainsKey("FrameGenEnablerText") -and $null -ne $en -and [bool]$en.Installed -and [int]$en.Multiplier -ge 2) { $notes.Add("DLSS Enabler: in F10 set Upscaler DLSS, Frame generator DLSS, Frame generation 2x and Reflex on; the multiplier above is nvngx.ini's.") }
     $e.FrameGenAddonsNote.Text = ($notes -join " ")
 }
 
@@ -1572,13 +1552,6 @@ function Get-UiOptiScalerStreamlineSources($App, [string]$ExeDir) {
     $dirs.ToArray()
 }
 
-function Find-UiDlssRuntime($App, [string]$ExeDir) {
-    # nvngx_dlss.dll for OptiScaler's [Libraries] NvngxDlssPath; starts its download when Rebar has none yet.
-    $path = Find-DlssRuntimeFile (Get-UiOptiScalerStreamlineSources $App $ExeDir) $ExeDir
-    if ($path -eq "") { Start-RuntimeFetch $App @("dlss") }
-    $path
-}
-
 function Set-UiXefgRebarSettings($App) {
     # The working setup's Rebar side: Rebar's own FSR frame generation at 2x is what OptiScaler takes its inputs from (its XeFG
     # then makes the multiplier), and MFG Unlocker is loaded by OptiScaler as a plugin, not by Rebar as well.
@@ -1592,6 +1565,27 @@ function Set-UiXefgRebarSettings($App) {
     } catch { }
 }
 
+function Complete-UiOptiScalerMfg($App, $Result, [string]$ErrorText) {
+    $App.OptiScalerMfgBusy = $false
+    $ok = $null -ne $Result -and $null -ne $Result.PSObject.Properties["Ok"] -and [bool]$Result.Ok
+    $msg = if ($null -ne $Result -and $null -ne $Result.PSObject.Properties["Message"]) { [string]$Result.Message } elseif ($ErrorText -ne "") { $ErrorText } else { "The download did not finish." }
+    Update-FrameGenAddonsPanel $App
+    try { Update-RuntimeSdkStatus $App } catch { }
+    Set-Status $App $msg $(if ($ok) { "ok" } else { "bad" })
+}
+
+function Invoke-UiOptiScalerMfg($App) {
+    # The Runtimes panel's button for OptiScaler's MFG Unlocker plugin (5x and 6x).
+    $dir = Get-UiRebarExeDir $App
+    if ($dir -eq "") { Set-Status $App "Select a build on Play first before setting up OptiScaler's MFG Unlocker." "warn"; return }
+    if ([bool]$App.OptiScalerMfgBusy) { Set-Status $App "MFG Unlocker is already downloading." "info"; return }
+    $fetcher = Get-AppOverride $App "OptiScalerMfgFetch"
+    if ($null -ne $fetcher) { Complete-UiOptiScalerMfg $App (& $fetcher $dir) ""; return }
+    $App.OptiScalerMfgBusy = $true
+    Set-Status $App "Downloading MFG Unlocker for OptiScaler (about 5 MB, checked against its SHA-256)..." "info"
+    [void](Start-UiJob $App "optiscaler-mfg" 'param($dir) Install-OptiScalerMfgPlugin $dir' @($dir) "Complete-UiOptiScalerMfg")
+}
+
 function Update-UiOptiScalerPrerequisites($App, [string]$ExeDir, [int]$Multiplier) {
     # What the XeFG route needs, done or warned about: Rebar's FSR and XeSS runtimes (downloaded when missing), MFG Unlocker
     # as OptiScaler\plugins\MFGUnlocker.asi for 5x and 6x, and Rebar set to FSR frame generation at 2x. Returns the warnings.
@@ -1601,21 +1595,19 @@ function Update-UiOptiScalerPrerequisites($App, [string]$ExeDir, [int]$Multiplie
         $it = Get-RuntimeItemById $App $id
         if ($null -eq $it -or -not [bool]$it.Present) { $fetch.Add($id) }
     }
-    if ($Multiplier -gt 4) {
-        $it = Get-RuntimeItemById $App "mfg"
-        $dll = if ($null -ne $it -and [bool]$it.Present -and [string]$it.Where -ne "") { [IO.Path]::Combine([string]$it.Where, "MFGUnlocker.dll") } else { "" }
-        if ($dll -ne "" -and [IO.File]::Exists($dll)) {
-            try { [void](Install-MfgPlugin $ExeDir $dll) } catch { $warn.Add("MFG Unlocker could not be copied into OptiScaler\plugins: $($_.Exception.Message)") }
-        } else {
-            $fetch.Add("mfg")
-            $warn.Add("$($Multiplier)x needs MFG Unlocker loaded as an OptiScaler plugin: it is downloading now; click Configure again when it finishes.")
-        }
-    }
     if ($fetch.Count -gt 0) {
         Start-RuntimeFetch $App $fetch.ToArray()
         $warn.Add("Downloading $($fetch -join ', ') (Rebar's runtimes for this setup).")
     }
-    if ($Multiplier -ge 2) { Set-UiXefgRebarSettings $App }
+    if ($Multiplier -ge 2) {
+        Set-UiXefgRebarSettings $App
+        # MFG Unlocker is part of OptiScaler here (5x and 6x need nothing else): fetched as its plugin when it is not there yet.
+        if (-not [IO.File]::Exists((Get-OptiScalerMfgPluginPath $ExeDir)) -and -not [bool]$App.OptiScalerMfgBusy) {
+            $App.OptiScalerMfgBusy = $true
+            $warn.Add("MFG Unlocker is downloading as OptiScaler's plugin (about 5 MB), which gives 5x and 6x.")
+            [void](Start-UiJob $App "optiscaler-mfg" 'param($dir) Install-OptiScalerMfgPlugin $dir' @($ExeDir) "Complete-UiOptiScalerMfg")
+        }
+    }
     $warn.ToArray()
 }
 
@@ -1653,23 +1645,10 @@ function Invoke-UiOptiScalerSetup($App, $Control, $Info, [string]$Lead = "") {
     if ($null -eq $found -or [string]$found.OptiScaler -eq "") { Set-Status $App "OptiScaler is not beside rebar.exe: install it first." "warn"; return }
     $item = $App.El.FrameGenOptiMultiplier.SelectedItem
     $mult = if ($null -ne $item) { [int]$item.Tag } else { 2 }
-    $clash = Get-OptiScalerEnablerConflict ([string]$found.ExeDir)
-    if ($clash -ne "") {
-        Set-Status $App "Not configured: DLSS Enabler and a separate OptiScaler cannot both be installed." "warn"
-        [void](Show-RebarDialog -Title "DLSS Enabler is installed" -Kind "warn" -Buttons @("OK") -Message $clash)
-        return
-    }
-    $capNote = ""
-    if ($mult -gt 4) {
-        # 5x and 6x are DLSS Enabler's (it carries the Arturs provider); standalone OptiScaler stops at 4x.
-        $capNote = "OptiScaler alone goes up to 4x (5x and 6x are DLSS Enabler's), so it is set to 4x."
-        $mult = 4
-    }
     $ini = [IO.Path]::Combine([string]$found.ExeDir, "OptiScaler.ini")
-    try { [void](Set-OptiScalerForRebar $ini $mult "") }
+    try { [void](Set-OptiScalerForRebar $ini $mult) }
     catch { Set-Status $App "Could not write ${ini}: $($_.Exception.Message)" "bad"; return }
     $warns = if ($mult -le 1) { @() } else { @(Update-UiOptiScalerPrerequisites $App ([string]$found.ExeDir) $mult) }
-    if ($capNote -ne "") { $warns = @($capNote) + $warns }
     Update-RuntimeSdkStatus $App
     Update-FrameGenAddonsPanel $App
     $lead = if ($Lead -ne "") { "$Lead " } else { "" }
@@ -1680,50 +1659,6 @@ function Invoke-UiOptiScalerSetup($App, $Control, $Info, [string]$Lead = "") {
     }
     if ($mult -le 1) { Set-Status $App "${lead}OptiScaler.ini: frame generation turned off (1x)." "ok"; return }
     Set-Status $App "${lead}OptiScaler.ini set up for rebar: FSR frame generation in, XeFG out, ${mult}x; Rebar set to FSR 2x." "ok"
-}
-
-function Complete-UiEnablerSupport($App, $Result, [string]$ErrorText) {
-    $App.EnablerBusy = $false
-    $ok = $null -ne $Result -and $null -ne $Result.PSObject.Properties["Ok"] -and [bool]$Result.Ok
-    $msg = if ($null -ne $Result -and $null -ne $Result.PSObject.Properties["Message"]) { [string]$Result.Message } elseif ($ErrorText -ne "") { $ErrorText } else { "The download did not finish." }
-    Update-FrameGenAddonsPanel $App
-    Set-Status $App $msg $(if ($ok) { "ok" } else { "bad" })
-}
-
-function Invoke-UiEnablerSetup($App, $Control, $Info) {
-    # DLSS Enabler carries its own OptiScaler, configured in nvngx.ini with the same keys as OptiScaler.ini: the same lines
-    # (Rebar's FSR frame generation in, XeFG out), 1x (off) to 6x.
-    $dir = Get-UiRebarExeDir $App
-    if ($dir -eq "") { Set-Status $App "Select a build on Play first before configuring DLSS Enabler." "warn"; return }
-    if (-not (Test-UiAddonsChangeAllowed $App "configure DLSS Enabler")) { return }
-    $en = Get-DlssEnablerState $dir
-    if (-not $en.Installed) { Set-Status $App "DLSS Enabler is not beside rebar.exe: install it first (Get DLSS Enabler)." "warn"; return }
-    $item = $App.El.FrameGenEnablerMultiplier.SelectedItem
-    $mult = if ($null -ne $item) { [int]$item.Tag } else { 2 }
-    try { [void](Set-OptiScalerForRebar ([string]$en.IniPath) $mult "" -Enabler) }
-    catch { Set-Status $App "Could not write $($en.IniPath): $($_.Exception.Message)" "bad"; return }
-    $warns = New-Object System.Collections.Generic.List[string]
-    if ($mult -ge 2) {
-        foreach ($w in @(Update-UiOptiScalerPrerequisites $App $dir $mult)) { $warns.Add([string]$w) }
-        $have = [IO.File]::Exists([IO.Path]::Combine($dir, "OptiScaler\libxess_fg.dll"))
-        if (-not $have -and -not [bool]$App.EnablerBusy) {
-            $App.EnablerBusy = $true
-            $warns.Add("XeSS and FidelityFX's libraries for OptiScaler are downloading (about 70 MB).")
-            [void](Start-UiJob $App "enabler-support" 'param($dir) Install-XefgSupport $dir' @($dir) "Complete-UiEnablerSupport")
-        }
-    }
-    Update-FrameGenAddonsPanel $App
-    $rebarHomeDir = Get-AppOverride $App "RebarHome"
-    $opti = Find-FrameGenAddons $dir $(if ($null -ne $rebarHomeDir) { [string]$rebarHomeDir } else { "" })
-    if ([string]$opti.OptiScaler -ne "") { $warns.Add("A separate OptiScaler (dxgi.dll) is installed beside DLSS Enabler too: remove it, the two fight.") }
-    if ($mult -le 1) { Set-Status $App "DLSS Enabler's nvngx.ini: frame generation turned off (1x). $($warns -join ' ')".Trim() $(if ($warns.Count -gt 0) { "warn" } else { "ok" }); return }
-    if ($warns.Count -gt 0) { Set-Status $App "nvngx.ini set up for rebar (${mult}x). $($warns -join ' ')" "warn"; return }
-    Set-Status $App "DLSS Enabler's nvngx.ini set up for rebar: FSR frame generation in, XeFG out, ${mult}x; Rebar set to FSR 2x. Restart the game for it to apply." "ok"
-}
-
-function Invoke-UiEnablerPage($App, $Control, $Info) {
-    $url = "https://github.com/artur-graniszewski/DLSS-Enabler/releases"
-    if ($App.Headless) { $App.Opened.Add($url) } else { Start-Process $url }
 }
 
 function Invoke-UiOptiScalerRemove($App, $Control, $Info) {
@@ -2434,7 +2369,7 @@ function New-RebarWindow {
         Builds = @(); Containment = $null; HeldLocks = @(); LockKey = $null; HashCache = [hashtable]::Synchronized(@{}); HashJob = $null; HashPending = $false
         Reference = $null; ReferenceError = ""; ReferenceDoc = $null; CheckCache = $null; CheckJob = $null; CheckResult = $null; CheckError = ""; PendingLaunch = $false
         D3d12 = $null; D3d12Notified = $false; D3d12Probe = $(if ($null -ne $D3d12Probe) { $D3d12Probe } else { { Test-Direct3D12 } })
-        RuntimeSdks = $null; RuntimeSdksNotified = $false; RuntimeFetch = $null; OptiScalerBusy = $false; EnablerBusy = $false; OptiScalerStreamlinePending = $false; RuntimeFetchIds = @(); RuntimeFetchCommand = ""; RuntimeFetchNames = ""; RuntimeFetchLog = ""
+        RuntimeSdks = $null; RuntimeSdksNotified = $false; RuntimeFetch = $null; OptiScalerBusy = $false; OptiScalerMfgBusy = $false; OptiScalerStreamlinePending = $false; RuntimeFetchIds = @(); RuntimeFetchCommand = ""; RuntimeFetchNames = ""; RuntimeFetchLog = ""
         Run = $null; Memory = $null; Preload = $null; PreloadRunning = $false; PreloadTick = 0; Warmup = $null; LaunchAfterWarmup = $false; Compile = $null; Prereqs = $null
         Elevated = $null; ContainmentLog = ""; ContainmentCommand = ""; Jobs = (New-Object System.Collections.Generic.List[object])
         Loading = $false; Page = ""; PageBusy = $false; PageBusySince = $null; PagePending = ""; PageDataPending = ""; PageNavSync = $false
@@ -2835,8 +2770,6 @@ function Connect-RebarHandlers($App) {
     if ($e.ContainsKey("FrameGenOptiInstall")) { Add-UiHandler $e.FrameGenOptiInstall "Click" "Invoke-UiOptiScalerInstall" }
     if ($e.ContainsKey("FrameGenOptiSetup")) { Add-UiHandler $e.FrameGenOptiSetup "Click" "Invoke-UiOptiScalerSetup" }
     if ($e.ContainsKey("FrameGenOptiDownload")) { Add-UiHandler $e.FrameGenOptiDownload "Click" "Invoke-UiOptiScalerDownload" }
-    if ($e.ContainsKey("FrameGenEnablerSetup")) { Add-UiHandler $e.FrameGenEnablerSetup "Click" "Invoke-UiEnablerSetup" }
-    if ($e.ContainsKey("FrameGenEnablerPage")) { Add-UiHandler $e.FrameGenEnablerPage "Click" "Invoke-UiEnablerPage" }
     if ($e.ContainsKey("FrameGenOptiRemove")) { Add-UiHandler $e.FrameGenOptiRemove "Click" "Invoke-UiOptiScalerRemove" }
     if ($e.ContainsKey("FrameGenMfgFetch")) { Add-UiHandler $e.FrameGenMfgFetch "Click" "Invoke-UiAddonFetch" }
     if ($e.ContainsKey("FrameGenMfgBrowse")) { Add-UiHandler $e.FrameGenMfgBrowse "Click" "Invoke-UiMfgUnlockerBrowse" }

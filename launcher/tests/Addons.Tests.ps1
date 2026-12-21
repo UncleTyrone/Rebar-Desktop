@@ -35,20 +35,11 @@ Assert-Equal "[a]`nx = 2`n[b]`nx = 9`n" $t "the same key in another section stay
 
 # ---------------------------------------------------------------- the guide's lines
 
-$lines = @(Get-OptiScalerRebarLines 3 | ForEach-Object { "[$($_[0])] $($_[1])=$($_[2])" })
-Assert-Equal "[Upscalers] Dx12Upscaler=dlss,[FrameGen] Enabled=true,[FrameGen] FGInput=dlssg,[FrameGen] FGOutput=dlssg,[DLSSG] InterpolationCount=2,[DLSS] RenderPresetOverride=auto,[Log] LogToFile=true,[Log] LogLevel=2,[FrameGen] FGNvngxReplacement=auto" ($lines -join ",") "3x is the DLSS-G output's interpolation count 2, with the guide's other lines"
-Assert-Equal "1" (@(Get-OptiScalerRebarLines 1)[4][2]) "below 2x is 2x"
-Assert-Equal "5" (@(Get-OptiScalerRebarLines 9)[4][2]) "above 6x is 6x"
-Assert-Equal "auto" (@(Get-OptiScalerRebarLines 4 | Where-Object { $_[1] -eq "FGNvngxReplacement" })[0][2]) "up to 4x puts the Nvngx replacement back to auto (an earlier 5x run must not leave Arturs behind)"
-Assert-True (@(Get-OptiScalerRebarLines 2 | Where-Object { $_[0] -eq "Log" -and $_[1] -eq "LogToFile" -and $_[2] -eq "true" }).Count -eq 1) "OptiScaler's own log file is turned on, so there is an OptiScaler.log to read"
-Assert-Equal "Arturs" (@(Get-OptiScalerRebarLines 6 | Where-Object { $_[1] -eq "FGNvngxReplacement" })[0][2]) "5x and 6x ask for the DLSS Enabler provider"
 $noteDir = Join-Path ([IO.Path]::GetTempPath()) ("rebar-opti-note-" + [Guid]::NewGuid().ToString("N")); [void][IO.Directory]::CreateDirectory($noteDir)
-Assert-True ((Get-OptiScalerMultiplierNote 5 $noteDir) -match "dlss-enabler-headless.dll" -and (Get-OptiScalerMultiplierNote 5 $noteDir) -match "streamline") "5x names what is missing"
-Assert-False ((Get-OptiScalerMultiplierNote 2 $noteDir) -match "dlss-enabler") "2x does not ask for DLSS Enabler"
+Assert-True ((Get-OptiScalerMultiplierNote 5 $noteDir) -match "streamline") "the DLSS-G output names what is missing"
 [void][IO.Directory]::CreateDirectory((Join-Path $noteDir "streamline"))
 Assert-True ((Get-OptiScalerMultiplierNote 2 $noteDir) -match "streamline") "an empty streamline\ folder is not enough: its files are needed"
 foreach ($n in "sl.interposer.dll", "nvngx_dlssg.dll") { [IO.File]::WriteAllText((Join-Path $noteDir "streamline\$n"), "x") }
-[IO.File]::WriteAllText((Join-Path $noteDir "dlss-enabler-headless.dll"), "x")
 Assert-Equal "" (Get-OptiScalerMultiplierNote 6 $noteDir) "with both there is nothing to say"
 Remove-Item -LiteralPath $noteDir -Recurse -Force
 Assert-Equal "5" (Read-OptiScalerIniText "[FrameGen]`nFGOutput=dlssg`n[DLSSG]`nInterpolationCount=5").Interpolation "the DLSS-G output's interpolation count is read"
@@ -69,6 +60,7 @@ try {
     $placed = Install-MfgPlugin $mfgDir $mfgSrc
     Assert-True ($placed -like "*OptiScaler\plugins\MFGUnlocker.asi" -and [IO.File]::Exists($placed)) "MFG Unlocker goes in as OptiScaler\plugins\MFGUnlocker.asi"
     Assert-Equal 64 (Get-OptiScalerPinnedAsset).Sha256.Length "the pinned OptiScaler build has a SHA-256"
+    Assert-Equal 64 (Get-MfgUnlockerPinnedAsset).Sha256.Length "and so does MFG Unlocker"
 } finally { Remove-Item -LiteralPath $mfgDir -Recurse -Force -ErrorAction SilentlyContinue }
 Assert-True ($new -match '(?m)^Scale = 1\.0' -and $new -match '; made-up pack file') "every other line stays"
 Assert-True ([IO.File]::ReadAllText("$iniPath.before-rebar") -match 'RenderPresetOverride = true') "the file as it was is kept beside it"
@@ -122,7 +114,7 @@ function Invoke-RestMethod {
 }
 function Invoke-WebRequest {
     param($Uri, $OutFile, $Headers, [switch]$UseBasicParsing, $TimeoutSec, $ErrorAction)
-    [IO.File]::Copy($script:optiZip, $OutFile, $true)
+    if ([string]$Uri -like '*MFG-Unlocker*') { [IO.File]::Copy($script:mfgZip, $OutFile, $true) } else { [IO.File]::Copy($script:optiZip, $OutFile, $true) }
 }
 try {
     $dlWork = Join-Path ([IO.Path]::GetTempPath()) ("rebar-opti-dl-" + [Guid]::NewGuid().ToString("N")); [void][IO.Directory]::CreateDirectory($dlWork)
@@ -141,6 +133,10 @@ try {
     function Get-AddonTool([string]$Path) { if ([IO.Path]::GetFileName($Path) -eq "OptiScaler.dll" -and [IO.File]::Exists($Path)) { return "optiscaler" }; & $origTool $Path }
     # The one-click install uses the pinned build; here the pinned build is the mocked archive.
     function Get-OptiScalerPinnedAsset { Get-OptiScalerLatestAsset }
+    $mfgPack = Join-Path $dlWork "mfgpack"; [void][IO.Directory]::CreateDirectory($mfgPack)
+    [IO.File]::WriteAllText((Join-Path $mfgPack "MFGUnlocker.dll"), "mfg plugin bytes")
+    $script:mfgZip = Join-Path $dlWork "m.zip"; [IO.Compression.ZipFile]::CreateFromDirectory($mfgPack, $script:mfgZip)
+    function Get-MfgUnlockerPinnedAsset { [pscustomobject]@{ Tag = "v0"; Name = "MFGUnlocker-v0.zip"; Url = "https://github.com/dashdogy/MFG-Unlocker/releases/download/v0/m.zip"; Size = 1; Sha256 = (Get-RebarFileSha256 $script:mfgZip) } }
     $asset = Get-OptiScalerLatestAsset
     Assert-Equal "Optiscaler_9.9.9-final.zip" ([string]$asset.Name) "the stable archive with a digest is chosen, not the nightly"
     Assert-Equal "v9.9.9" ([string]$asset.Tag) "with the release tag"
@@ -148,8 +144,17 @@ try {
     $r = Install-OptiScalerRelease $dlExe
     Assert-True $r.Ok "the verified release installs: $($r.Message)"
     Assert-True ([IO.File]::Exists((Join-Path $dlExe "dxgi.dll"))) "OptiScaler.dll becomes dxgi.dll"
+    Assert-Equal "mfg plugin bytes" ([IO.File]::ReadAllText((Join-Path $dlExe "OptiScaler\plugins\MFGUnlocker.asi"))) "MFG Unlocker comes with OptiScaler, as its plugin: 5x and 6x need nothing else"
+    Assert-True ($r.Message -match 'MFG Unlocker') "and the message says so"
+    Assert-True ((Install-OptiScalerMfgPlugin $dlExe).Ok -and [IO.File]::Exists((Get-OptiScalerMfgPluginPath $dlExe))) "the plugin can be set up on its own"
+    Assert-True ((Install-OptiScalerMfgPlugin $dlExe).Message -match 'already') "and an installed plugin is left alone"
+    Assert-True ((Get-OptiScalerNeedsText ([pscustomobject]@{ OptiScaler = "x"; Ini = [pscustomobject]@{ Output = "xefg"; Interpolation = "5" } }) $dlExe) -eq "") "with the plugin there is nothing to say"
+    Remove-Item -LiteralPath (Get-OptiScalerMfgPluginPath $dlExe) -Force
+    Assert-True ((Get-OptiScalerNeedsText ([pscustomobject]@{ OptiScaler = "x"; Ini = [pscustomobject]@{ Output = "xefg"; Interpolation = "5" } }) $dlExe) -match "MFG Unlocker") "without it the panel says OptiScaler is missing its MFG Unlocker plugin"
     Assert-True ([IO.File]::Exists((Join-Path $dlExe "OptiScaler.ini")) -and [IO.File]::Exists((Join-Path $dlExe "Licenses\a.txt"))) "its ini and folders come along"
     Assert-False ([IO.File]::Exists((Join-Path $dlExe "setup_windows.bat")) -or [IO.File]::Exists((Join-Path $dlExe "!! README !!.txt"))) "its setup script and readme do not"
+    $rmExe = Join-Path $dlWork "exe-rm"; [void][IO.Directory]::CreateDirectory($rmExe); [void](Install-OptiScalerMfgPlugin $rmExe)
+    Assert-True (@(Remove-OptiScaler $rmExe) -contains "OptiScaler\plugins\MFGUnlocker.asi") "Remove takes the plugin out with OptiScaler"
     $script:optiZipSha = "b" * 64
     $dlExe2 = Join-Path $dlWork "exe2"; [void][IO.Directory]::CreateDirectory($dlExe2)
     $r = Install-OptiScalerRelease $dlExe2
@@ -201,23 +206,6 @@ try {
     try { Copy-AddonFile $srcFile $same; Assert-True $true "identical bytes in use are left alone" } finally { $keep.Dispose() }
 } finally { Remove-Item -LiteralPath $lockDir -Recurse -Force -ErrorAction SilentlyContinue }
 
-# DLSS Enabler includes its own OptiScaler: a separate one beside it is refused, never installed as a second copy.
-$ceDir = Join-Path ([IO.Path]::GetTempPath()) ("rebar-clash-" + [Guid]::NewGuid().ToString("N")); [void][IO.Directory]::CreateDirectory($ceDir)
-try {
-    Assert-Equal "" (Get-OptiScalerEnablerConflict $ceDir) "an empty folder has no clash"
-    [IO.File]::WriteAllText((Join-Path $ceDir "dlss-enabler-headless.dll"), "x")
-    Assert-Equal "" (Get-OptiScalerEnablerConflict $ceDir) "a lone dlss-enabler-headless.dll is not DLSS Enabler itself"
-    [IO.File]::WriteAllText((Join-Path $ceDir "dlss-enabler-upscaler.dll"), "x")
-    Assert-True ((Get-OptiScalerEnablerConflict $ceDir) -match 'already includes its own OptiScaler') "its own OptiScaler build (dlss-enabler-upscaler.dll) means DLSS Enabler is installed"
-    $pk = Join-Path $ceDir "pack"; [void][IO.Directory]::CreateDirectory($pk); [IO.File]::WriteAllText((Join-Path $pk "OptiScaler.dll"), "x")
-    $r = Install-OptiScaler $pk $ceDir
-    Assert-True (-not $r.Ok -and $r.Message -match 'one or the other') "installing OptiScaler next to DLSS Enabler is refused"
-    Assert-False ([IO.File]::Exists((Join-Path $ceDir "dxgi.dll"))) "and nothing is copied"
-    $r = Install-OptiScalerRelease $ceDir
-    Assert-True (-not $r.Ok -and $r.Message -match 'one or the other') "the one-click download refuses before downloading anything"
-    Assert-True ((Find-DlssEnabler $ceDir).Installed) "Find-DlssEnabler reports it as installed"
-} finally { Remove-Item -LiteralPath $ceDir -Recurse -Force -ErrorAction SilentlyContinue }
-
 # Removing a file that is in use (a loaded DLL) renames it aside instead of failing.
 $rmDir = Join-Path ([IO.Path]::GetTempPath()) ("rebar-rm-" + [Guid]::NewGuid().ToString("N")); [void][IO.Directory]::CreateDirectory($rmDir)
 try {
@@ -231,77 +219,19 @@ try {
     Assert-False ([IO.File]::Exists($free)) "a free file is simply deleted"
 } finally { Remove-Item -LiteralPath $rmDir -Recurse -Force -ErrorAction SilentlyContinue }
 
-# DLSS Enabler: nvngx.ini carries OptiScaler's keys; 1x is off, up to 6x.
-$deDir = Join-Path ([IO.Path]::GetTempPath()) ("rebar-de-" + [Guid]::NewGuid().ToString("N")); [void][IO.Directory]::CreateDirectory($deDir)
+# OptiScaler.ini at each multiplier: 1x is off, 2x to 6x are XeFG counts of 1 to 5.
+$mxDir = Join-Path ([IO.Path]::GetTempPath()) ("rebar-mx-" + [Guid]::NewGuid().ToString("N")); [void][IO.Directory]::CreateDirectory($mxDir)
 try {
-    $s0 = Get-DlssEnablerState $deDir
-    Assert-True (-not $s0.Installed -and $s0.Text -match 'never both') "no DLSS Enabler: not installed, and the text says it is one or the other"
-    [IO.File]::WriteAllText((Join-Path $deDir "dlss-enabler-upscaler.dll"), "x")
-    $s1 = Get-DlssEnablerState $deDir
-    Assert-True ($s1.Installed -and $s1.IniPath -eq (Join-Path $deDir "nvngx.ini") -and $s1.Multiplier -eq 0) "installed, with nvngx.ini as its ini and no multiplier set yet"
-    Assert-True ($s1.Text -match 'nvngx\.ini was not found') "a missing nvngx.ini is said so"
-    [void](Set-OptiScalerForRebar $s1.IniPath 6)
-    $s2 = Get-DlssEnablerState $deDir
-    Assert-Equal 6 $s2.Multiplier "6x is written to nvngx.ini and read back"
-    Assert-True ((Get-Content -LiteralPath $s1.IniPath -Raw) -match '(?m)^InterpolationCount\s*=\s*5') "6x is XeFG's count of 5"
-    [void](Set-OptiScalerForRebar $s1.IniPath 3)
-    Assert-Equal 3 (Get-DlssEnablerState $deDir).Multiplier "3x replaces it"
-    Assert-True ((Get-Content -LiteralPath $s1.IniPath -Raw) -match '(?m)^InterpolationCount\s*=\s*2') "and its count is 2"
-    [void](Set-OptiScalerForRebar $s1.IniPath 1)
-    Assert-Equal 1 (Get-DlssEnablerState $deDir).Multiplier "1x turns frame generation off"
-    Assert-Equal 1 @(Get-FrameGenIniLines 1).Count "1x is one line: Enabled=false"
-    Assert-Equal 4 (Get-FrameGenMultiplierFromIni (Read-OptiScalerIniText "[FrameGen]`nEnabled=true`n[DLSSG]`nInterpolationCount=5") 4) "a 6x ini reads as 4x for OptiScaler alone (its limit)"
-} finally { Remove-Item -LiteralPath $deDir -Recurse -Force -ErrorAction SilentlyContinue }
-
-# OptiScaler / DLSS Enabler cannot see Rebar's nvngx_dlss.dll in %LOCALAPPDATA%: its path goes into [Libraries].
-$dlDir = Join-Path ([IO.Path]::GetTempPath()) ("rebar-dl-" + [Guid]::NewGuid().ToString("N")); [void][IO.Directory]::CreateDirectory($dlDir)
-try {
-    $dlss = Join-Path $dlDir "nvngx_dlss.dll"
-    Assert-Equal "" (Find-DlssRuntimeFile @($dlDir) "") "no nvngx_dlss.dll: nothing found"
-    [IO.File]::WriteAllText($dlss, "x")
-    Assert-Equal $dlss (Find-DlssRuntimeFile @("", $dlDir) "") "the folder that holds nvngx_dlss.dll is found"
-    $ini = Join-Path $dlDir "nvngx.ini"
-    [IO.File]::WriteAllText($ini, "[Libraries]`r`nNvngxDlssPath=auto`r`n[FrameGen]`r`nEnabled=auto`r`n")
-    $t = Set-OptiScalerForRebar $ini 3 $dlss
-    Assert-True ($t -match [regex]::Escape("NvngxDlssPath=$dlss") -or $t -match [regex]::Escape("NvngxDlssPath = $dlss")) "NvngxDlssPath points at Rebar's nvngx_dlss.dll"
-    $t2 = Set-OptiScalerForRebar $ini 3 ""
-    Assert-True ($t2 -match [regex]::Escape($dlss)) "a later setup with no path found keeps the one written"
-} finally { Remove-Item -LiteralPath $dlDir -Recurse -Force -ErrorAction SilentlyContinue }
-
-# DLSS Enabler bundles OptiScaler 0.9.4: no dlssg output, no Arturs. Its ini gets the lines that version reads.
-$lgDir = Join-Path ([IO.Path]::GetTempPath()) ("rebar-lg-" + [Guid]::NewGuid().ToString("N")); [void][IO.Directory]::CreateDirectory($lgDir)
-try {
-    $old094 = "[Upscalers]`r`nDx12Upscaler=auto`r`n[FrameGen]`r`n; nofg, dlssg, nukems, fsrfg, upscaler, fsrfg30 - Default (auto) is nofg`r`nEnabled=auto`r`nFGInput=auto`r`n; nofg, fsrfg, xefg, nukems`r`nFGOutput=auto`r`n[XeFG]`r`nInterpolationCount=auto`r`n"
-    Assert-True (Test-OptiScalerLegacyIni $old094) "an ini without FGNvngxReplacement is 0.9.4's"
-    Assert-False (Test-OptiScalerLegacyIni "[FrameGen]`r`nFGNvngxReplacement=auto`r`n") "an ini with it is newer"
-    $ini = Join-Path $lgDir "nvngx.ini"; [IO.File]::WriteAllText($ini, $old094)
-    # What an earlier Rebar wrote: the newer lines.
-    [IO.File]::WriteAllText("$ini.before-rebar", $old094)
-    $wrong = Set-IniKeyText (Set-IniKeyText (Set-IniKeyText $old094 "FrameGen" "FGOutput" "dlssg") "FrameGen" "FGNvngxReplacement" "Arturs") "DLSSG" "InterpolationCount" "5"
-    [IO.File]::WriteAllText($ini, $wrong)
-    $t = Set-OptiScalerForRebar $ini 6 "" -Enabler
-    Assert-True ($t -match '(?m)^FGOutput = xefg' -and $t -match '(?m)^FGInput = fsrfg') "0.9.4 has the XeFG output and the FSR frame generation input: the working setup's lines"
-    Assert-True ($t -match '(?m)^InterpolationCount = 5' -and $t -match '(?m)^OptiDllPath = .*OptiScaler\r?$') "6x is a count of 5, and the OptiScaler\ folder beside rebar.exe is where it looks"
-    Assert-True ($t -notmatch 'FGNvngxReplacement\s*=' -and $t -notmatch '(?m)^\[DLSSG\]') "the keys 0.9.4 does not know are taken out again"
-    Assert-True ($t -match '(?m)^Enabled = true') "frame generation is on"
-    $off = Set-OptiScalerForRebar $ini 1 ""
-    Assert-True ($off -match '(?m)^Enabled = false') "1x turns it off"
-    $x2 = Remove-IniKeyText "[A]`nk=1`n`n[B]`nz=2`n" "A" "k"
-    Assert-True ($x2 -notmatch '\[A\]' -and $x2 -match '\[B\]') "a section left empty goes with its last key"
-    # nvngx_dlss.dll is copied beside rebar.exe from Rebar's folder.
-    $src = Join-Path $lgDir "src"; $exe = Join-Path $lgDir "exe"; [void][IO.Directory]::CreateDirectory($src); [void][IO.Directory]::CreateDirectory($exe)
-    [IO.File]::WriteAllText((Join-Path $src "nvngx_dlss.dll"), "dlss"); [IO.File]::WriteAllText((Join-Path $src "nvngx_dlssd.dll"), "rr")
-    $copied = @(Copy-DlssBesideExe $exe (Join-Path $src "nvngx_dlss.dll"))
-    Assert-Equal 2 $copied.Count "nvngx_dlss.dll and nvngx_dlssd.dll are copied beside rebar.exe"
-    Assert-True ([IO.File]::Exists((Join-Path $exe "nvngx_dlss.dll"))) "the copy is there"
-} finally { Remove-Item -LiteralPath $lgDir -Recurse -Force -ErrorAction SilentlyContinue }
-
-# A newer DLSS Enabler gets the same lines.
-$nwDir = Join-Path ([IO.Path]::GetTempPath()) ("rebar-nw-" + [Guid]::NewGuid().ToString("N")); [void][IO.Directory]::CreateDirectory($nwDir)
-try {
-    $ini = Join-Path $nwDir "nvngx.ini"; [IO.File]::WriteAllText($ini, "[FrameGen]`r`nFGNvngxReplacement=auto`r`nFGInput=auto`r`n")
-    $t = Set-OptiScalerForRebar $ini 6 "" -Enabler
+    $ini = Join-Path $mxDir "OptiScaler.ini"
+    [IO.File]::WriteAllText($ini, "[Upscalers]`r`nDx12Upscaler=auto`r`n[FrameGen]`r`nEnabled=auto`r`nFGInput=auto`r`nFGOutput=auto`r`n[XeFG]`r`nInterpolationCount=auto`r`n")
+    $t = Set-OptiScalerForRebar $ini 6
     Assert-True ($t -match '(?m)^FGInput = fsrfg' -and $t -match '(?m)^FGOutput = xefg' -and $t -match '(?m)^InterpolationCount = 5') "6x: FSR frame generation in, XeFG out, count 5"
-    $t = Set-OptiScalerForRebar $ini 2 "" -Enabler
-    Assert-True ($t -match '(?m)^InterpolationCount = 1') "2x: count 1"
-} finally { Remove-Item -LiteralPath $nwDir -Recurse -Force -ErrorAction SilentlyContinue }
+    Assert-Equal 6 (Get-FrameGenMultiplierFromIni (Read-OptiScalerIniText $t) 6) "6x is read back as 6x"
+    $t = Set-OptiScalerForRebar $ini 3
+    Assert-True ($t -match '(?m)^InterpolationCount = 2') "3x: count 2"
+    $t = Set-OptiScalerForRebar $ini 1
+    Assert-True ($t -match '(?m)^Enabled = false') "1x turns it off"
+    Assert-Equal 1 (Get-FrameGenMultiplierFromIni (Read-OptiScalerIniText $t) 6) "and reads back as 1x"
+    Assert-Equal 1 @(Get-FrameGenIniLines 1).Count "1x is one line: Enabled=false"
+    Assert-Equal 4 (Get-FrameGenMultiplierFromIni (Read-OptiScalerIniText "[FrameGen]`nEnabled=true`n[XeFG]`nInterpolationCount=5") 4) "a count past the limit given is held to it"
+} finally { Remove-Item -LiteralPath $mxDir -Recurse -Force -ErrorAction SilentlyContinue }

@@ -1170,36 +1170,20 @@
                     <Grid Margin="0,0,0,10">
                       <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                       <TextBlock Text="OptiScaler (optional)" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Top"
-                                 ToolTip="OptiScaler 0.9.5 or newer, github.com/optiscaler/OptiScaler/releases (GPL-3.0). Its OptiScaler.dll goes beside rebar.exe as dxgi.dll."/>
+                                 ToolTip="OptiScaler 10 or newer (the nightly Rebar downloads), github.com/optiscaler/OptiScaler/releases (GPL-3.0). Its OptiScaler.dll goes beside rebar.exe as dxgi.dll."/>
                       <StackPanel Grid.Column="1">
                         <TextBlock x:Name="FrameGenOptiText" FontSize="12.5" TextWrapping="Wrap" Text="-"/>
                         <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                           <Button x:Name="FrameGenOptiDownload" Content="Download OptiScaler" Style="{StaticResource Primary}" Padding="12,0" MinHeight="30" Height="30" Margin="0,0,8,0" VerticalAlignment="Center"
-                                  ToolTip="One click: downloads the latest OptiScaler release from GitHub (checked against GitHub's SHA-256), installs it beside rebar.exe, sets up OptiScaler.ini and fetches Streamline for its DLSS-G output"/>
+                                  ToolTip="One click: downloads the OptiScaler build Rebar's setup uses from GitHub (checked against its SHA-256), installs it beside rebar.exe, sets up OptiScaler.ini (FSR frame generation in, XeFG out) and fetches what it needs"/>
                           <Button x:Name="FrameGenOptiInstall" Content="Install from folder..." Padding="12,0" MinHeight="30" Height="30" VerticalAlignment="Center"
                                   ToolTip="Pick the folder an OptiScaler release unpacked to: its files are copied beside rebar.exe, OptiScaler.dll as dxgi.dll"/>
                           <ComboBox x:Name="FrameGenOptiMultiplier" MinHeight="36" Height="36" FontSize="12" MinWidth="90" Margin="8,0,0,0" VerticalAlignment="Center"
-                                    ToolTip="Frame generation multiplier written to OptiScaler.ini: 1x is off, up to 4x. For 5x and 6x use DLSS Enabler below."/>
+                                    ToolTip="Frame generation multiplier written to OptiScaler.ini: 1x is off, up to 6x. 5x and 6x load MFG Unlocker as an OptiScaler plugin."/>
                           <Button x:Name="FrameGenOptiSetup" Content="Configure OptiScaler" Style="{StaticResource Primary}" Padding="12,0" MinHeight="30" Height="30" Margin="8,0,0,0" VerticalAlignment="Center"
                                   ToolTip="Write recommended OptiScaler settings for Rebar."/>
                           <Button x:Name="FrameGenOptiRemove" Content="Remove" Padding="12,0" MinHeight="30" Height="30" Margin="8,0,0,0" VerticalAlignment="Center"
                                   ToolTip="Removes OptiScaler from rebar.exe's folder"/>
-                        </StackPanel>
-                      </StackPanel>
-                    </Grid>
-                    <Grid Margin="0,0,0,10">
-                      <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                      <TextBlock Text="DLSS Enabler (optional)" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Top"
-                                 ToolTip="DLSS Enabler includes its own OptiScaler and is configured in nvngx.ini beside rebar.exe. Use it OR OptiScaler above, never both. Goes up to 6x."/>
-                      <StackPanel Grid.Column="1">
-                        <TextBlock x:Name="FrameGenEnablerText" FontSize="12.5" TextWrapping="Wrap" Text="-"/>
-                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                          <ComboBox x:Name="FrameGenEnablerMultiplier" MinHeight="36" Height="36" FontSize="12" MinWidth="90" VerticalAlignment="Center"
-                                    ToolTip="Frame generation multiplier written to nvngx.ini: 1x is off, up to 6x. Start at 2x."/>
-                          <Button x:Name="FrameGenEnablerSetup" Content="Configure DLSS Enabler" Style="{StaticResource Primary}" Padding="12,0" MinHeight="30" Height="30" Margin="8,0,0,0" VerticalAlignment="Center"
-                                  ToolTip="Write the same recommended settings as OptiScaler into DLSS Enabler's nvngx.ini (the first time, a copy is kept as nvngx.ini.before-rebar)."/>
-                          <Button x:Name="FrameGenEnablerPage" Content="Get DLSS Enabler" Padding="12,0" MinHeight="30" Height="30" Margin="8,0,0,0" VerticalAlignment="Center"
-                                  ToolTip="Open the DLSS Enabler releases page (its installer has to be run by you)"/>
                         </StackPanel>
                       </StackPanel>
                     </Grid>

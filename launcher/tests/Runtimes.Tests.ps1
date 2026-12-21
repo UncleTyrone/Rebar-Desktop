@@ -17,21 +17,21 @@ try {
     [void][IO.Directory]::CreateDirectory($homeDir)
     $env:REBAR_LAUNCHER_HOME = $homeDir
     $env:REBAR_LAUNCHER_RUNTIMES_SCRIPT = Join-Path $rt "none.ps1"
-    $ids = @("dlss", "dlss-rr", "dlss-latewarp", "dlss-nr", "dlss-nr-compat", "dlss-int8", "streamline", "fsr", "xess", "sdl", "d3d12", "shader-replace", "mfg", "optiscaler", "optiscaler-streamline", "dlss-enabler")
+    $ids = @("dlss", "dlss-rr", "dlss-latewarp", "dlss-nr", "dlss-nr-compat", "dlss-int8", "streamline", "fsr", "xess", "sdl", "d3d12", "shader-replace", "mfg", "optiscaler", "optiscaler-mfg", "optiscaler-streamline")
 
     # ------------------------------------------------------------ nothing there
     $st = Get-RuntimeSdkStatus -ExePath $exe -Root (Join-Path $rt "root") -RebarHome $homeDir
     Assert-Equal $ids @($st.Items | ForEach-Object { [string]$_.Id }) "the runtimes cover all 13 pure-vodka SDKs and add-ons"
-    Assert-Equal 13 @($st.Missing).Count "with an empty folder all 13 are missing (OptiScaler, its streamline\ folder and DLSS Enabler are listed but never counted)"
-    foreach ($aid in "optiscaler", "optiscaler-streamline", "dlss-enabler") {
+    Assert-Equal 13 @($st.Missing).Count "with an empty folder all 13 are missing (OptiScaler, its MFG Unlocker plugin and its streamline\ folder are listed but never counted)"
+    foreach ($aid in "optiscaler", "optiscaler-mfg", "optiscaler-streamline") {
         $ai = @($st.Items | Where-Object { $_.Id -eq $aid })[0]
         Assert-True ($ai.Addon -and -not $ai.Present -and [string]$ai.Action -ne "" -and [string]$ai.Cost -ne "") "$aid is listed as an add-on that is not installed, with an action and what it costs"
     }
-    New-Stub (Join-Path $exeDir "streamline\sl.interposer.dll"); New-Stub (Join-Path $exeDir "streamline\nvngx_dlssg.dll"); New-Stub (Join-Path $exeDir "dlss-enabler-headless.dll")
+    New-Stub (Join-Path $exeDir "streamline\sl.interposer.dll"); New-Stub (Join-Path $exeDir "streamline\nvngx_dlssg.dll"); New-Stub (Join-Path $exeDir "OptiScaler\plugins\MFGUnlocker.asi")
     $st2 = Get-RuntimeSdkStatus -ExePath $exe -Root (Join-Path $rt "root") -RebarHome $homeDir
     Assert-True (@($st2.Items | Where-Object { $_.Id -eq "optiscaler-streamline" })[0].Present) "streamline\ with Streamline and nvngx_dlssg.dll counts as set up for OptiScaler"
-    Assert-True ((@($st2.Items | Where-Object { $_.Id -eq "dlss-enabler" })[0]).Present) "dlss-enabler-headless.dll counts as DLSS Enabler found"
-    Remove-Item -LiteralPath (Join-Path $exeDir "streamline"), (Join-Path $exeDir "dlss-enabler-headless.dll") -Recurse -Force
+    Assert-True ((@($st2.Items | Where-Object { $_.Id -eq "optiscaler-mfg" })[0]).Present) "OptiScaler\plugins\MFGUnlocker.asi counts as OptiScaler's MFG Unlocker plugin set up"
+    Remove-Item -LiteralPath (Join-Path $exeDir "streamline"), (Join-Path $exeDir "OptiScaler") -Recurse -Force
     Assert-Equal @("shader-replace") @($st.MissingNeeded | ForEach-Object { [string]$_.Id }) "only the replacement shaders are needed (rebar.exe stops without them)"
     foreach ($i in @($st.Items)) {
         Assert-True ([string]$i.Cost -ne "" -or $i.Id -eq "mfg") "a missing $($i.Id) says what it costs ($($i.Cost.Length) characters of the document's wording)"
@@ -134,7 +134,7 @@ try {
     # ------------------------------------------------ before-launch warning: the missing runtimes this launch uses
     $fake = {
         param([string[]]$Missing)
-        $items = @(foreach ($id in "dlss", "streamline", "fsr", "d3d12", "shader-replace", "mfg", "optiscaler", "optiscaler-streamline", "dlss-enabler") {
+        $items = @(foreach ($id in "dlss", "streamline", "fsr", "d3d12", "shader-replace", "mfg", "optiscaler", "optiscaler-mfg", "optiscaler-streamline") {
             [pscustomobject]@{ Id = $id; Label = "RT $id"; Needed = "optional"; Present = ($Missing -notcontains $id); Note = "note $id"; Cost = "cost $id" } })
         [pscustomobject]@{ Items = $items }
     }

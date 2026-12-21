@@ -91,7 +91,7 @@ pub(crate) fn presented_more(n: u64) {
 
 /// The swap chain's own present count (`IDXGISwapChain::GetFrameStatistics`),
 /// last read. Counts every picture put on the swap chain, including those
-/// a proxy such as OptiScaler or DLSS Enabler presents below the title's
+/// a proxy such as OptiScaler presents below the title's
 /// Present call, which Streamline's state does not always report.
 static NATIVE_COUNT: AtomicU32 = AtomicU32::new(0);
 
@@ -642,9 +642,8 @@ mod sampler {
         addon: &'static str,
     }
 
-    /// OptiScaler or DLSS Enabler beside the title, which hand DLSS-G's
-    /// frames over to their own generator: found once, as they are loaded
-    /// with the process. DLSS Enabler carries its own OptiScaler, so it wins.
+    /// OptiScaler beside the title, which makes frames of its own: found
+    /// once, as it is loaded with the process.
     #[cfg(windows)]
     fn addon() -> &'static str {
         use windows_sys::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW};
@@ -655,9 +654,6 @@ mod sampler {
         }
         static ADDON: OnceLock<&'static str> = OnceLock::new();
         ADDON.get_or_init(|| {
-            if !loaded("dlss-enabler-upscaler.dll").is_null() || !loaded("dlss-enabler.dll").is_null() {
-                return "DLSS Enabler";
-            }
             if !loaded("OptiScaler.dll").is_null() {
                 return "OptiScaler";
             }
@@ -756,7 +752,7 @@ mod sampler {
                 let rate = (c1 - c0) as f64 / t1.duration_since(t0).as_secs_f64();
                 frame_generation(fg.backend(), rate * f64::from(fg.xess.unwrap_or(1)), title)
             });
-            // OptiScaler and DLSS Enabler make the frames below the title's
+            // OptiScaler makes the frames below the title's
             // Present, where Streamline's count can stay at one picture a frame:
             // the swap chain's own present count then still shows them.
             counted.or_else(|| self.native_generated(fg, title))
@@ -977,8 +973,6 @@ mod sampler {
             let view = s.view_with(proxy, None);
             assert_eq!(view.fps, Some(100.0));
             assert_eq!(view.frame_generation, Some(FrameGeneration { backend: "OptiScaler".into(), fps: 400.0, ratio: 4.0 }));
-            let enabler = FrameGen { addon: "DLSS Enabler", ..proxy };
-            assert_eq!(s.view_with(enabler, None).frame_generation.unwrap().backend, "DLSS Enabler");
             // Streamline's own count wins when it already shows the frames.
             s.presents[1].1 = 1300;
             let counted = s.view_with(proxy, None).frame_generation.unwrap();

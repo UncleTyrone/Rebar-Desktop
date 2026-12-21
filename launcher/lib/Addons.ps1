@@ -123,7 +123,12 @@ function Get-FrameGenAddonsText($Found) {
             $where = [IO.Path]::GetFileName([string]$Found.OptiScaler)
             $what = switch ([string]$Found.Route) {
                 "streamline" { "answers for DLSS frame generation (FGInput=$($Found.Ini.Input), FGOutput=$($Found.Ini.Output)): rebar picks its Streamline backend" }
-                "own" { "makes frames from its own inputs (FGInput=$($Found.Ini.Input)): rebar's frame generation is not part of it" }
+                "own" {
+                    if ([string]$Found.Ini.Input -eq "fsrfg" -and [string]$Found.Ini.Output -eq "xefg") {
+                        $n = if ([string]$Found.Ini.Interpolation -match '^\d+$') { [int]$Found.Ini.Interpolation + 1 } else { 2 }
+                        "takes rebar's FSR frame generation as its input and makes the frames with XeFG, ${n}x (MFG Unlocker loads as its plugin for 5x and 6x)"
+                    } else { "makes frames from its own inputs (FGInput=$($Found.Ini.Input)): rebar's frame generation is not part of it" }
+                }
                 default { if ([string]$Found.OptiScalerIni -eq "") { "no OptiScaler.ini beside it: write one with Set up" } else { "its frame generation is off in OptiScaler.ini" } }
             }
             "OptiScaler$v as $where; $what."
@@ -167,63 +172,6 @@ function Set-IniKeyText([string]$Text, [string]$Section, [string]$Key, [string]$
     ($lines -join $nl) + $nl
 }
 
-function Get-OptiScalerRebarLines([int]$Multiplier) {
-    # The OptiScaler.ini lines frame-generation.md gives for rebar (section, key, value): DLSS as its
-    # upscaler, frame generation on, taking DLSS-G's inputs (rebar's Streamline backend answers) and
-    # making the frames with its DLSS-G output, the multiplier as [DLSSG] InterpolationCount (2x = 1, up
-    # to 6x = 5), and the DLSS preset left to rebar, with OptiScaler's own log file on (OptiScaler.log). Above 4x
-    # OptiScaler needs DLSS Enabler's provider (FGNvngxReplacement = Arturs); at 4x and below that line is put back to auto.
-    if ($Multiplier -lt 2) { $Multiplier = 2 }
-    if ($Multiplier -gt 6) { $Multiplier = 6 }
-    $lines = @(
-        @("Upscalers", "Dx12Upscaler", "dlss"),
-        @("FrameGen", "Enabled", "true"),
-        @("FrameGen", "FGInput", "dlssg"),
-        @("FrameGen", "FGOutput", "dlssg"),
-        @("DLSSG", "InterpolationCount", [string]($Multiplier - 1)),
-        @("DLSS", "RenderPresetOverride", "auto"),
-        @("Log", "LogToFile", "true"),
-        @("Log", "LogLevel", "2")
-    )
-    # 5x and 6x go through DLSS Enabler's Arturs provider; anything lower must not keep that setting from an earlier run.
-    $lines += , @("FrameGen", "FGNvngxReplacement", $(if ($Multiplier -gt 4) { "Arturs" } else { "auto" }))
-    $lines
-}
-
-function Test-OptiScalerLegacyIni([string]$Text) {
-    # An ini of OptiScaler 0.9.4 and older (the one DLSS Enabler bundles): it has no FGNvngxReplacement key and its
-    # FGOutput takes only nofg, fsrfg, xefg and nukems (no dlssg), so the newer lines would switch frame generation off.
-    $Text -match '(?im)^\s*\[FrameGen\]' -and $Text -notmatch '(?im)^\s*;?\s*FGNvngxReplacement\b'
-}
-
-function Remove-IniKeyText([string]$Text, [string]$Section, [string]$Key) {
-    # $Text without the Key line of Section (and the section itself when that leaves it empty, as when Rebar added it).
-    $nl = if ($Text.Contains("`r`n")) { "`r`n" } else { "`n" }
-    $lines = New-Object System.Collections.Generic.List[string]
-    foreach ($l in @(($Text -replace "`r`n", "`n").TrimEnd("`n") -split "`n")) { $lines.Add($l) }
-    $head = -1; $hit = -1; $end = $lines.Count
-    for ($i = 0; $i -lt $lines.Count; $i++) {
-        $t = $lines[$i].Trim()
-        if ($t.StartsWith("[")) {
-            if ($hit -ge 0) { $end = $i; break }
-            $head = if ((($t.Substring(1) -split '\]', 2)[0]).Trim() -ieq $Section) { $i } else { -1 }
-            continue
-        }
-        if ($head -ge 0 -and $hit -lt 0 -and -not $t.StartsWith(";") -and -not $t.StartsWith("#")) {
-            $at = $t.IndexOf("=")
-            if ($at -ge 1 -and $t.Substring(0, $at).Trim() -ieq $Key) { $hit = $i }
-        }
-    }
-    if ($hit -lt 0) { return $Text }
-    $lines.RemoveAt($hit); $end--
-    $empty = $true
-    for ($j = $head + 1; $j -lt $end; $j++) { if ($lines[$j].Trim() -ne "") { $empty = $false; break } }
-    if ($empty) {
-        $lines.RemoveRange($head, $end - $head)
-        while ($head -gt 0 -and $head -le $lines.Count -and $lines[$head - 1].Trim() -eq "" -and ($head -eq $lines.Count -or $lines[$head].Trim().StartsWith("["))) { $lines.RemoveAt($head - 1); $head-- }
-    }
-    ($lines -join $nl) + $nl
-}
 function Get-XefgRouteLines([int]$Multiplier, [string]$Process = "rebar.exe") {
     # The setup that works with Rebar (and Vodka): Rebar's own FSR frame generation (2x) is the INPUT (OptiScaler takes its
     # FSR FG inputs, FGInput=fsrfg) and OptiScaler's XeFG makes the frames (FGOutput=xefg, XeFG InterpolationCount =
@@ -245,81 +193,38 @@ function Get-XefgRouteLines([int]$Multiplier, [string]$Process = "rebar.exe") {
 }
 
 function Get-FrameGenIniLines([int]$Multiplier) {
-    # The lines for the multiplier shown in the panels (both OptiScaler and DLSS Enabler): 1x is frame generation off
+    # The lines for the multiplier shown in the panel: 1x is frame generation off
     # (Enabled=false, the rest of the file stays); 2x to 6x are the XeFG route.
     Get-XefgRouteLines $Multiplier
 }
 
 function Get-FrameGenMultiplierFromIni($Ini, [int]$Max = 6) {
-    # The multiplier an OptiScaler-format ini (OptiScaler.ini, DLSS Enabler's nvngx.ini) is set to: 1 (off), 2..$Max;
+    # The multiplier OptiScaler.ini is set to: 1 (off), 2..$Max;
     # 0 when it says nothing about frame generation yet.
     if ($null -eq $Ini) { return 0 }
     if ([string]$Ini.Enabled -eq "false" -or [string]$Ini.Enabled -eq "0") { return 1 }
-    if ([string]$Ini.Input -eq "nukems" -or [string]$Ini.Output -eq "nukems") { return 2 }
     if ([string]$Ini.Interpolation -match '^\d+$') { return [Math]::Min([int]$Ini.Interpolation + 1, $Max) }
     0
 }
 
-function Get-DlssEnablerState([string]$ExeDir) {
-    # DLSS Enabler beside rebar.exe and its nvngx.ini (the same settings as OptiScaler.ini: it carries OptiScaler).
-    # Returns @{ Installed; Version; IniPath; Ini; Multiplier (0 unset, 1 off, 2..6); Headless; Text }.
-    $r = [ordered]@{ Installed = $false; Version = ""; IniPath = ""; Ini = $null; Multiplier = 0; Headless = $false; Legacy = $false; Text = "" }
-    $en = Find-DlssEnabler $ExeDir
-    if (-not [bool]$en.Installed) {
-        $r.Text = "Not installed beside rebar.exe. DLSS Enabler includes its own OptiScaler and goes up to 6x; install it OR OptiScaler, never both."
-        return [pscustomobject]$r
-    }
-    $r.Installed = $true
-    $r.Version = [string]$en.Version
-    $r.Headless = [string]$en.Headless -ne ""
-    $r.IniPath = [IO.Path]::Combine($ExeDir, "nvngx.ini")
-    if ([IO.File]::Exists($r.IniPath)) {
-        try { $r.Ini = Read-OptiScalerIniText ([IO.File]::ReadAllText($r.IniPath)) } catch { }
-        $orig = if ([IO.File]::Exists("$($r.IniPath).before-rebar")) { "$($r.IniPath).before-rebar" } else { $r.IniPath }
-        try { $r.Legacy = [bool](Test-OptiScalerLegacyIni ([IO.File]::ReadAllText($orig))) } catch { }
-    }
-    $r.Multiplier = Get-FrameGenMultiplierFromIni $r.Ini 6
-    $v = if ($r.Version -ne "") { " $($r.Version)" } else { "" }
-    $what = if ($r.Multiplier -eq 1) { "frame generation is off in nvngx.ini (1x)" }
-        elseif ($r.Multiplier -ge 2) { "nvngx.ini sets frame generation to $($r.Multiplier)x (FGInput=$($r.Ini.Input), FGOutput=$($r.Ini.Output))" }
-        elseif ([IO.File]::Exists($r.IniPath)) { "nvngx.ini does not set up frame generation yet: click Configure DLSS Enabler" }
-        else { "nvngx.ini was not found beside rebar.exe: click Configure DLSS Enabler to create it" }
-    $r.Text = "Installed$v ($ExeDir). $what."
-    [pscustomobject]$r
-}
-
 function Get-OptiScalerMultiplierNote([int]$Multiplier, [string]$ExeDir = "") {
     # What the chosen multiplier still needs, from OptiScaler.ini's own comments: its DLSS-G output reads
-    # Streamline's DLLs from a streamline\ folder (and nvngx_dlssg.dll), and above 4x it also needs DLSS
-    # Enabler's dlss-enabler-headless.dll. Looks beside rebar.exe; "" when nothing is missing or unknown.
+    # Streamline's DLLs from a streamline\ folder (and nvngx_dlssg.dll). Looks beside rebar.exe; "" when nothing is missing or unknown.
     if ($ExeDir -eq "" -or -not [IO.Directory]::Exists($ExeDir)) { return "" }
     $missing = New-Object System.Collections.Generic.List[string]
     $sl = [IO.Path]::Combine($ExeDir, "streamline")
     if (-not [IO.File]::Exists([IO.Path]::Combine($sl, "sl.interposer.dll")) -or -not [IO.File]::Exists([IO.Path]::Combine($sl, "nvngx_dlssg.dll"))) { $missing.Add("Streamline's DLLs and nvngx_dlssg.dll in a streamline\ folder (Configure OptiScaler places them once Streamline is downloaded)") }
-    if ($Multiplier -gt 4 -and -not [IO.File]::Exists([IO.Path]::Combine($ExeDir, "dlss-enabler-headless.dll"))) { $missing.Add("dlss-enabler-headless.dll from DLSS Enabler (for 5x and 6x; it ships inside DLSS Enabler's installer, so Rebar cannot download it: copy it in yourself)") }
     if ($missing.Count -eq 0) { return "" }
     "OptiScaler's DLSS-G output also needs " + ($missing -join " and ") + " beside rebar.exe; without them OptiScaler falls back to a lower multiplier."
 }
-function Set-OptiScalerForRebar([string]$IniPath, [int]$Multiplier, [string]$DlssPath = "", [switch]$Enabler) {
+function Set-OptiScalerForRebar([string]$IniPath, [int]$Multiplier) {
     # Writes the guide's lines into OptiScaler.ini (made when missing); the first time, the file as it
     # was is kept beside it as OptiScaler.ini.before-rebar. Returns the new text.
     $text = if ([IO.File]::Exists($IniPath)) { [IO.File]::ReadAllText($IniPath) } else { "" }
     $backup = "$IniPath.before-rebar"
     if ($text -ne "" -and -not [IO.File]::Exists($backup)) { [IO.File]::WriteAllText($backup, $text, (New-Object System.Text.UTF8Encoding $false)) }
     $new = $text
-    # DLSS Enabler's nvngx.ini is OptiScaler 0.9.4's: it has no dlssg output, no Arturs and no [DLSSG] section.
-    $legacy = Test-OptiScalerLegacyIni $(if ([IO.File]::Exists($backup)) { [IO.File]::ReadAllText($backup) } else { $text })
-    if ($legacy) {
-        # Keys an earlier Rebar wrote that this version does not know.
-        $new = Remove-IniKeyText $new "FrameGen" "FGNvngxReplacement"
-        $new = Remove-IniKeyText $new "DLSSG" "InterpolationCount"
-    }
     foreach ($l in @(Get-FrameGenIniLines $Multiplier)) { $new = Set-IniKeyText $new $l[0] $l[1] $l[2] }
-    # DLSS Enabler's OptiScaler looks for XeSS, FidelityFX and its plugins beside rebar.exe unless told where: the OptiScaler\ folder.
-    if ($Enabler -and $Multiplier -ge 2) { $new = Set-IniKeyText $new "Libraries" "OptiDllPath" ([IO.Path]::Combine([IO.Path]::GetDirectoryName($IniPath), "OptiScaler")) }
-    # OptiScaler looks for nvngx_dlss.dll beside rebar.exe only; Rebar keeps its copy in %LOCALAPPDATA%\rebar\dlss, so
-    # without this line it says "nvngx_dlss.dll not found, DLSS disabled" and falls back to XeSS.
-    if ($DlssPath -ne "" -and [IO.File]::Exists($DlssPath)) { $new = Set-IniKeyText $new "Libraries" "NvngxDlssPath" $DlssPath }
     [IO.File]::WriteAllText($IniPath, $new, (New-Object System.Text.UTF8Encoding $false))
     $new
 }
@@ -354,19 +259,6 @@ function Copy-AddonFile([string]$From, [string]$To) {
     [IO.File]::Copy($From, $To, $true)
 }
 
-function Copy-DlssBesideExe([string]$ExeDir, [string]$DlssPath) {
-    # OptiScaler and DLSS Enabler look for nvngx_dlss.dll (and nvngx_dlssd.dll, Ray Reconstruction) beside rebar.exe,
-    # where Rebar's own downloads are not: copies what Rebar has (from the folder of $DlssPath) in. Returns the names copied.
-    $done = New-Object System.Collections.Generic.List[string]
-    if ($DlssPath -eq "" -or -not [IO.File]::Exists($DlssPath)) { return $done.ToArray() }
-    $src = [IO.Path]::GetDirectoryName($DlssPath)
-    foreach ($n in "nvngx_dlss.dll", "nvngx_dlssd.dll") {
-        $from = [IO.Path]::Combine($src, $n); $to = [IO.Path]::Combine($ExeDir, $n)
-        if ([IO.File]::Exists($from) -and $from -ne $to) { Copy-AddonFile $from $to; $done.Add($n) }
-    }
-    $done.ToArray()
-}
-
 function Copy-AddonTree([string]$From, [string]$To) {
     foreach ($f in @(Get-ChildItem -LiteralPath $From -Recurse -Force -File)) {
         $rel = $f.FullName.Substring($From.TrimEnd("\").Length).TrimStart("\")
@@ -388,8 +280,6 @@ function Install-OptiScaler([string]$Source, [string]$ExeDir) {
     # Returns @{ Ok; Message; Files }.
     $fail = { param($m) [pscustomobject]@{ Ok = $false; Message = $m; Files = @() } }
     if ($ExeDir -eq "" -or -not [IO.Directory]::Exists($ExeDir)) { return (& $fail "No rebar.exe is selected, so there is no folder to put OptiScaler in.") }
-    $clash = Get-OptiScalerEnablerConflict $ExeDir
-    if ($clash -ne "") { return (& $fail $clash) }
     $temp = ""
     try {
         if ([IO.File]::Exists($Source) -and $Source -match '(?i)\.zip$') {
@@ -468,6 +358,8 @@ function Remove-OptiScaler([string]$ExeDir) {
         if ($isDir -and [IO.Directory]::Exists($p)) { Remove-AddonPath $p; $removed.Add($n) }
         elseif (-not $isDir -and [IO.File]::Exists($p)) { Remove-AddonPath $p; $removed.Add($n) }
     }
+    $plug = Get-OptiScalerMfgPluginPath $ExeDir
+    if ([IO.File]::Exists($plug)) { Remove-AddonPath $plug; $removed.Add("OptiScaler\plugins\MFGUnlocker.asi") }
     if ([IO.File]::Exists($record)) { Remove-Item -LiteralPath $record -Force }
     Remove-AddonLeftovers $ExeDir
     $removed.ToArray()
@@ -538,27 +430,42 @@ function Save-VerifiedAsset($Asset, [string]$Dir) {
     $file
 }
 
-function Install-XefgSupport([string]$ExeDir) {
-    # DLSS Enabler carries OptiScaler 0.9.4 but not what XeFG and FSR frame generation load (XeSS' libxess_fg.dll,
-    # libxell.dll, FidelityFX's DLLs, the Agility runtime, the plugin folder): copies the OptiScaler\ folder of the pinned
-    # OptiScaler release beside rebar.exe, where DLSS Enabler's OptiDllPath is pointed. Returns @{ Ok; Message }.
-    if ($ExeDir -eq "" -or -not [IO.Directory]::Exists($ExeDir)) { return [pscustomobject]@{ Ok = $false; Message = "No rebar.exe folder." } }
-    $dest = [IO.Path]::Combine($ExeDir, "OptiScaler")
-    if ([IO.File]::Exists([IO.Path]::Combine($dest, "libxess_fg.dll")) -and [IO.File]::Exists([IO.Path]::Combine($dest, "amd_fidelityfx_loader_dx12.dll"))) {
-        return [pscustomobject]@{ Ok = $true; Message = "OptiScaler\ beside rebar.exe already has XeSS and FidelityFX's libraries." }
+function Get-MfgUnlockerPinnedAsset {
+    # MFG Unlocker as the working setup uses it (dashdogy/MFG-Unlocker v1.7.3), pinned by SHA-256.
+    [pscustomobject]@{
+        Tag = "v1.7.3"
+        Name = "MFGUnlocker-v1.7.3.zip"
+        Url = "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.7.3/MFGUnlocker-v1.7.3.zip"
+        Size = [long]5365303
+        Sha256 = "004A22747FD00AA0EA906B5D9A6F2F7EF35578631B7F3849DA73CBA811CD1222"
     }
-    $work = [IO.Path]::Combine([IO.Path]::GetTempPath(), "rebar-xefg-dl-" + [Guid]::NewGuid().ToString("N"))
+}
+
+function Get-OptiScalerMfgPluginPath([string]$ExeDir) { [IO.Path]::Combine($ExeDir, "OptiScaler\plugins\MFGUnlocker.asi") }
+
+function Install-OptiScalerMfgPlugin([string]$ExeDir) {
+    # MFG Unlocker is part of OptiScaler here: 5x and 6x work with nothing else to install. Puts it where OptiScaler loads
+    # plugins from (OptiScaler\plugins\MFGUnlocker.asi, with [Plugins] LoadAsiPlugins = true), downloading the pinned release
+    # (SHA-256 checked) unless it is already there. Returns @{ Ok; Message }.
+    if ($ExeDir -eq "" -or -not [IO.Directory]::Exists($ExeDir)) { return [pscustomobject]@{ Ok = $false; Message = "No rebar.exe folder." } }
+    $plugin = Get-OptiScalerMfgPluginPath $ExeDir
+    if ([IO.File]::Exists($plugin)) { return [pscustomobject]@{ Ok = $true; Message = "MFG Unlocker is already loaded by OptiScaler (OptiScaler\plugins\MFGUnlocker.asi)." } }
+    $work = [IO.Path]::Combine([IO.Path]::GetTempPath(), "rebar-mfg-dl-" + [Guid]::NewGuid().ToString("N"))
     try {
         [void][IO.Directory]::CreateDirectory($work)
-        $archive = Save-VerifiedAsset (Get-OptiScalerPinnedAsset) $work
-        $stage = [IO.Path]::Combine($work, "unpacked")
-        Expand-OptiScalerArchive $archive $stage
-        $from = [IO.Path]::Combine($stage, "OptiScaler")
-        if (-not [IO.Directory]::Exists($from)) { return [pscustomobject]@{ Ok = $false; Message = "The OptiScaler release has no OptiScaler\ folder." } }
-        Copy-AddonTree $from $dest
-        [pscustomobject]@{ Ok = $true; Message = "XeSS and FidelityFX's libraries copied into OptiScaler\ beside rebar.exe." }
+        $zip = Save-VerifiedAsset (Get-MfgUnlockerPinnedAsset) $work
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $dll = [IO.Path]::Combine($work, "MFGUnlocker.dll")
+        $arc = [IO.Compression.ZipFile]::OpenRead($zip)
+        try {
+            $entry = $arc.GetEntry("MFGUnlocker.dll")
+            if ($null -eq $entry) { return [pscustomobject]@{ Ok = $false; Message = "The MFG Unlocker download has no MFGUnlocker.dll." } }
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $dll, $true)
+        } finally { $arc.Dispose() }
+        [void](Install-MfgPlugin $ExeDir $dll)
+        [pscustomobject]@{ Ok = $true; Message = "MFG Unlocker $((Get-MfgUnlockerPinnedAsset).Tag) downloaded, checked and loaded by OptiScaler as a plugin, so 5x and 6x work." }
     } catch {
-        [pscustomobject]@{ Ok = $false; Message = "Could not fetch OptiScaler's libraries: $($_.Exception.Message)" }
+        [pscustomobject]@{ Ok = $false; Message = "Could not set up MFG Unlocker for OptiScaler: $($_.Exception.Message)" }
     } finally {
         if ([IO.Directory]::Exists($work)) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
     }
@@ -596,8 +503,6 @@ function Install-OptiScalerRelease([string]$ExeDir, $Asset = $null) {
     # rebar.exe as Install-OptiScaler does. Returns @{ Ok; Message; Tag; Files }. Nothing is kept but what is installed.
     $fail = { param($m) [pscustomobject]@{ Ok = $false; Message = $m; Tag = ""; Files = @() } }
     if ($ExeDir -eq "" -or -not [IO.Directory]::Exists($ExeDir)) { return (& $fail "No rebar.exe is selected, so there is no folder to put OptiScaler in.") }
-    $clash = Get-OptiScalerEnablerConflict $ExeDir
-    if ($clash -ne "") { return (& $fail $clash) }
     $work = [IO.Path]::Combine([IO.Path]::GetTempPath(), "rebar-optiscaler-dl-" + [Guid]::NewGuid().ToString("N"))
     try {
         if ($null -eq $Asset) {
@@ -615,60 +520,14 @@ function Install-OptiScalerRelease([string]$ExeDir, $Asset = $null) {
         try { Expand-OptiScalerArchive $archive $stage } catch { return (& $fail "$($_.Exception.Message)") }
         $r = Install-OptiScaler $stage $ExeDir
         if (-not $r.Ok) { return $r }
-        [pscustomobject]@{ Ok = $true; Message = "OptiScaler $($Asset.Tag) downloaded, checked and installed beside rebar.exe (OptiScaler.dll as dxgi.dll)."; Tag = [string]$Asset.Tag; Files = @($r.Files) }
+        $mfg = Install-OptiScalerMfgPlugin $ExeDir
+        $mfgText = " $($mfg.Message)"
+        [pscustomobject]@{ Ok = $true; Message = "OptiScaler $($Asset.Tag) downloaded, checked and installed beside rebar.exe (OptiScaler.dll as dxgi.dll).$mfgText"; Tag = [string]$Asset.Tag; Files = @($r.Files) }
     } catch {
         & $fail "Could not install OptiScaler: $($_.Exception.Message)"
     } finally {
         if ([IO.Directory]::Exists($work)) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
     }
-}
-
-function Find-DlssRuntimeFile([string[]]$Dirs, [string]$ExeDir = "") {
-    # The nvngx_dlss.dll Rebar has: the first of the folders given (and beside rebar.exe) that holds it; "" when none.
-    $all = New-Object System.Collections.Generic.List[string]
-    if ($ExeDir -ne "") { $all.Add($ExeDir) }
-    foreach ($d in $Dirs) { if ($d -ne "") { $all.Add($d) } }
-    foreach ($d in $all) {
-        $p = [IO.Path]::Combine($d, "nvngx_dlss.dll")
-        if ([IO.File]::Exists($p)) { return $p }
-    }
-    ""
-}
-
-function Find-DlssEnabler([string]$ExeDir) {
-    # DLSS Enabler beside rebar.exe: usually installed as version.dll next to OptiScaler (recognised by its version
-    # resource), with dlss-enabler*.dll files (dlss-enabler-headless.dll is the one OptiScaler's 5x and 6x ask for).
-    # DLSS Enabler ships its own build of OptiScaler (dlss-enabler-upscaler.dll), so it and a standalone OptiScaler must never
-    # both be installed. Returns @{ Present; Installed; Proxy; Headless; Version; Files }.
-    $r = [ordered]@{ Present = $false; Installed = $false; Proxy = ""; Headless = ""; Version = ""; Files = @() }
-    if ($ExeDir -eq "" -or -not [IO.Directory]::Exists($ExeDir)) { return [pscustomobject]$r }
-    $files = New-Object System.Collections.Generic.List[string]
-    foreach ($f in @(Get-ChildItem -LiteralPath $ExeDir -File -Filter "dlss-enabler*.dll" -ErrorAction SilentlyContinue)) {
-        $files.Add($f.Name)
-        if ($f.Name -ieq "dlss-enabler-headless.dll") { $r.Headless = $f.FullName }
-    }
-    $proxy = [IO.Path]::Combine($ExeDir, "version.dll")
-    if ([IO.File]::Exists($proxy)) {
-        try {
-            $v = [Diagnostics.FileVersionInfo]::GetVersionInfo($proxy)
-            $text = "$($v.ProductName) $($v.FileDescription) $($v.OriginalFilename) $($v.InternalName) $($v.CompanyName)"
-            if ($text -match '(?i)dlss[ _-]?enabler') { $r.Proxy = $proxy; $r.Version = ([string]$v.ProductVersion).Trim() }
-        } catch { }
-    }
-    $r.Files = $files.ToArray()
-    $r.Present = $r.Proxy -ne "" -or $files.Count -gt 0
-    # Installed: DLSS Enabler itself (its version.dll, or its own build of OptiScaler), not just a stray dlss-enabler-headless.dll.
-    $r.Installed = $r.Proxy -ne "" -or [IO.File]::Exists([IO.Path]::Combine($ExeDir, "dlss-enabler-upscaler.dll"))
-    [pscustomobject]$r
-}
-
-function Get-OptiScalerEnablerConflict([string]$ExeDir) {
-    # "" or the sentence for DLSS Enabler installed beside rebar.exe: it already includes OptiScaler (0.9.4), so a standalone
-    # OptiScaler next to it is a second copy that fights it. One or the other, never both.
-    if ($ExeDir -eq "") { return "" }
-    $en = Find-DlssEnabler $ExeDir
-    if (-not [bool]$en.Installed) { return "" }
-    "DLSS Enabler is installed beside rebar.exe and already includes its own OptiScaler (dlss-enabler-upscaler.dll, configured in nvngx.ini). A separate OptiScaler next to it is a second copy and the two fight, so use one or the other: remove DLSS Enabler (its unins000.exe), or keep it and skip this OptiScaler."
 }
 
 function Test-OptiScalerStreamlineReady([string]$ExeDir) {
@@ -715,10 +574,10 @@ function Test-OptiScalerNeedsStreamline($Found) {
 
 function Get-OptiScalerNeedsText($Found, [string]$ExeDir) {
     # What OptiScaler's own setup still lacks beside rebar.exe, for the panel's note ("" when nothing).
-    # Streamline's folder when its DLSS-G output is on; DLSS Enabler's DLL for 5x and 6x.
+    # Streamline's folder when its DLSS-G output is on; MFG Unlocker's plugin past 4x on the XeFG output.
     if ($null -eq $Found -or [string]$Found.OptiScaler -eq "" -or $null -eq $Found.Ini) { return "" }
-    if ([string]$Found.Ini.Output -eq "xefg" -and [string]$Found.Ini.Interpolation -match '^\d+$' -and [int]$Found.Ini.Interpolation -gt 3) {
-        if (-not [IO.File]::Exists([IO.Path]::Combine($ExeDir, "OptiScaler\plugins\MFGUnlocker.asi"))) { return "XeFG goes past 4x only with MFG Unlocker loaded as OptiScaler\plugins\MFGUnlocker.asi: Configure copies it once it is downloaded." }
+    if ([string]$Found.Ini.Output -eq "xefg") {
+        if (-not [IO.File]::Exists((Get-OptiScalerMfgPluginPath $ExeDir))) { return "OptiScaler's MFG Unlocker plugin (OptiScaler\plugins\MFGUnlocker.asi, which gives 5x and 6x) is missing: Configure OptiScaler downloads it." }
         return ""
     }
     if ([string]$Found.Ini.Output -ne "dlssg") { return "" }

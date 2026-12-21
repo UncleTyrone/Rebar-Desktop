@@ -46,14 +46,15 @@ OptiScaler is a separate project (GPL-3.0), for people who want its menu and ext
 
 **How it works (the setup from tpheremk/frame-generation-but-better).** Rebar's own FSR frame generation runs at 2x and
 OptiScaler reads its inputs (`FGInput = fsrfg`); OptiScaler's XeFG (Intel's frame generation, which runs on any DX12 GPU)
-then makes the frames (`FGOutput = xefg`, `[XeFG] InterpolationCount` = multiplier minus 1). XeFG stops at 4x; for 5x and 6x
-MFG Unlocker is loaded by OptiScaler as a plugin (`OptiScaler\plugins\MFGUnlocker.asi`, `[Plugins] LoadAsiPlugins = true`),
-and Rebar's own MFG Unlocker switch is off so it is not loaded twice. OptiScaler does not pose as an NVIDIA card
+then makes the frames (`FGOutput = xefg`, `[XeFG] InterpolationCount` = multiplier minus 1). XeFG alone stops at 4x; 5x and 6x are
+MFG Unlocker is built into OptiScaler here: it is loaded by OptiScaler as a plugin (`OptiScaler\plugins\MFGUnlocker.asi`,
+`[Plugins] LoadAsiPlugins = true`) and comes with OptiScaler by default, so **OptiScaler goes up to 6x with nothing else to
+install**. Rebar's own MFG Unlocker switch is turned off so it is not loaded twice. OptiScaler does not pose as an NVIDIA card
 (`Spoofing.Dxgi = false`) and is limited to `rebar.exe` (`ProcessFilter.TargetProcessName`).
 
 **One click:** in **Options**, click **Download OptiScaler**. The launcher downloads the pinned OptiScaler build this setup
 was made with (v10.0.0-pre1, nightly 20261217; its SHA-256 is checked), installs it (below), writes the OptiScaler.ini
-lines, sets Rebar to Frame generator FSR at 2x and fetches Rebar's FSR and XeSS runtimes. The button reads **Update
+lines, installs MFG Unlocker (v1.7.3, SHA-256 checked) as OptiScaler's plugin, sets Rebar to Frame generator FSR at 2x and fetches Rebar's FSR and XeSS runtimes. Options > Runtimes lists OptiScaler and its MFG Unlocker plugin (with a Set up button that downloads the plugin on its own). The button reads **Update
 OptiScaler** once it is installed.
 
 To install a copy you downloaded yourself instead:
@@ -66,7 +67,7 @@ To install a copy you downloaded yourself instead:
    setup scripts are left out. An `OptiScaler.ini` that is already there is kept. It records what it
    copied in `rebar-optiscaler-files.txt` so **Remove** can take exactly that out again.
 4. When asked, click **Set up OptiScaler.ini**, or later click **Configure OptiScaler** after choosing
-   the multiplier (2x to 4x). That writes the lines Rebar needs and keeps the old file as
+   the multiplier (2x to 6x). That writes the lines Rebar needs and keeps the old file as
    `OptiScaler.ini.before-rebar` the first time:
 
    ```ini
@@ -89,7 +90,7 @@ To install a copy you downloaded yourself instead:
    TargetProcessName = rebar.exe
    ```
 
-   Configure OptiScaler also sets `REBAR_FRAME_GENERATOR=fsr` and `REBAR_FRAME_GENERATION=2x`, and starts the download of
+   Configure OptiScaler also puts MFG Unlocker in `OptiScaler\plugins\` when it is not there, and sets `REBAR_FRAME_GENERATOR=fsr` and `REBAR_FRAME_GENERATION=2x`, and starts the download of
    the FSR and XeSS runtimes when they are missing. Rebar does not need DLSS or Streamline for this setup.
 5. In the game, leave Frame generator on FSR and Frame generation on 2x: the multiplier is OptiScaler's. Press **Insert**
    in the game to open OptiScaler's own menu.
@@ -97,27 +98,16 @@ To install a copy you downloaded yourself instead:
 The OptiScaler row reports what it found. If it says OptiScaler makes frames from its own inputs, or
 that its frame generation is off in `OptiScaler.ini`, run **Configure OptiScaler** again.
 
-### DLSS Enabler and OptiScaler: one or the other
-
-DLSS Enabler includes its own build of OptiScaler (`dlss-enabler-upscaler.dll`, configured in `nvngx.ini`, with its `version.dll`
-as the loader). A separate OptiScaler beside it (`dxgi.dll`, `OptiScaler.ini`) is a second copy, and the two fight: frame
-generation can stop altogether. Rebar refuses to install or configure OptiScaler while DLSS Enabler is installed, and warns if
-both are already there. Pick one; to switch, remove the other first (DLSS Enabler has an `unins000.exe`; **Remove** takes out OptiScaler).
-
 Configure OptiScaler turns on OptiScaler's own log (`OptiScaler.log` beside `rebar.exe`), which is the file to read when frame
 generation does nothing. Without that setting OptiScaler writes no log at all.
 
-### DLSS Enabler in the launcher
+### The F9 panel with OptiScaler
 
-Under the OptiScaler row, Options > Frame generation has a DLSS Enabler row with the same controls. It edits DLSS Enabler's `nvngx.ini` (beside `rebar.exe`, the same keys as `OptiScaler.ini`) with the same lines as above (FSR frame generation in, XeFG out), and offers **1x (off) to 6x**; standalone OptiScaler offers 1x to 4x. DLSS Enabler's own OptiScaler (0.9.4) lacks XeSS' and FidelityFX's libraries, so Configure also downloads the pinned OptiScaler release and copies its `OptiScaler\` folder (libxess_fg.dll, libxell.dll, the amd_fidelityfx_* DLLs, D3D12Core) beside `rebar.exe`, and points `[Libraries] OptiDllPath` at it. For 5x and 6x it copies MFG Unlocker to `OptiScaler\plugins\MFGUnlocker.asi`. The first change keeps `nvngx.ini.before-rebar`. The row is enabled once DLSS Enabler is installed; **Get DLSS Enabler** opens its releases page, since its installer is yours to run.
-
-### The F9 panel with OptiScaler or DLSS Enabler
-
-The F9 panel shows the title's own frame rate and frame time as the headline (the graph is labelled "Real frame time"), and a badge with the generator and the pictures shown, such as `OptiScaler 4x` or `DLSS Enabler 6x`, with the total picture rate. Rebar counts the pictures from Streamline's report first. OptiScaler and DLSS Enabler make their frames below the title's Present, where that report can stay at one picture a frame, so when it does and frame generation is on, Rebar reads the swap chain's own present count (DXGI frame statistics) and shows the pictures from that. The badge carries the name of the add-on that is loaded (`OptiScaler`, or `DLSS Enabler`, which wins since it carries its own OptiScaler).
+The F9 panel shows the title's own frame rate and frame time as the headline (the graph is labelled "Real frame time"), and a badge with the generator and the pictures shown, such as `OptiScaler 4x`, with the total picture rate. Rebar counts the pictures from Streamline's report first. OptiScaler makes its frames below the title's Present, where that report can stay at one picture a frame, so when it does and frame generation is on, Rebar reads the swap chain's own present count (DXGI frame statistics) and shows the pictures from that. The badge carries the name of the add-on that is loaded (`OptiScaler`).
 
 ### If you use OptiScaler's DLSS-G output instead
 
-That is a different setup you write into `OptiScaler.ini` yourself (`FGInput = dlssg`, `FGOutput = dlssg`, `[DLSSG] InterpolationCount`): it needs the Streamline DLLs and `nvngx_dlssg.dll` in `streamline\` beside `rebar.exe`, MFG Unlocker on an RTX 20/30/40, and for 5x and 6x `dlss-enabler-headless.dll` (from DLSS Enabler's installer). The launcher still warns about a missing piece when it sees that output in the ini. Rebar's own DLSS frame generation (Frame generator DLSS and Frame generation up to 6x in F10, with OptiScaler's frame generation off) needs only Streamline and, on an RTX 20/30/40, MFG Unlocker.
+That is a different setup you write into `OptiScaler.ini` yourself (`FGInput = dlssg`, `FGOutput = dlssg`, `[DLSSG] InterpolationCount`): it needs the Streamline DLLs and `nvngx_dlssg.dll` in `streamline\` beside `rebar.exe`, MFG Unlocker on an RTX 20/30/40. The launcher still warns about a missing piece when it sees that output in the ini. Rebar's own DLSS frame generation (Frame generator DLSS and Frame generation up to 6x in F10, with OptiScaler's frame generation off) needs only Streamline and, on an RTX 20/30/40, MFG Unlocker.
 ## Trouble
 
 - **"dxgi.dll is already there and is not OptiScaler"**: another mod uses that proxy name beside
