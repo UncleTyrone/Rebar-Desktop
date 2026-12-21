@@ -191,10 +191,11 @@ function Get-OptiScalerMultiplierNote([int]$Multiplier, [string]$ExeDir = "") {
     # Enabler's dlss-enabler-headless.dll. Looks beside rebar.exe; "" when nothing is missing or unknown.
     if ($ExeDir -eq "" -or -not [IO.Directory]::Exists($ExeDir)) { return "" }
     $missing = New-Object System.Collections.Generic.List[string]
-    if (-not [IO.Directory]::Exists([IO.Path]::Combine($ExeDir, "streamline"))) { $missing.Add("a streamline\ folder with Streamline's DLLs") }
-    if ($Multiplier -gt 4 -and -not [IO.File]::Exists([IO.Path]::Combine($ExeDir, "dlss-enabler-headless.dll"))) { $missing.Add("dlss-enabler-headless.dll (from DLSS Enabler, for 5x and 6x)") }
+    $sl = [IO.Path]::Combine($ExeDir, "streamline")
+    if (-not [IO.File]::Exists([IO.Path]::Combine($sl, "sl.interposer.dll")) -or -not [IO.File]::Exists([IO.Path]::Combine($sl, "nvngx_dlssg.dll"))) { $missing.Add("Streamline's DLLs and nvngx_dlssg.dll in a streamline\ folder (Configure OptiScaler places them once Streamline is downloaded)") }
+    if ($Multiplier -gt 4 -and -not [IO.File]::Exists([IO.Path]::Combine($ExeDir, "dlss-enabler-headless.dll"))) { $missing.Add("dlss-enabler-headless.dll from DLSS Enabler (for 5x and 6x; it ships inside DLSS Enabler's installer, so Rebar cannot download it: copy it in yourself)") }
     if ($missing.Count -eq 0) { return "" }
-    "OptiScaler's DLSS-G output also needs " + ($missing -join " and ") + " beside rebar.exe; without it OptiScaler falls back to a lower multiplier."
+    "OptiScaler's DLSS-G output also needs " + ($missing -join " and ") + " beside rebar.exe; without them OptiScaler falls back to a lower multiplier."
 }
 function Set-OptiScalerForRebar([string]$IniPath, [int]$Multiplier) {
     # Writes the guide's lines into OptiScaler.ini (made when missing); the first time, the file as it
@@ -246,7 +247,7 @@ function Install-OptiScaler([string]$Source, [string]$ExeDir) {
         foreach ($item in @(Get-ChildItem -LiteralPath $from -Force)) {
             $name = $item.Name
             if ($name -ieq "OptiScaler.dll") { $name = "dxgi.dll" }
-            if ($name -match '(?i)^(setup_.*\.(bat|sh|ps1)|remove_optiscaler.*)$') { continue }   # its own setup scripts are not needed
+            if ($name -match '(?i)^(setup_.*\.(bat|sh|ps1)|remove_optiscaler.*|!! README.*)$') { continue }   # its own setup scripts are not needed
             $dest = [IO.Path]::Combine($ExeDir, $name)
             if ($item.PSIsContainer) {
                 Copy-Item -LiteralPath $item.FullName -Destination $dest -Recurse -Force
@@ -311,4 +312,121 @@ function Find-ReferenceDoc([string]$Name, [string]$AppRoot = "") {
         if ([IO.File]::Exists($p)) { return $p }
     }
     ""
+}
+
+# ---------------------------------------------------------------- OptiScaler: one-click download
+
+function Get-OptiScalerLatestAsset {
+    # The newest stable OptiScaler release's archive on github.com/optiscaler/OptiScaler: Tag, Name, Url,
+    # Size, Sha256 (GitHub's own digest of the asset, which the download is checked against). $null when
+    # the release has no archive with a digest. Throws when GitHub cannot be reached.
+    $headers = @{ "User-Agent" = (Get-RebarUpdateUserAgent); "Accept" = "application/vnd.github+json" }
+    $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/optiscaler/OptiScaler/releases/latest" -Headers $headers -TimeoutSec 20 -ErrorAction Stop
+    $tag = [string](Get-CatalogProp $rel "tag_name" "")
+    foreach ($a in @(Get-CatalogProp $rel "assets" @())) {
+        if ($null -eq $a) { continue }
+        $name = [string](Get-CatalogProp $a "name" "")
+        if ($name -notmatch '(?i)^optiscaler_[^\\/]*\.(7z|zip)$') { continue }
+        $url = [string](Get-CatalogProp $a "browser_download_url" "")
+        $size = [long](Get-CatalogProp $a "size" 0)
+        $digest = [string](Get-CatalogProp $a "digest" "")
+        if ($url -notmatch '^https://github\.com/optiscaler/OptiScaler/releases/download/' -or $size -le 0 -or $size -gt 419430400) { continue }
+        if ($digest -notmatch '(?i)^sha256:([0-9a-f]{64})$') { continue }
+        return [pscustomobject]@{ Tag = $tag; Name = $name; Url = $url; Size = $size; Sha256 = $Matches[1].ToLowerInvariant() }
+    }
+    $null
+}
+
+function Expand-OptiScalerArchive([string]$Archive, [string]$Dest) {
+    # Unpacks the release into $Dest. A .zip uses .NET; a .7z uses the tar.exe that ships with Windows 10 and
+    # 11 (libarchive reads 7z; it refuses paths that climb out of the folder). Throws with the reason.
+    [void][IO.Directory]::CreateDirectory($Dest)
+    if ($Archive -match '(?i)\.zip$') {
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [IO.Compression.ZipFile]::ExtractToDirectory($Archive, $Dest)
+        return
+    }
+    $tar = [IO.Path]::Combine([string]$env:SystemRoot, "System32\tar.exe")
+    if (-not [IO.File]::Exists($tar)) { throw "Windows' tar.exe was not found, so the .7z release cannot be unpacked. Unpack it with 7-Zip and use Install from folder." }
+    $out = & $tar -xf $Archive -C $Dest 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "tar.exe could not unpack the release (exit $LASTEXITCODE): $(([string]($out | Select-Object -First 1)).Trim())" }
+    foreach ($item in @(Get-ChildItem -LiteralPath $Dest -Recurse -Force -ErrorAction SilentlyContinue)) {
+        if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw "The release holds a link ($($item.Name)); it was not installed." }
+    }
+}
+
+function Install-OptiScalerRelease([string]$ExeDir, $Asset = $null) {
+    # Downloads the newest OptiScaler release, checks it against GitHub's SHA-256, unpacks it and installs it beside
+    # rebar.exe as Install-OptiScaler does. Returns @{ Ok; Message; Tag; Files }. Nothing is kept but what is installed.
+    $fail = { param($m) [pscustomobject]@{ Ok = $false; Message = $m; Tag = ""; Files = @() } }
+    if ($ExeDir -eq "" -or -not [IO.Directory]::Exists($ExeDir)) { return (& $fail "No rebar.exe is selected, so there is no folder to put OptiScaler in.") }
+    $work = [IO.Path]::Combine([IO.Path]::GetTempPath(), "rebar-optiscaler-dl-" + [Guid]::NewGuid().ToString("N"))
+    try {
+        if ($null -eq $Asset) {
+            try { $Asset = Get-OptiScalerLatestAsset } catch { return (& $fail "Could not reach GitHub to find OptiScaler: $($_.Exception.Message)") }
+            if ($null -eq $Asset) { return (& $fail "The latest OptiScaler release has no archive Rebar can verify. Download it yourself and use Install from folder.") }
+        }
+        [void][IO.Directory]::CreateDirectory($work)
+        $archive = [IO.Path]::Combine($work, [IO.Path]::GetFileName([string]$Asset.Name))
+        try {
+            $ProgressPreference = "SilentlyContinue"
+            Invoke-WebRequest -Uri $Asset.Url -OutFile $archive -Headers @{ "User-Agent" = (Get-RebarUpdateUserAgent) } -UseBasicParsing -TimeoutSec 1800 -ErrorAction Stop
+        } catch { return (& $fail "The OptiScaler download failed: $($_.Exception.Message)") }
+        $hash = (Get-RebarFileSha256 $archive)
+        if (-not $hash.Equals([string]$Asset.Sha256, [StringComparison]::OrdinalIgnoreCase)) { return (& $fail "The download is not the $($Asset.Tag) release GitHub lists (SHA-256 differs). Nothing was installed.") }
+        $stage = [IO.Path]::Combine($work, "unpacked")
+        try { Expand-OptiScalerArchive $archive $stage } catch { return (& $fail "$($_.Exception.Message)") }
+        $r = Install-OptiScaler $stage $ExeDir
+        if (-not $r.Ok) { return $r }
+        [pscustomobject]@{ Ok = $true; Message = "OptiScaler $($Asset.Tag) downloaded, checked and installed beside rebar.exe (OptiScaler.dll as dxgi.dll)."; Tag = [string]$Asset.Tag; Files = @($r.Files) }
+    } catch {
+        & $fail "Could not install OptiScaler: $($_.Exception.Message)"
+    } finally {
+        if ([IO.Directory]::Exists($work)) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+function Get-OptiScalerStreamlineFiles { @("sl.interposer.dll", "sl.common.dll", "sl.dlss.dll", "sl.dlss_g.dll", "sl.reflex.dll", "sl.pcl.dll", "nvngx_dlssg.dll") }
+
+function Sync-OptiScalerStreamline([string]$ExeDir, [string[]]$SourceDirs) {
+    # OptiScaler's DLSS-G output reads Streamline's DLLs and nvngx_dlssg.dll from a streamline\ folder beside it
+    # (OptiScaler.ini: 'dlssg - requires streamline dlls inside OptiScaler/streamline folder + nvngx_dlssg.dll').
+    # rebar.exe reads streamline\ beside itself too, so whatever of those files is missing there is copied in from the
+    # Streamline Rebar already downloaded (SHA-256 pinned, NVIDIA-signed), first folder that has it winning.
+    # Returns @{ Ok; Message; Missing } (Missing: the file names no source had).
+    $result = { param($ok, $m, $miss) [pscustomobject]@{ Ok = $ok; Message = $m; Missing = @($miss) } }
+    if ($ExeDir -eq "" -or -not [IO.Directory]::Exists($ExeDir)) { return (& $result $false "No rebar.exe folder." @()) }
+    $dest = [IO.Path]::Combine($ExeDir, "streamline")
+    $destFull = [IO.Path]::GetFullPath($dest).TrimEnd("\")
+    $dirs = @($SourceDirs | Where-Object { [string]$_ -ne "" -and [IO.Directory]::Exists([string]$_) -and -not [IO.Path]::GetFullPath([string]$_).TrimEnd("\").Equals($destFull, [StringComparison]::OrdinalIgnoreCase) })
+    $missing = New-Object System.Collections.Generic.List[string]
+    $copied = 0
+    try {
+        foreach ($f in @(Get-OptiScalerStreamlineFiles)) {
+            $to = [IO.Path]::Combine($dest, $f)
+            if ([IO.File]::Exists($to)) { continue }
+            $from = ""
+            foreach ($d in $dirs) { $c = [IO.Path]::Combine([string]$d, $f); if ([IO.File]::Exists($c)) { $from = $c; break } }
+            if ($from -eq "") { $missing.Add($f); continue }
+            [void][IO.Directory]::CreateDirectory($dest)
+            [IO.File]::Copy($from, $to, $true); $copied++
+        }
+    } catch { return (& $result $false "Could not copy Streamline into ${dest}: $($_.Exception.Message)" @()) }
+    if ($missing.Count -gt 0) { return (& $result $false "OptiScaler's DLSS-G output still needs these in streamline\ beside rebar.exe: $($missing -join ', '). Download Streamline (and the DLSS runtimes) first." $missing) }
+    $msg = if ($copied -gt 0) { "Streamline copied into streamline\ beside rebar.exe ($copied files), where OptiScaler looks." } else { "streamline\ beside rebar.exe already has what OptiScaler needs." }
+    & $result $true $msg @()
+}
+function Test-OptiScalerNeedsStreamline($Found) {
+    # OptiScaler beside rebar.exe, set up with its DLSS-G output (FGOutput=dlssg).
+    $null -ne $Found -and [string]$Found.OptiScaler -ne "" -and [string]$Found.Route -ne "off" -and $null -ne $Found.Ini -and [string]$Found.Ini.Output -eq "dlssg"
+}
+
+function Get-OptiScalerNeedsText($Found, [string]$ExeDir) {
+    # What OptiScaler's own setup still lacks beside rebar.exe, for the panel's note ("" when nothing).
+    # Streamline's folder when its DLSS-G output is on; DLSS Enabler's DLL for 5x and 6x.
+    if ($null -eq $Found -or [string]$Found.OptiScaler -eq "" -or $null -eq $Found.Ini) { return "" }
+    if ([string]$Found.Ini.Output -ne "dlssg") { return "" }
+    $mult = 2
+    if ([string]$Found.Ini.Interpolation -match '^\d+$') { $mult = [int]$Found.Ini.Interpolation + 1 }
+    Get-OptiScalerMultiplierNote $mult $ExeDir
 }

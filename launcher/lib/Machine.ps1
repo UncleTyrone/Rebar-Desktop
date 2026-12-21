@@ -888,7 +888,7 @@ function Add-RuntimesScriptInfo($Status, [string]$AppRoot = "") {
     $Status
 }
 
-function Get-RuntimeLaunchWarnings($Status, $LaunchEnv) {
+function Get-RuntimeLaunchWarnings($Status, $LaunchEnv, [bool]$OptiScalerDlssg = $false) {
     # The missing runtimes this launch would use (Get-RuntimeSdkStatus items + the launch's REBAR_*
     # values). Each: Item, Why (the setting that uses it). A missing runtime the settings do not use
     # is left out: FSR is not asked for when DLSS upscales.
@@ -941,6 +941,11 @@ function Get-RuntimeLaunchWarnings($Status, $LaunchEnv) {
         & $add "streamline" $whySl
     }
     if ($mfgOn) { & $add "mfg" "REBAR_MFG_UNLOCKER=$mfg" }
+    if ($OptiScalerDlssg) {
+        # OptiScaler beside rebar.exe makes the frames with its DLSS-G output (OptiScaler.ini): it loads Streamline and nvngx_dlssg.dll.
+        & $add "streamline" "OptiScaler.ini FGOutput=dlssg (OptiScaler loads Streamline for its DLSS-G output)"
+        & $add "dlss" "OptiScaler.ini FGOutput=dlssg (OptiScaler loads nvngx_dlssg.dll)"
+    }
     $out.ToArray()
 }
 

@@ -44,7 +44,10 @@ Assert-Equal "Arturs" (@(Get-OptiScalerRebarLines 6 | Where-Object { $_[1] -eq "
 $noteDir = Join-Path ([IO.Path]::GetTempPath()) ("rebar-opti-note-" + [Guid]::NewGuid().ToString("N")); [void][IO.Directory]::CreateDirectory($noteDir)
 Assert-True ((Get-OptiScalerMultiplierNote 5 $noteDir) -match "dlss-enabler-headless.dll" -and (Get-OptiScalerMultiplierNote 5 $noteDir) -match "streamline") "5x names what is missing"
 Assert-False ((Get-OptiScalerMultiplierNote 2 $noteDir) -match "dlss-enabler") "2x does not ask for DLSS Enabler"
-[void][IO.Directory]::CreateDirectory((Join-Path $noteDir "streamline")); [IO.File]::WriteAllText((Join-Path $noteDir "dlss-enabler-headless.dll"), "x")
+[void][IO.Directory]::CreateDirectory((Join-Path $noteDir "streamline"))
+Assert-True ((Get-OptiScalerMultiplierNote 2 $noteDir) -match "streamline") "an empty streamline\ folder is not enough: its files are needed"
+foreach ($n in "sl.interposer.dll", "nvngx_dlssg.dll") { [IO.File]::WriteAllText((Join-Path $noteDir "streamline\$n"), "x") }
+[IO.File]::WriteAllText((Join-Path $noteDir "dlss-enabler-headless.dll"), "x")
 Assert-Equal "" (Get-OptiScalerMultiplierNote 6 $noteDir) "with both there is nothing to say"
 Remove-Item -LiteralPath $noteDir -Recurse -Force
 Assert-Equal "5" (Read-OptiScalerIniText "[FrameGen]`nFGOutput=dlssg`n[DLSSG]`nInterpolationCount=5").Interpolation "the DLSS-G output's interpolation count is read"
@@ -95,3 +98,72 @@ Assert-Equal 0 @(Remove-MfgUnlocker $exeDir ([IO.Path]::Combine($dir, "home"))).
 $dirs = @(Get-MfgUnlockerDirs $exeDir "C:\home")
 Assert-Equal @($exeDir, [IO.Path]::Combine($exeDir, "mfg"), [IO.Path]::Combine($dir, "mfg"), "C:\home\mfg", "C:\home\mfg-unlocker") $dirs "MFG Unlocker is looked for where rebar.exe looks"
 Assert-True (@(Get-OptiScalerNames) -contains "dxgi.dll" -and @(Get-OptiScalerNames).Count -eq 9) "OptiScaler's nine proxy names, as rebar.exe has them"
+
+# One-click OptiScaler: latest release lookup, verified download, unpack, install; Streamline copied where OptiScaler looks.
+function Invoke-RestMethod {
+    param($Uri, $Headers, $TimeoutSec, $ErrorAction)
+    [pscustomobject]@{ tag_name = "v9.9.9"; draft = $false; prerelease = $false; assets = @(
+        [pscustomobject]@{ name = "Optiscaler_9.9.9-nightly.zip"; size = 100; browser_download_url = "https://evil.invalid/x.zip"; digest = "sha256:" + ("a" * 64) }
+        [pscustomobject]@{ name = "Optiscaler_9.9.9-final.zip"; size = $script:optiZipSize; browser_download_url = "https://github.com/optiscaler/OptiScaler/releases/download/v9.9.9/Optiscaler_9.9.9-final.zip"; digest = "sha256:" + $script:optiZipSha }
+    ) }
+}
+function Invoke-WebRequest {
+    param($Uri, $OutFile, $Headers, [switch]$UseBasicParsing, $TimeoutSec, $ErrorAction)
+    [IO.File]::Copy($script:optiZip, $OutFile, $true)
+}
+try {
+    $dlWork = Join-Path ([IO.Path]::GetTempPath()) ("rebar-opti-dl-" + [Guid]::NewGuid().ToString("N")); [void][IO.Directory]::CreateDirectory($dlWork)
+    $pack = Join-Path $dlWork "pack"; [void][IO.Directory]::CreateDirectory((Join-Path $pack "Licenses"))
+    [IO.File]::WriteAllText((Join-Path $pack "OptiScaler.dll"), "not a real dll")
+    [IO.File]::WriteAllText((Join-Path $pack "OptiScaler.ini"), "[FrameGen]`r`nEnabled=auto`r`n")
+    [IO.File]::WriteAllText((Join-Path $pack "setup_windows.bat"), "echo")
+    [IO.File]::WriteAllText((Join-Path $pack "!! README !!.txt"), "readme")
+    [IO.File]::WriteAllText((Join-Path $pack "Licenses\a.txt"), "gpl")
+    $script:optiZip = Join-Path $dlWork "o.zip"
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::CreateFromDirectory($pack, $script:optiZip)
+    $script:optiZipSize = ([IO.FileInfo]$script:optiZip).Length
+    $script:optiZipSha = (Get-RebarFileSha256 $script:optiZip).ToLowerInvariant()
+    $origTool = ${function:Get-AddonTool}
+    function Get-AddonTool([string]$Path) { if ([IO.Path]::GetFileName($Path) -eq "OptiScaler.dll" -and [IO.File]::Exists($Path)) { return "optiscaler" }; & $origTool $Path }
+    $asset = Get-OptiScalerLatestAsset
+    Assert-Equal "Optiscaler_9.9.9-final.zip" ([string]$asset.Name) "the stable archive with a digest is chosen, not the nightly"
+    Assert-Equal "v9.9.9" ([string]$asset.Tag) "with the release tag"
+    $dlExe = Join-Path $dlWork "exe"; [void][IO.Directory]::CreateDirectory($dlExe)
+    $r = Install-OptiScalerRelease $dlExe
+    Assert-True $r.Ok "the verified release installs: $($r.Message)"
+    Assert-True ([IO.File]::Exists((Join-Path $dlExe "dxgi.dll"))) "OptiScaler.dll becomes dxgi.dll"
+    Assert-True ([IO.File]::Exists((Join-Path $dlExe "OptiScaler.ini")) -and [IO.File]::Exists((Join-Path $dlExe "Licenses\a.txt"))) "its ini and folders come along"
+    Assert-False ([IO.File]::Exists((Join-Path $dlExe "setup_windows.bat")) -or [IO.File]::Exists((Join-Path $dlExe "!! README !!.txt"))) "its setup script and readme do not"
+    $script:optiZipSha = "b" * 64
+    $dlExe2 = Join-Path $dlWork "exe2"; [void][IO.Directory]::CreateDirectory($dlExe2)
+    $r = Install-OptiScalerRelease $dlExe2
+    Assert-True (-not $r.Ok -and $r.Message -match 'SHA-256') "a download that differs from GitHub's digest is refused"
+    Assert-False ([IO.File]::Exists((Join-Path $dlExe2 "dxgi.dll"))) "and nothing is installed"
+    Assert-False (@(Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Directory -Filter "rebar-optiscaler-dl-*" -ErrorAction SilentlyContinue).Count -gt 0) "the download folder is cleaned up"
+    Assert-True (-not (Install-OptiScalerRelease "").Ok) "no rebar.exe folder is refused"
+
+    # Streamline goes where OptiScaler looks.
+    $slSrc = Join-Path $dlWork "dlss"; [void][IO.Directory]::CreateDirectory($slSrc)
+    foreach ($n in "sl.interposer.dll", "sl.common.dll", "sl.dlss_g.dll") { [IO.File]::WriteAllText((Join-Path $slSrc $n), $n) }
+    $sync = Sync-OptiScalerStreamline $dlExe @($slSrc)
+    Assert-True (-not $sync.Ok -and @($sync.Missing) -contains "nvngx_dlssg.dll") "a source without nvngx_dlssg.dll is reported, naming it"
+    [IO.File]::WriteAllText((Join-Path $slSrc "nvngx_dlssg.dll"), "g")
+    foreach ($n in "sl.dlss.dll", "sl.reflex.dll", "sl.pcl.dll") { [IO.File]::WriteAllText((Join-Path $slSrc $n), $n) }
+    $sync = Sync-OptiScalerStreamline $dlExe @("", (Join-Path $dlWork "nowhere"), $slSrc)
+    Assert-True $sync.Ok "with everything in a source folder it is copied: $($sync.Message)"
+    Assert-True ([IO.File]::Exists((Join-Path $dlExe "streamline\sl.interposer.dll")) -and [IO.File]::Exists((Join-Path $dlExe "streamline\nvngx_dlssg.dll"))) "into streamline\ beside rebar.exe"
+    Assert-True ((Sync-OptiScalerStreamline $dlExe @()).Ok) "a second run has nothing left to do"
+    Assert-Equal "" (Get-OptiScalerMultiplierNote 4 $dlExe) "and OptiScaler's 4x needs nothing more"
+    $ds = Read-OptiScalerIniText "[FrameGen]`nEnabled=true`nFGInput=dlssg`nFGOutput=dlssg`n"
+    $foundFake = [pscustomobject]@{ OptiScaler = "x"; Route = "streamline"; Ini = $ds }
+    Assert-True (Test-OptiScalerNeedsStreamline $foundFake) "the DLSS-G output needs Streamline"
+    Assert-False (Test-OptiScalerNeedsStreamline ([pscustomobject]@{ OptiScaler = "x"; Route = "own"; Ini = (Read-OptiScalerIniText "[FrameGen]`nFGInput=fsr3`nFGOutput=fsr3`n") })) "the other outputs do not"
+    $slRows = [pscustomobject]@{ Items = @([pscustomobject]@{ Id = "streamline"; Present = $false }, [pscustomobject]@{ Id = "dlss"; Present = $false }) }
+    Assert-Equal "streamline,dlss" ((@(Get-RuntimeLaunchWarnings $slRows ([ordered]@{ REBAR_UPSCALER = "fsr"; REBAR_FRAME_GENERATOR = "fsr" }) $true) | ForEach-Object { [string]$_.Item.Id }) -join ",") "launch warns for Streamline and DLSS when OptiScaler uses the DLSS-G output"
+    Assert-Equal "" ((@(Get-RuntimeLaunchWarnings $slRows ([ordered]@{ REBAR_UPSCALER = "fsr"; REBAR_FRAME_GENERATOR = "fsr" })) | ForEach-Object { [string]$_.Item.Id }) -join ",") "and not otherwise"
+} finally {
+    Remove-Item function:Invoke-RestMethod, function:Invoke-WebRequest -ErrorAction SilentlyContinue
+    if ($null -ne $origTool) { ${function:Get-AddonTool} = $origTool }
+    if ($null -ne $dlWork -and [IO.Directory]::Exists($dlWork)) { Remove-Item -LiteralPath $dlWork -Recurse -Force -ErrorAction SilentlyContinue }
+}

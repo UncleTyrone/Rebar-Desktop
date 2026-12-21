@@ -1174,6 +1174,8 @@
                       <StackPanel Grid.Column="1">
                         <TextBlock x:Name="FrameGenOptiText" FontSize="12.5" TextWrapping="Wrap" Text="-"/>
                         <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                          <Button x:Name="FrameGenOptiDownload" Content="Download OptiScaler" Style="{StaticResource Primary}" Padding="12,0" MinHeight="30" Height="30" Margin="0,0,8,0" VerticalAlignment="Center"
+                                  ToolTip="One click: downloads the latest OptiScaler release from GitHub (checked against GitHub's SHA-256), installs it beside rebar.exe, sets up OptiScaler.ini and fetches Streamline for its DLSS-G output"/>
                           <Button x:Name="FrameGenOptiInstall" Content="Install from folder..." Padding="12,0" MinHeight="30" Height="30" VerticalAlignment="Center"
                                   ToolTip="Pick the folder an OptiScaler release unpacked to: its files are copied beside rebar.exe, OptiScaler.dll as dxgi.dll"/>
                           <ComboBox x:Name="FrameGenOptiMultiplier" MinHeight="36" Height="36" FontSize="12" MinWidth="90" Margin="8,0,0,0" VerticalAlignment="Center"
