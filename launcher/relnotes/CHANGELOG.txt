@@ -77,6 +77,7 @@ FIXED
   * The Runtimes list now shows OptiScaler, OptiScaler's streamline\ folder (Streamline plus nvngx_dlssg.dll, which its DLSS-G output loads) and DLSS Enabler (version.dll / dlss-enabler-headless.dll beside rebar.exe), each with where it is, what it costs to lack, and a button: Download or Update, Set up, or Get it. They are optional, so they are never counted as missing runtimes.
   * OptiScaler and DLSS Enabler are one or the other: DLSS Enabler includes its own OptiScaler, and a separate copy beside it made frame generation stop. Installing or configuring OptiScaler is refused while DLSS Enabler is installed, and a clash already there is flagged. Configure OptiScaler now writes OptiScaler.log (it was off, so there was no log to read), puts FGNvngxReplacement back to auto at 4x and below (an old 5x run left Arturs behind with no DLL), and sets 4x instead of 5x/6x when dlss-enabler-headless.dll is missing.
   * Removing OptiScaler no longer fails with 'Access to the path dxgi.dll is denied': a DLL the launcher (rebar.exe) has loaded is renamed aside instead of deleted, and cleaned up later.
+  * Refresh on Build & Tools no longer adds a block of extra lines under every runtime (the script's own status text, which also contradicted the row above it); it is a tooltip on the row now.
 
 REBAR V0.8.0
 

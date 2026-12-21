@@ -716,7 +716,8 @@ function Update-RuntimeSdkStatus($App, [switch]$WithScript, [switch]$Cached) {
         $lines = New-Object System.Collections.Generic.List[string]
         $lines.Add([string]$item.Note)
         if (-not $item.Present -and [string]$item.Cost -ne "") { $lines.Add("Without it: $($item.Cost)") }
-        if ($item.PSObject.Properties["Script"] -and [string]$item.Script -ne "") { $lines.Add([string]$item.Script) }
+        # get-runtimes.ps1 -Status text (Refresh): a second, often contradicting, line per runtime. Kept as a tooltip only.
+        if ($item.PSObject.Properties["Script"] -and [string]$item.Script -ne "") { $stack.ToolTip = "get-runtimes.ps1 -Status: " + [string]$item.Script }
         foreach ($text in $lines) {
             $tb = New-Object System.Windows.Controls.TextBlock
             $tb.Style = $App.Root.FindResource("Caption")
