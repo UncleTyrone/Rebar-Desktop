@@ -1653,6 +1653,7 @@ function Invoke-UiOptiScalerSetup($App, $Control, $Info, [string]$Lead = "") {
     $dlssFile = if ($mult -le 1) { "" } else { Find-UiDlssRuntime $App ([string]$found.ExeDir) }
     try { [void](Set-OptiScalerForRebar $ini $mult $dlssFile) }
     catch { Set-Status $App "Could not write ${ini}: $($_.Exception.Message)" "bad"; return }
+    try { [void](Copy-DlssBesideExe ([string]$found.ExeDir) $dlssFile) } catch { $capNote = "nvngx_dlss.dll could not be copied beside rebar.exe: $($_.Exception.Message) $capNote" }
     $warns = if ($mult -le 1) { @() } else { @(Update-UiOptiScalerPrerequisites $App ([string]$found.ExeDir) $mult) }
     if ($capNote -ne "") { $warns = @($capNote) + $warns }
     Update-RuntimeSdkStatus $App
@@ -1678,18 +1679,25 @@ function Invoke-UiEnablerSetup($App, $Control, $Info) {
     $item = $App.El.FrameGenEnablerMultiplier.SelectedItem
     $mult = if ($null -ne $item) { [int]$item.Tag } else { 2 }
     $dlssFile = if ($mult -le 1) { "" } else { Find-UiDlssRuntime $App $dir }
-    try { [void](Set-OptiScalerForRebar ([string]$en.IniPath) $mult $dlssFile) }
+    $legacyNote = ""
+    if ([bool]$en.Legacy -and $mult -gt 2) {
+        $legacyNote = "This DLSS Enabler carries OptiScaler 0.9.4, whose DLSS-G replacement makes FSR 3 frames (2x): written as 2x, not ${mult}x. 5x and 6x need a newer DLSS Enabler build."
+        $mult = 2
+    }
+    try { [void](Set-OptiScalerForRebar ([string]$en.IniPath) $mult $dlssFile -Enabler) }
     catch { Set-Status $App "Could not write $($en.IniPath): $($_.Exception.Message)" "bad"; return }
+    try { [void](Copy-DlssBesideExe $dir $dlssFile) } catch { Set-Status $App "nvngx.ini written, but nvngx_dlss.dll could not be copied beside rebar.exe: $($_.Exception.Message)" "warn"; return }
     Update-FrameGenAddonsPanel $App
     $rebarHomeDir = Get-AppOverride $App "RebarHome"
     $opti = Find-FrameGenAddons $dir $(if ($null -ne $rebarHomeDir) { [string]$rebarHomeDir } else { "" })
     $warns = New-Object System.Collections.Generic.List[string]
     if ([string]$opti.OptiScaler -ne "") { $warns.Add("A separate OptiScaler (dxgi.dll) is installed beside DLSS Enabler too: remove it, the two fight.") }
     if ($mult -gt 1 -and $dlssFile -eq "") { $warns.Add("nvngx_dlss.dll is not downloaded yet, so DLSS cannot be used: it is downloading now; click Configure again when it finishes.") }
+    if ($legacyNote -ne "") { $warns.Add($legacyNote) }
     if ($mult -gt 4 -and -not [bool]$en.Headless) { $warns.Add("${mult}x needs dlss-enabler-headless.dll beside rebar.exe, which is not there: reinstall DLSS Enabler or pick 4x or less.") }
     if ($mult -le 1) { Set-Status $App "DLSS Enabler's nvngx.ini: frame generation turned off (1x). $($warns -join ' ')".Trim() $(if ($warns.Count -gt 0) { "warn" } else { "ok" }); return }
     if ($warns.Count -gt 0) { Set-Status $App "nvngx.ini set up for rebar (${mult}x). $($warns -join ' ')" "warn"; return }
-    Set-Status $App "DLSS Enabler's nvngx.ini set up for rebar: DLSS-G's inputs and frames, ${mult}x. Restart the game for it to apply." "ok"
+    Set-Status $App "DLSS Enabler's nvngx.ini set up for rebar: Enabler's DLSS-G makes the frames, OptiScaler's own output off (nofg), ${mult}x. Restart the game for it to apply." "ok"
 }
 
 function Invoke-UiEnablerPage($App, $Control, $Info) {

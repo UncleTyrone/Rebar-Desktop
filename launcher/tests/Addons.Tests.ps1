@@ -253,3 +253,41 @@ try {
     $t2 = Set-OptiScalerForRebar $ini 3 ""
     Assert-True ($t2 -match [regex]::Escape($dlss)) "a later setup with no path found keeps the one written"
 } finally { Remove-Item -LiteralPath $dlDir -Recurse -Force -ErrorAction SilentlyContinue }
+
+# DLSS Enabler bundles OptiScaler 0.9.4: no dlssg output, no Arturs. Its ini gets the lines that version reads.
+$lgDir = Join-Path ([IO.Path]::GetTempPath()) ("rebar-lg-" + [Guid]::NewGuid().ToString("N")); [void][IO.Directory]::CreateDirectory($lgDir)
+try {
+    $old094 = "[Upscalers]`r`nDx12Upscaler=auto`r`n[FrameGen]`r`n; nofg, dlssg, nukems, fsrfg, upscaler, fsrfg30 - Default (auto) is nofg`r`nEnabled=auto`r`nFGInput=auto`r`n; nofg, fsrfg, xefg, nukems`r`nFGOutput=auto`r`n[XeFG]`r`nInterpolationCount=auto`r`n"
+    Assert-True (Test-OptiScalerLegacyIni $old094) "an ini without FGNvngxReplacement is 0.9.4's"
+    Assert-False (Test-OptiScalerLegacyIni "[FrameGen]`r`nFGNvngxReplacement=auto`r`n") "an ini with it is newer"
+    $ini = Join-Path $lgDir "nvngx.ini"; [IO.File]::WriteAllText($ini, $old094)
+    # What an earlier Rebar wrote: the newer lines.
+    [IO.File]::WriteAllText("$ini.before-rebar", $old094)
+    $wrong = Set-IniKeyText (Set-IniKeyText (Set-IniKeyText $old094 "FrameGen" "FGOutput" "dlssg") "FrameGen" "FGNvngxReplacement" "Arturs") "DLSSG" "InterpolationCount" "5"
+    [IO.File]::WriteAllText($ini, $wrong)
+    $t = Set-OptiScalerForRebar $ini 6 "" -Enabler
+    Assert-True ($t -match '(?m)^FGOutput = nofg') "under DLSS Enabler OptiScaler's own output is off (nofg), not the dlssg it would read as nothing"
+    Assert-True ($t -match '(?m)^FGInput = nukems') "0.9.4's input for Enabler's own DLSS-G is Nukem's DLSSG"
+    Assert-True ($t -notmatch 'FGNvngxReplacement\s*=' -and $t -notmatch '(?m)^\[DLSSG\]') "the keys 0.9.4 does not know are taken out again"
+    Assert-True ($t -match '(?m)^Enabled = true') "frame generation is on"
+    $off = Set-OptiScalerForRebar $ini 1 ""
+    Assert-True ($off -match '(?m)^Enabled = false') "1x turns it off"
+    $x2 = Remove-IniKeyText "[A]`nk=1`n`n[B]`nz=2`n" "A" "k"
+    Assert-True ($x2 -notmatch '\[A\]' -and $x2 -match '\[B\]') "a section left empty goes with its last key"
+    # nvngx_dlss.dll is copied beside rebar.exe from Rebar's folder.
+    $src = Join-Path $lgDir "src"; $exe = Join-Path $lgDir "exe"; [void][IO.Directory]::CreateDirectory($src); [void][IO.Directory]::CreateDirectory($exe)
+    [IO.File]::WriteAllText((Join-Path $src "nvngx_dlss.dll"), "dlss"); [IO.File]::WriteAllText((Join-Path $src "nvngx_dlssd.dll"), "rr")
+    $copied = @(Copy-DlssBesideExe $exe (Join-Path $src "nvngx_dlss.dll"))
+    Assert-Equal 2 $copied.Count "nvngx_dlss.dll and nvngx_dlssd.dll are copied beside rebar.exe"
+    Assert-True ([IO.File]::Exists((Join-Path $exe "nvngx_dlss.dll"))) "the copy is there"
+} finally { Remove-Item -LiteralPath $lgDir -Recurse -Force -ErrorAction SilentlyContinue }
+
+# A newer DLSS Enabler: nvngx input, own output off, Arturs from 3x.
+$nwDir = Join-Path ([IO.Path]::GetTempPath()) ("rebar-nw-" + [Guid]::NewGuid().ToString("N")); [void][IO.Directory]::CreateDirectory($nwDir)
+try {
+    $ini = Join-Path $nwDir "nvngx.ini"; [IO.File]::WriteAllText($ini, "[FrameGen]`r`nFGNvngxReplacement=auto`r`nFGInput=auto`r`n")
+    $t = Set-OptiScalerForRebar $ini 6 "" -Enabler
+    Assert-True ($t -match '(?m)^FGInput = nvngxfg' -and $t -match '(?m)^FGOutput = nofg' -and $t -match '(?m)^FGNvngxReplacement = Arturs' -and $t -match '(?m)^InterpolationCount = 5') "6x: nvngx input, output nofg, Arturs, count 5"
+    $t = Set-OptiScalerForRebar $ini 2 "" -Enabler
+    Assert-True ($t -match '(?m)^FGNvngxReplacement = auto' -and $t -match '(?m)^InterpolationCount = 1') "2x leaves the replacement on auto"
+} finally { Remove-Item -LiteralPath $nwDir -Recurse -Force -ErrorAction SilentlyContinue }

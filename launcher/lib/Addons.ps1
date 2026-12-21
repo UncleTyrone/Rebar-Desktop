@@ -188,6 +188,73 @@ function Get-OptiScalerRebarLines([int]$Multiplier) {
     $lines
 }
 
+function Test-OptiScalerLegacyIni([string]$Text) {
+    # An ini of OptiScaler 0.9.4 and older (the one DLSS Enabler bundles): it has no FGNvngxReplacement key and its
+    # FGOutput takes only nofg, fsrfg, xefg and nukems (no dlssg), so the newer lines would switch frame generation off.
+    $Text -match '(?im)^\s*\[FrameGen\]' -and $Text -notmatch '(?im)^\s*;?\s*FGNvngxReplacement\b'
+}
+
+function Get-OptiScalerLegacyLines([int]$Multiplier) {
+    # 0.9.4 under DLSS Enabler: the frames are made by Enabler's own DLSS-G replacement (nvngx-wrapper with
+    # dlssg-to-fsr3, 2x) below Streamline, so OptiScaler's input is Nukem's DLSSG and its own output is off (nofg).
+    if ($Multiplier -le 1) { return , @("FrameGen", "Enabled", "false") }
+    @(
+        , @("Upscalers", "Dx12Upscaler", "dlss")
+        , @("FrameGen", "Enabled", "true")
+        , @("FrameGen", "FGInput", "nukems")
+        , @("FrameGen", "FGOutput", "nofg")
+        , @("DLSS", "RenderPresetOverride", "auto")
+        , @("Log", "LogToFile", "true")
+        , @("Log", "LogLevel", "2")
+    )
+}
+
+function Get-EnablerIniLines([int]$Multiplier) {
+    # Newer DLSS Enabler builds: its DLSS-G replacement (Arturs, FSR 3 MFG up to 6x) makes the frames below Streamline, so
+    # OptiScaler's input is the nvngx one (nvngxfg) and its own output is off (nofg).
+    if ($Multiplier -le 1) { return , @("FrameGen", "Enabled", "false") }
+    $m = [Math]::Min([Math]::Max($Multiplier, 2), 6)
+    @(
+        , @("Upscalers", "Dx12Upscaler", "dlss")
+        , @("FrameGen", "Enabled", "true")
+        , @("FrameGen", "FGInput", "nvngxfg")
+        , @("FrameGen", "FGOutput", "nofg")
+        , @("FrameGen", "FGNvngxReplacement", $(if ($m -gt 2) { "Arturs" } else { "auto" }))
+        , @("DLSSG", "InterpolationCount", ($m - 1))
+        , @("DLSS", "RenderPresetOverride", "auto")
+        , @("Log", "LogToFile", "true")
+        , @("Log", "LogLevel", "2")
+    )
+}
+
+function Remove-IniKeyText([string]$Text, [string]$Section, [string]$Key) {
+    # $Text without the Key line of Section (and the section itself when that leaves it empty, as when Rebar added it).
+    $nl = if ($Text.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $lines = New-Object System.Collections.Generic.List[string]
+    foreach ($l in @(($Text -replace "`r`n", "`n").TrimEnd("`n") -split "`n")) { $lines.Add($l) }
+    $head = -1; $hit = -1; $end = $lines.Count
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        $t = $lines[$i].Trim()
+        if ($t.StartsWith("[")) {
+            if ($hit -ge 0) { $end = $i; break }
+            $head = if ((($t.Substring(1) -split '\]', 2)[0]).Trim() -ieq $Section) { $i } else { -1 }
+            continue
+        }
+        if ($head -ge 0 -and $hit -lt 0 -and -not $t.StartsWith(";") -and -not $t.StartsWith("#")) {
+            $at = $t.IndexOf("=")
+            if ($at -ge 1 -and $t.Substring(0, $at).Trim() -ieq $Key) { $hit = $i }
+        }
+    }
+    if ($hit -lt 0) { return $Text }
+    $lines.RemoveAt($hit); $end--
+    $empty = $true
+    for ($j = $head + 1; $j -lt $end; $j++) { if ($lines[$j].Trim() -ne "") { $empty = $false; break } }
+    if ($empty) {
+        $lines.RemoveRange($head, $end - $head)
+        while ($head -gt 0 -and $head -le $lines.Count -and $lines[$head - 1].Trim() -eq "" -and ($head -eq $lines.Count -or $lines[$head].Trim().StartsWith("["))) { $lines.RemoveAt($head - 1); $head-- }
+    }
+    ($lines -join $nl) + $nl
+}
 function Get-FrameGenIniLines([int]$Multiplier) {
     # The lines for the multiplier shown in the panels: 1x is frame generation off (Enabled=false, the rest of the file
     # stays); 2x to 6x are Get-OptiScalerRebarLines.
@@ -200,6 +267,7 @@ function Get-FrameGenMultiplierFromIni($Ini, [int]$Max = 6) {
     # 0 when it says nothing about frame generation yet.
     if ($null -eq $Ini) { return 0 }
     if ([string]$Ini.Enabled -eq "false" -or [string]$Ini.Enabled -eq "0") { return 1 }
+    if ([string]$Ini.Input -eq "nukems" -or [string]$Ini.Output -eq "nukems") { return 2 }
     if ([string]$Ini.Interpolation -match '^\d+$') { return [Math]::Min([int]$Ini.Interpolation + 1, $Max) }
     0
 }
@@ -207,7 +275,7 @@ function Get-FrameGenMultiplierFromIni($Ini, [int]$Max = 6) {
 function Get-DlssEnablerState([string]$ExeDir) {
     # DLSS Enabler beside rebar.exe and its nvngx.ini (the same settings as OptiScaler.ini: it carries OptiScaler).
     # Returns @{ Installed; Version; IniPath; Ini; Multiplier (0 unset, 1 off, 2..6); Headless; Text }.
-    $r = [ordered]@{ Installed = $false; Version = ""; IniPath = ""; Ini = $null; Multiplier = 0; Headless = $false; Text = "" }
+    $r = [ordered]@{ Installed = $false; Version = ""; IniPath = ""; Ini = $null; Multiplier = 0; Headless = $false; Legacy = $false; Text = "" }
     $en = Find-DlssEnabler $ExeDir
     if (-not [bool]$en.Installed) {
         $r.Text = "Not installed beside rebar.exe. DLSS Enabler includes its own OptiScaler and goes up to 6x; install it OR OptiScaler, never both."
@@ -219,6 +287,8 @@ function Get-DlssEnablerState([string]$ExeDir) {
     $r.IniPath = [IO.Path]::Combine($ExeDir, "nvngx.ini")
     if ([IO.File]::Exists($r.IniPath)) {
         try { $r.Ini = Read-OptiScalerIniText ([IO.File]::ReadAllText($r.IniPath)) } catch { }
+        $orig = if ([IO.File]::Exists("$($r.IniPath).before-rebar")) { "$($r.IniPath).before-rebar" } else { $r.IniPath }
+        try { $r.Legacy = [bool](Test-OptiScalerLegacyIni ([IO.File]::ReadAllText($orig))) } catch { }
     }
     $r.Multiplier = Get-FrameGenMultiplierFromIni $r.Ini 6
     $v = if ($r.Version -ne "") { " $($r.Version)" } else { "" }
@@ -226,7 +296,8 @@ function Get-DlssEnablerState([string]$ExeDir) {
         elseif ($r.Multiplier -ge 2) { "nvngx.ini sets frame generation to $($r.Multiplier)x (FGInput=$($r.Ini.Input), FGOutput=$($r.Ini.Output))" }
         elseif ([IO.File]::Exists($r.IniPath)) { "nvngx.ini does not set up frame generation yet: click Configure DLSS Enabler" }
         else { "nvngx.ini was not found beside rebar.exe: click Configure DLSS Enabler to create it" }
-    $r.Text = "Installed$v ($ExeDir). $what."
+    $old = if ($r.Legacy) { " This build's OptiScaler is 0.9.4: its own DLSS-G replacement makes FSR 3 frames, 2x (more needs a newer DLSS Enabler)." } else { "" }
+    $r.Text = "Installed$v ($ExeDir). $what.$old"
     [pscustomobject]$r
 }
 
@@ -242,14 +313,25 @@ function Get-OptiScalerMultiplierNote([int]$Multiplier, [string]$ExeDir = "") {
     if ($missing.Count -eq 0) { return "" }
     "OptiScaler's DLSS-G output also needs " + ($missing -join " and ") + " beside rebar.exe; without them OptiScaler falls back to a lower multiplier."
 }
-function Set-OptiScalerForRebar([string]$IniPath, [int]$Multiplier, [string]$DlssPath = "") {
+function Set-OptiScalerForRebar([string]$IniPath, [int]$Multiplier, [string]$DlssPath = "", [switch]$Enabler) {
     # Writes the guide's lines into OptiScaler.ini (made when missing); the first time, the file as it
     # was is kept beside it as OptiScaler.ini.before-rebar. Returns the new text.
     $text = if ([IO.File]::Exists($IniPath)) { [IO.File]::ReadAllText($IniPath) } else { "" }
     $backup = "$IniPath.before-rebar"
     if ($text -ne "" -and -not [IO.File]::Exists($backup)) { [IO.File]::WriteAllText($backup, $text, (New-Object System.Text.UTF8Encoding $false)) }
     $new = $text
-    foreach ($l in @(Get-FrameGenIniLines $Multiplier)) { $new = Set-IniKeyText $new $l[0] $l[1] $l[2] }
+    # DLSS Enabler's nvngx.ini is OptiScaler 0.9.4's: it has no dlssg output, no Arturs and no [DLSSG] section.
+    $legacy = Test-OptiScalerLegacyIni $(if ([IO.File]::Exists($backup)) { [IO.File]::ReadAllText($backup) } else { $text })
+    if ($legacy) {
+        $new = Remove-IniKeyText $new "FrameGen" "FGNvngxReplacement"
+        $new = Remove-IniKeyText $new "DLSSG" "InterpolationCount"
+        $lines = @(Get-OptiScalerLegacyLines $Multiplier)
+    } elseif ($Enabler) {
+        $lines = @(Get-EnablerIniLines $Multiplier)
+    } else {
+        $lines = @(Get-FrameGenIniLines $Multiplier)
+    }
+    foreach ($l in $lines) { $new = Set-IniKeyText $new $l[0] $l[1] $l[2] }
     # OptiScaler looks for nvngx_dlss.dll beside rebar.exe only; Rebar keeps its copy in %LOCALAPPDATA%\rebar\dlss, so
     # without this line it says "nvngx_dlss.dll not found, DLSS disabled" and falls back to XeSS.
     if ($DlssPath -ne "" -and [IO.File]::Exists($DlssPath)) { $new = Set-IniKeyText $new "Libraries" "NvngxDlssPath" $DlssPath }
@@ -285,6 +367,19 @@ function Copy-AddonFile([string]$From, [string]$To) {
     if ([IO.File]::Exists($old)) { try { [IO.File]::Delete($old) } catch { throw "Could not replace $([IO.Path]::GetFileName($To)): it is in use and an older copy is stuck too. Close the game and rebar.exe, then try again." } }
     [IO.File]::Move($To, $old)
     [IO.File]::Copy($From, $To, $true)
+}
+
+function Copy-DlssBesideExe([string]$ExeDir, [string]$DlssPath) {
+    # OptiScaler and DLSS Enabler look for nvngx_dlss.dll (and nvngx_dlssd.dll, Ray Reconstruction) beside rebar.exe,
+    # where Rebar's own downloads are not: copies what Rebar has (from the folder of $DlssPath) in. Returns the names copied.
+    $done = New-Object System.Collections.Generic.List[string]
+    if ($DlssPath -eq "" -or -not [IO.File]::Exists($DlssPath)) { return $done.ToArray() }
+    $src = [IO.Path]::GetDirectoryName($DlssPath)
+    foreach ($n in "nvngx_dlss.dll", "nvngx_dlssd.dll") {
+        $from = [IO.Path]::Combine($src, $n); $to = [IO.Path]::Combine($ExeDir, $n)
+        if ([IO.File]::Exists($from) -and $from -ne $to) { Copy-AddonFile $from $to; $done.Add($n) }
+    }
+    $done.ToArray()
 }
 
 function Copy-AddonTree([string]$From, [string]$To) {
