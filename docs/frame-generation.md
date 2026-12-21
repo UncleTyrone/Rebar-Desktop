@@ -103,7 +103,7 @@ generation does nothing. Without that setting OptiScaler writes no log at all.
 
 ### The F9 panel with OptiScaler
 
-The F9 panel shows the title's own frame rate and frame time as the headline (the graph is labelled "Real frame time"), and a badge with the generator and the pictures shown, such as `OptiScaler 4x`, with the total picture rate. Rebar counts the pictures from Streamline's report first. OptiScaler makes its frames below the title's Present, where that report can stay at one picture a frame, so when it does and frame generation is on, Rebar reads the swap chain's own present count (DXGI frame statistics) and shows the pictures from that. The badge carries the name of the add-on that is loaded (`OptiScaler`).
+The F9 panel shows the title's own frame rate and frame time as the headline (the graph is labelled "Real frame time": it counts only the frames the game renders), and a badge with the generator and the pictures shown, such as `OptiScaler 4x` or `FSR 2x`, with the total picture rate (real plus generated). With OptiScaler beside `rebar.exe` its XeFG makes frames below the title's Present, so Rebar reads the swap chain's own present count (DXGI frame statistics) and shows the pictures from that: 2x to 4x with XeFG, and 5x and 6x with MFG Unlocker loaded as its plugin. When the swap chain shows no more pictures than Rebar's own FSR frame generation made (2x), the badge keeps the name `FSR`; when it shows more, it reads `OptiScaler`. This also works when Rebar's own frame generation is off and OptiScaler runs on its own inputs. A count that does not move, or one picture a frame, shows no badge.
 
 ## Trouble
 

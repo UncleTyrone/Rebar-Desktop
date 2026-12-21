@@ -96,9 +96,11 @@ pub(crate) fn presented_more(n: u64) {
 static NATIVE_COUNT: AtomicU32 = AtomicU32::new(0);
 
 /// Whether a present should read the swap chain's count: the panel shows and
-/// frame generation is asked for.
+/// frames are generated, by the layer or by OptiScaler beside it (which makes
+/// its frames below the title's Present, with the layer's own generator on or
+/// off).
 pub(crate) fn wants_present_count() -> bool {
-    panel_open() && crate::dlssfg::generated_each() > 0
+    panel_open() && (crate::dlssfg::generated_each() > 0 || !sampler::addon().is_empty())
 }
 
 /// The swap chain's present count as read after a present.
@@ -645,7 +647,7 @@ mod sampler {
     /// OptiScaler beside the title, which makes frames of its own: found
     /// once, as it is loaded with the process.
     #[cfg(windows)]
-    fn addon() -> &'static str {
+    pub(super) fn addon() -> &'static str {
         use windows_sys::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW};
         fn loaded(name: &str) -> *mut std::ffi::c_void {
             let wide: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
@@ -673,7 +675,7 @@ mod sampler {
         })
     }
     #[cfg(not(windows))]
-    fn addon() -> &'static str {
+    pub(super) fn addon() -> &'static str {
         ""
     }
 
@@ -687,21 +689,29 @@ mod sampler {
             }
         }
 
+        /// Frames are made: by the layer, or by OptiScaler beside the
+        /// title (the layer's FSR frame generation at 2x feeding its XeFG,
+        /// up to 6x with MFG Unlocker as its plugin, or its own inputs).
         fn on(self) -> bool {
-            self.each > 0 || self.xess.is_some()
+            self.each > 0 || self.xess.is_some() || !self.addon.is_empty()
         }
 
-        /// What presents the frames: XeSS's proxy swap chain, else the
-        /// generator that runs (a stopped one may still own frames in
-        /// flight: then it has no name).
+        /// What presents the frames the layer counts: XeSS's proxy swap
+        /// chain, else the generator that runs (a stopped one may still own
+        /// frames in flight: then it has no name).
         fn backend(self) -> &'static str {
             if self.xess.is_some() {
                 "XeSS"
-            } else if self.addon != "" && self.each > 0 && self.running != Some(crate::dlssfg::Generator::Fsr) {
-                self.addon
             } else {
                 self.running.map_or("", crate::dlssfg::Generator::name)
             }
+        }
+
+        /// What presents the pictures the swap chain counts: OptiScaler when
+        /// it is loaded (it makes frames below the title's Present), else
+        /// the same as [`Self::backend`].
+        fn native_backend(self) -> &'static str {
+            if self.addon.is_empty() { self.backend() } else { self.addon }
         }
     }
 
@@ -752,21 +762,30 @@ mod sampler {
                 let rate = (c1 - c0) as f64 / t1.duration_since(t0).as_secs_f64();
                 frame_generation(fg.backend(), rate * f64::from(fg.xess.unwrap_or(1)), title)
             });
-            // OptiScaler makes the frames below the title's
-            // Present, where Streamline's count can stay at one picture a frame:
-            // the swap chain's own present count then still shows them.
-            counted.or_else(|| self.native_generated(fg, title))
+            // OptiScaler makes frames below the title's Present (its XeFG
+            // behind the layer's FSR at 2x, up to 6x with MFG Unlocker), where
+            // the layer's own count stops at what it made itself: the swap
+            // chain's present count shows every picture. With OptiScaler it
+            // wins when it shows more than the layer counted (else the
+            // layer's generator made them and keeps its name); otherwise it
+            // is the fallback for a count that shows nothing.
+            let native = self.native_generated(fg, title);
+            match (counted, native) {
+                (Some(c), Some(n)) if !fg.addon.is_empty() && n.ratio > c.ratio + 0.5 => Some(n),
+                (Some(c), _) => Some(c),
+                (None, n) => n,
+            }
         }
 
         fn native_generated(&self, fg: FrameGen, title: f64) -> Option<FrameGeneration> {
             let &(t0, c0) = self.native.front()?;
             let &(t1, c1) = self.native.back()?;
-            if fg.xess.is_some() || fg.each == 0 || t1 <= t0 {
+            if fg.xess.is_some() || t1 <= t0 {
                 return None;
             }
             let rate = f64::from(c1.wrapping_sub(c0)) / t1.duration_since(t0).as_secs_f64();
             // Counts that did not move were never read: not a picture rate.
-            (c1 != c0).then(|| frame_generation(fg.backend(), rate, title)).flatten()
+            (c1 != c0).then(|| frame_generation(fg.native_backend(), rate, title)).flatten()
         }
 
         fn view(&self) -> PerfView {
@@ -973,20 +992,53 @@ mod sampler {
             let view = s.view_with(proxy, None);
             assert_eq!(view.fps, Some(100.0));
             assert_eq!(view.frame_generation, Some(FrameGeneration { backend: "OptiScaler".into(), fps: 400.0, ratio: 4.0 }));
-            // Streamline's own count wins when it already shows the frames.
-            s.presents[1].1 = 1300;
-            let counted = s.view_with(proxy, None).frame_generation.unwrap();
-            assert_eq!((counted.ratio, counted.backend.as_str()), (3.0, "OptiScaler"));
-            // A count that never moved is not a rate, and nothing asked: no frames.
-            s.presents[1].1 = 1100;
+            // A count that never moved is not a rate: no frames.
             s.native.clear();
             s.native.extend([(at, 7), (at + Duration::from_secs(1), 7)]);
             assert!(s.view_with(proxy, None).frame_generation.is_none());
-            assert!(s.view_with(FrameGen { each: 0, ..proxy }, None).frame_generation.is_none());
-            // FSR keeps its own name.
-            let fsr = FrameGen { each: 2, running: Some(Generator::Fsr), addon: "OptiScaler", ..off };
-            s.presents[1].1 = 1200;
-            assert_eq!(s.view_with(fsr, None).frame_generation.unwrap().backend, "FSR");
+            // Without OptiScaler the swap chain's count is only the fallback, with the generator's name.
+            let bare = FrameGen { addon: "", ..proxy };
+            s.native.clear();
+            s.native.extend([(at, 0), (at + Duration::from_secs(1), 400)]);
+            assert_eq!(s.view_with(bare, None).frame_generation, Some(FrameGeneration { backend: "DLSS".into(), fps: 400.0, ratio: 4.0 }));
+        }
+
+        #[test]
+        fn optiscalers_xefg_behind_fsr_shows_real_and_generated_up_to_6x() {
+            // The setup: the layer's FSR frame generation at 2x feeds OptiScaler's XeFG, which makes the multiplier.
+            let at = Instant::now();
+            let one = Duration::from_secs(1);
+            let off = FrameGen::default();
+            let fsr = FrameGen { each: 1, running: Some(Generator::Fsr), addon: "OptiScaler", ..off };
+            let mut s = Sampler::new(Size::Full as u32, at);
+            s.minute.extend([10.0; 100]); // 100 real frames a second
+            // 2x: the layer counts two pictures a frame and so does the swap chain: the layer's generator made them.
+            s.presents.extend([(at, 0), (at + one, 200)]);
+            s.native.extend([(at, 0), (at + one, 200)]);
+            let view = s.view_with(fsr, None);
+            assert_eq!(view.fps, Some(100.0));
+            assert_eq!(view.frame_generation, Some(FrameGeneration { backend: "FSR".into(), fps: 200.0, ratio: 2.0 }));
+            // 3x, 4x, then 5x and 6x with the MFG Unlocker plugin: the swap chain shows what XeFG added.
+            for times in [3u32, 4, 5, 6] {
+                s.native.clear();
+                s.native.extend([(at, 0), (at + one, 100 * times)]);
+                let fg = s.view_with(fsr, None).frame_generation.unwrap();
+                assert_eq!((fg.backend.as_str(), fg.ratio, fg.fps), ("OptiScaler", times as f32, (100 * times) as f32), "{times}x");
+            }
+            // The layer's generator off (OptiScaler on its own inputs): the swap chain is all there is.
+            let own = FrameGen { each: 0, running: None, addon: "OptiScaler", ..off };
+            s.presents.clear();
+            s.presents.extend([(at, 0), (at + one, 100)]);
+            let fg = s.view_with(own, None).frame_generation.unwrap();
+            assert_eq!((fg.backend.as_str(), fg.ratio), ("OptiScaler", 6.0));
+            // Nothing generated: one picture a frame is not frame generation.
+            s.native.clear();
+            s.native.extend([(at, 0), (at + one, 100)]);
+            assert!(s.view_with(own, None).frame_generation.is_none());
+            // No OptiScaler and nothing asked: nothing to show.
+            s.native.clear();
+            s.native.extend([(at, 0), (at + one, 600)]);
+            assert!(s.view_with(off, None).frame_generation.is_none());
         }
 
         #[test]
