@@ -701,7 +701,8 @@ $env:REBAR_LAUNCHER_RUNTIMES_SCRIPT = $rtFakeScript
 try {
     Update-RuntimeSdkStatus $app
     $missingIds = @(Get-RuntimeFetchIds $app.RuntimeSdks)
-    $rowButtons = @($e.RuntimeRows.Children | ForEach-Object { $_.Children } | Where-Object { $_ -is [System.Windows.Controls.Button] })
+    $rowButtons = @($e.RuntimeRows.Children | ForEach-Object { $_.Children } | Where-Object { $_ -is [System.Windows.Controls.Button] -and @("optiscaler-download", "optiscaler-streamline", "dlss-enabler-page") -notcontains [string]$_.Tag })
+    Assert-Equal 3 @($e.RuntimeRows.Children | ForEach-Object { $_.Children } | Where-Object { $_ -is [System.Windows.Controls.Button] -and @("optiscaler-download", "optiscaler-streamline", "dlss-enabler-page") -contains [string]$_.Tag }).Count "the OptiScaler, its streamline folder and DLSS Enabler rows each have their action button"
     Assert-Equal "Visible" ([string]$e.RuntimeSdkFetch.Visibility) "with get-runtimes.ps1 the panel offers Fetch missing"
     Assert-Equal $missingIds.Count $rowButtons.Count "each missing runtime that can be fetched has its own Fetch button ($($missingIds -join ', '))"
     Assert-Equal ($missingIds.Count -gt 0) ([bool]$e.RuntimeSdkFetch.IsEnabled) "Fetch missing is enabled exactly when something can be fetched"
