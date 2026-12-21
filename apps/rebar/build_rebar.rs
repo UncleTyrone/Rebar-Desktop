@@ -25,6 +25,7 @@ const REFERENCE: &[(&str, &str)] = &[
         "reference/environment-variables.md",
     ),
     ("docs/frame-warp.md", "reference/frame-warp.md"),
+    ("docs/frame-generation.md", "reference/frame-generation.md"),
 ];
 /// Whole folders of reference files packed under `reference/`.
 const REFERENCE_DIRS: &[(&str, &str, &[&str])] = &[("docs/launchers", "reference", &["bat", "md"])];

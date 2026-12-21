@@ -232,3 +232,10 @@ try {
 } finally {
     $env:REBAR_LAUNCHER_REFERENCE = $envKeep
 }
+
+# The Setup guide button opens frame-generation.md: it must exist, and be packed into rebar.exe's reference files
+$guide = Find-ReferenceDoc "frame-generation.md"
+Assert-True ($guide -ne "" -and [IO.File]::Exists($guide)) "the frame generation setup guide exists"
+Assert-True (([IO.File]::ReadAllText($guide)) -match 'OptiScaler') "and covers OptiScaler"
+$packList = [IO.File]::ReadAllText([IO.Path]::GetFullPath([IO.Path]::Combine((Get-LauncherDir), "..\apps\rebar\build_rebar.rs")))
+Assert-True ($packList.Contains('"docs/frame-generation.md"')) "and rebar.exe packs it with the other reference files"
