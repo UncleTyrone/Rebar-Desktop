@@ -1697,7 +1697,7 @@ function Invoke-UiEnablerSetup($App, $Control, $Info) {
     if ($mult -gt 4 -and -not [bool]$en.Headless) { $warns.Add("${mult}x needs dlss-enabler-headless.dll beside rebar.exe, which is not there: reinstall DLSS Enabler or pick 4x or less.") }
     if ($mult -le 1) { Set-Status $App "DLSS Enabler's nvngx.ini: frame generation turned off (1x). $($warns -join ' ')".Trim() $(if ($warns.Count -gt 0) { "warn" } else { "ok" }); return }
     if ($warns.Count -gt 0) { Set-Status $App "nvngx.ini set up for rebar (${mult}x). $($warns -join ' ')" "warn"; return }
-    Set-Status $App "DLSS Enabler's nvngx.ini set up for rebar: Enabler's DLSS-G makes the frames, OptiScaler's own output off (nofg), ${mult}x. Restart the game for it to apply." "ok"
+    Set-Status $App "DLSS Enabler's nvngx.ini set up for rebar: DLSS-G through Streamline in, Nukem's DLSSG out, ${mult}x. Restart the game for it to apply." "ok"
 }
 
 function Invoke-UiEnablerPage($App, $Control, $Info) {

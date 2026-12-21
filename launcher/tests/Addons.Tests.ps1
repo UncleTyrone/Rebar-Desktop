@@ -266,8 +266,8 @@ try {
     $wrong = Set-IniKeyText (Set-IniKeyText (Set-IniKeyText $old094 "FrameGen" "FGOutput" "dlssg") "FrameGen" "FGNvngxReplacement" "Arturs") "DLSSG" "InterpolationCount" "5"
     [IO.File]::WriteAllText($ini, $wrong)
     $t = Set-OptiScalerForRebar $ini 6 "" -Enabler
-    Assert-True ($t -match '(?m)^FGOutput = nofg') "under DLSS Enabler OptiScaler's own output is off (nofg), not the dlssg it would read as nothing"
-    Assert-True ($t -match '(?m)^FGInput = nukems') "0.9.4's input for Enabler's own DLSS-G is Nukem's DLSSG"
+    Assert-True ($t -match '(?m)^FGOutput = nukems') "0.9.4's output is Nukem's DLSSG, not the dlssg it would read as nothing"
+    Assert-True ($t -match '(?m)^FGInput = dlssg') "with DLSS-G through Streamline as the input"
     Assert-True ($t -notmatch 'FGNvngxReplacement\s*=' -and $t -notmatch '(?m)^\[DLSSG\]') "the keys 0.9.4 does not know are taken out again"
     Assert-True ($t -match '(?m)^Enabled = true') "frame generation is on"
     $off = Set-OptiScalerForRebar $ini 1 ""

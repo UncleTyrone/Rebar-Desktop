@@ -195,14 +195,14 @@ function Test-OptiScalerLegacyIni([string]$Text) {
 }
 
 function Get-OptiScalerLegacyLines([int]$Multiplier) {
-    # 0.9.4 under DLSS Enabler: the frames are made by Enabler's own DLSS-G replacement (nvngx-wrapper with
-    # dlssg-to-fsr3, 2x) below Streamline, so OptiScaler's input is Nukem's DLSSG and its own output is off (nofg).
+    # 0.9.4 under DLSS Enabler: "DLSSG via Streamline" as the input (Rebar's Streamline backend) and Nukem's
+    # DLSSG-to-FSR3 (dlssg_to_fsr3_amd_is_better.dll, which Enabler ships) as the output: FSR 3 frames, 2x.
     if ($Multiplier -le 1) { return , @("FrameGen", "Enabled", "false") }
     @(
         , @("Upscalers", "Dx12Upscaler", "dlss")
         , @("FrameGen", "Enabled", "true")
-        , @("FrameGen", "FGInput", "nukems")
-        , @("FrameGen", "FGOutput", "nofg")
+        , @("FrameGen", "FGInput", "dlssg")
+        , @("FrameGen", "FGOutput", "nukems")
         , @("DLSS", "RenderPresetOverride", "auto")
         , @("Log", "LogToFile", "true")
         , @("Log", "LogLevel", "2")
