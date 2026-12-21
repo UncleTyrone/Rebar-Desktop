@@ -56,8 +56,20 @@ $iniPath = [IO.Path]::Combine($exeDir, "OptiScaler.ini")
 [IO.File]::WriteAllText($iniPath, "; made-up pack file`r`n[DLSS]`r`nRenderPresetOverride = true`r`nRenderPresetForAll = 1`r`n[Menu]`r`nScale = 1.0`r`n")
 $new = Set-OptiScalerForRebar $iniPath 2
 $back = Read-OptiScalerIniText ([IO.File]::ReadAllText($iniPath))
-Assert-True ($back.Input -eq "dlssg" -and $back.Output -eq "dlssg" -and $back.Enabled -eq "true" -and $back.Interpolation -eq "1" -and $back.Upscaler -eq "dlss") "the ini is set up for rebar"
-Assert-False $back.PresetOverride "the forced DLSS preset is back to auto"
+Assert-True ($back.Input -eq "fsrfg" -and $back.Output -eq "xefg" -and $back.Enabled -eq "true" -and $back.Interpolation -eq "1") "the ini is set up for rebar: FSR frame generation in, XeFG out, one generated frame at 2x"
+Assert-Equal "5" (Read-OptiScalerIniText "[FrameGen]`nFGOutput=xefg`n[XeFG]`nInterpolationCount=5").Interpolation "XeFG's interpolation count is read"
+Assert-Equal "false" ((Get-XefgRouteLines 4 | Where-Object { $_[1] -eq "Dxgi" })[2]) "OptiScaler does not pose as an NVIDIA card"
+Assert-Equal "true" ((Get-XefgRouteLines 4 | Where-Object { $_[1] -eq "LoadAsiPlugins" })[2]) "it loads plugins (MFG Unlocker)"
+Assert-Equal "3" ((Get-XefgRouteLines 4 | Where-Object { $_[1] -eq "InterpolationCount" })[2]) "4x is three generated frames"
+Assert-Equal 1 @(Get-XefgRouteLines 1).Count "1x is one line: Enabled=false"
+$mfgDir = Join-Path ([IO.Path]::GetTempPath()) ("rebar-mfg-" + [Guid]::NewGuid().ToString("N")); [void][IO.Directory]::CreateDirectory($mfgDir)
+try {
+    Assert-Equal "" (Install-MfgPlugin $mfgDir "") "no MFG Unlocker DLL: nothing copied"
+    $mfgSrc = Join-Path $mfgDir "MFGUnlocker.dll"; [IO.File]::WriteAllText($mfgSrc, "mfg")
+    $placed = Install-MfgPlugin $mfgDir $mfgSrc
+    Assert-True ($placed -like "*OptiScaler\plugins\MFGUnlocker.asi" -and [IO.File]::Exists($placed)) "MFG Unlocker goes in as OptiScaler\plugins\MFGUnlocker.asi"
+    Assert-Equal 64 (Get-OptiScalerPinnedAsset).Sha256.Length "the pinned OptiScaler build has a SHA-256"
+} finally { Remove-Item -LiteralPath $mfgDir -Recurse -Force -ErrorAction SilentlyContinue }
 Assert-True ($new -match '(?m)^Scale = 1\.0' -and $new -match '; made-up pack file') "every other line stays"
 Assert-True ([IO.File]::ReadAllText("$iniPath.before-rebar") -match 'RenderPresetOverride = true') "the file as it was is kept beside it"
 [void](Set-OptiScalerForRebar $iniPath 4)
@@ -127,6 +139,8 @@ try {
     $script:optiZipSha = (Get-RebarFileSha256 $script:optiZip).ToLowerInvariant()
     $origTool = ${function:Get-AddonTool}
     function Get-AddonTool([string]$Path) { if ([IO.Path]::GetFileName($Path) -eq "OptiScaler.dll" -and [IO.File]::Exists($Path)) { return "optiscaler" }; & $origTool $Path }
+    # The one-click install uses the pinned build; here the pinned build is the mocked archive.
+    function Get-OptiScalerPinnedAsset { Get-OptiScalerLatestAsset }
     $asset = Get-OptiScalerLatestAsset
     Assert-Equal "Optiscaler_9.9.9-final.zip" ([string]$asset.Name) "the stable archive with a digest is chosen, not the nightly"
     Assert-Equal "v9.9.9" ([string]$asset.Tag) "with the release tag"
@@ -229,10 +243,10 @@ try {
     [void](Set-OptiScalerForRebar $s1.IniPath 6)
     $s2 = Get-DlssEnablerState $deDir
     Assert-Equal 6 $s2.Multiplier "6x is written to nvngx.ini and read back"
-    Assert-True ((Get-Content -LiteralPath $s1.IniPath -Raw) -match '(?m)^FGNvngxReplacement\s*=\s*Arturs') "5x and 6x ask for the Arturs provider"
+    Assert-True ((Get-Content -LiteralPath $s1.IniPath -Raw) -match '(?m)^InterpolationCount\s*=\s*5') "6x is XeFG's count of 5"
     [void](Set-OptiScalerForRebar $s1.IniPath 3)
-    Assert-Equal 3 (Get-DlssEnablerState $deDir).Multiplier "3x replaces it, and the Arturs line goes back to auto"
-    Assert-True ((Get-Content -LiteralPath $s1.IniPath -Raw) -match '(?m)^FGNvngxReplacement\s*=\s*auto') "so an old 6x run is not left behind"
+    Assert-Equal 3 (Get-DlssEnablerState $deDir).Multiplier "3x replaces it"
+    Assert-True ((Get-Content -LiteralPath $s1.IniPath -Raw) -match '(?m)^InterpolationCount\s*=\s*2') "and its count is 2"
     [void](Set-OptiScalerForRebar $s1.IniPath 1)
     Assert-Equal 1 (Get-DlssEnablerState $deDir).Multiplier "1x turns frame generation off"
     Assert-Equal 1 @(Get-FrameGenIniLines 1).Count "1x is one line: Enabled=false"
@@ -266,8 +280,8 @@ try {
     $wrong = Set-IniKeyText (Set-IniKeyText (Set-IniKeyText $old094 "FrameGen" "FGOutput" "dlssg") "FrameGen" "FGNvngxReplacement" "Arturs") "DLSSG" "InterpolationCount" "5"
     [IO.File]::WriteAllText($ini, $wrong)
     $t = Set-OptiScalerForRebar $ini 6 "" -Enabler
-    Assert-True ($t -match '(?m)^FGOutput = nukems') "0.9.4's output is Nukem's DLSSG, not the dlssg it would read as nothing"
-    Assert-True ($t -match '(?m)^FGInput = dlssg') "with DLSS-G through Streamline as the input"
+    Assert-True ($t -match '(?m)^FGOutput = xefg' -and $t -match '(?m)^FGInput = fsrfg') "0.9.4 has the XeFG output and the FSR frame generation input: the working setup's lines"
+    Assert-True ($t -match '(?m)^InterpolationCount = 5' -and $t -match '(?m)^OptiDllPath = .*OptiScaler\r?$') "6x is a count of 5, and the OptiScaler\ folder beside rebar.exe is where it looks"
     Assert-True ($t -notmatch 'FGNvngxReplacement\s*=' -and $t -notmatch '(?m)^\[DLSSG\]') "the keys 0.9.4 does not know are taken out again"
     Assert-True ($t -match '(?m)^Enabled = true') "frame generation is on"
     $off = Set-OptiScalerForRebar $ini 1 ""
@@ -282,12 +296,12 @@ try {
     Assert-True ([IO.File]::Exists((Join-Path $exe "nvngx_dlss.dll"))) "the copy is there"
 } finally { Remove-Item -LiteralPath $lgDir -Recurse -Force -ErrorAction SilentlyContinue }
 
-# A newer DLSS Enabler: nvngx input, own output off, Arturs from 3x.
+# A newer DLSS Enabler gets the same lines.
 $nwDir = Join-Path ([IO.Path]::GetTempPath()) ("rebar-nw-" + [Guid]::NewGuid().ToString("N")); [void][IO.Directory]::CreateDirectory($nwDir)
 try {
     $ini = Join-Path $nwDir "nvngx.ini"; [IO.File]::WriteAllText($ini, "[FrameGen]`r`nFGNvngxReplacement=auto`r`nFGInput=auto`r`n")
     $t = Set-OptiScalerForRebar $ini 6 "" -Enabler
-    Assert-True ($t -match '(?m)^FGInput = nvngxfg' -and $t -match '(?m)^FGOutput = nofg' -and $t -match '(?m)^FGNvngxReplacement = Arturs' -and $t -match '(?m)^InterpolationCount = 5') "6x: nvngx input, output nofg, Arturs, count 5"
+    Assert-True ($t -match '(?m)^FGInput = fsrfg' -and $t -match '(?m)^FGOutput = xefg' -and $t -match '(?m)^InterpolationCount = 5') "6x: FSR frame generation in, XeFG out, count 5"
     $t = Set-OptiScalerForRebar $ini 2 "" -Enabler
-    Assert-True ($t -match '(?m)^FGNvngxReplacement = auto' -and $t -match '(?m)^InterpolationCount = 1') "2x leaves the replacement on auto"
+    Assert-True ($t -match '(?m)^InterpolationCount = 1') "2x: count 1"
 } finally { Remove-Item -LiteralPath $nwDir -Recurse -Force -ErrorAction SilentlyContinue }
