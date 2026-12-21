@@ -238,3 +238,18 @@ try {
     Assert-Equal 1 @(Get-FrameGenIniLines 1).Count "1x is one line: Enabled=false"
     Assert-Equal 4 (Get-FrameGenMultiplierFromIni (Read-OptiScalerIniText "[FrameGen]`nEnabled=true`n[DLSSG]`nInterpolationCount=5") 4) "a 6x ini reads as 4x for OptiScaler alone (its limit)"
 } finally { Remove-Item -LiteralPath $deDir -Recurse -Force -ErrorAction SilentlyContinue }
+
+# OptiScaler / DLSS Enabler cannot see Rebar's nvngx_dlss.dll in %LOCALAPPDATA%: its path goes into [Libraries].
+$dlDir = Join-Path ([IO.Path]::GetTempPath()) ("rebar-dl-" + [Guid]::NewGuid().ToString("N")); [void][IO.Directory]::CreateDirectory($dlDir)
+try {
+    $dlss = Join-Path $dlDir "nvngx_dlss.dll"
+    Assert-Equal "" (Find-DlssRuntimeFile @($dlDir) "") "no nvngx_dlss.dll: nothing found"
+    [IO.File]::WriteAllText($dlss, "x")
+    Assert-Equal $dlss (Find-DlssRuntimeFile @("", $dlDir) "") "the folder that holds nvngx_dlss.dll is found"
+    $ini = Join-Path $dlDir "nvngx.ini"
+    [IO.File]::WriteAllText($ini, "[Libraries]`r`nNvngxDlssPath=auto`r`n[FrameGen]`r`nEnabled=auto`r`n")
+    $t = Set-OptiScalerForRebar $ini 3 $dlss
+    Assert-True ($t -match [regex]::Escape("NvngxDlssPath=$dlss") -or $t -match [regex]::Escape("NvngxDlssPath = $dlss")) "NvngxDlssPath points at Rebar's nvngx_dlss.dll"
+    $t2 = Set-OptiScalerForRebar $ini 3 ""
+    Assert-True ($t2 -match [regex]::Escape($dlss)) "a later setup with no path found keeps the one written"
+} finally { Remove-Item -LiteralPath $dlDir -Recurse -Force -ErrorAction SilentlyContinue }

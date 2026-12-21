@@ -1572,6 +1572,13 @@ function Get-UiOptiScalerStreamlineSources($App, [string]$ExeDir) {
     $dirs.ToArray()
 }
 
+function Find-UiDlssRuntime($App, [string]$ExeDir) {
+    # nvngx_dlss.dll for OptiScaler's [Libraries] NvngxDlssPath; starts its download when Rebar has none yet.
+    $path = Find-DlssRuntimeFile (Get-UiOptiScalerStreamlineSources $App $ExeDir) $ExeDir
+    if ($path -eq "") { Start-RuntimeFetch $App @("dlss") }
+    $path
+}
+
 function Update-UiOptiScalerPrerequisites($App, [string]$ExeDir, [int]$Multiplier) {
     # Everything OptiScaler's DLSS-G output needs beside rebar.exe, done or warned about: copies the Streamline
     # Rebar downloaded into streamline\, starts the download of what is missing (Streamline, nvngx_dlssg.dll, and
@@ -1643,7 +1650,8 @@ function Invoke-UiOptiScalerSetup($App, $Control, $Info, [string]$Lead = "") {
         $mult = 4
     }
     $ini = [IO.Path]::Combine([string]$found.ExeDir, "OptiScaler.ini")
-    try { [void](Set-OptiScalerForRebar $ini $mult) }
+    $dlssFile = if ($mult -le 1) { "" } else { Find-UiDlssRuntime $App ([string]$found.ExeDir) }
+    try { [void](Set-OptiScalerForRebar $ini $mult $dlssFile) }
     catch { Set-Status $App "Could not write ${ini}: $($_.Exception.Message)" "bad"; return }
     $warns = if ($mult -le 1) { @() } else { @(Update-UiOptiScalerPrerequisites $App ([string]$found.ExeDir) $mult) }
     if ($capNote -ne "") { $warns = @($capNote) + $warns }
@@ -1669,13 +1677,15 @@ function Invoke-UiEnablerSetup($App, $Control, $Info) {
     if (-not $en.Installed) { Set-Status $App "DLSS Enabler is not beside rebar.exe: install it first (Get DLSS Enabler)." "warn"; return }
     $item = $App.El.FrameGenEnablerMultiplier.SelectedItem
     $mult = if ($null -ne $item) { [int]$item.Tag } else { 2 }
-    try { [void](Set-OptiScalerForRebar ([string]$en.IniPath) $mult) }
+    $dlssFile = if ($mult -le 1) { "" } else { Find-UiDlssRuntime $App $dir }
+    try { [void](Set-OptiScalerForRebar ([string]$en.IniPath) $mult $dlssFile) }
     catch { Set-Status $App "Could not write $($en.IniPath): $($_.Exception.Message)" "bad"; return }
     Update-FrameGenAddonsPanel $App
     $rebarHomeDir = Get-AppOverride $App "RebarHome"
     $opti = Find-FrameGenAddons $dir $(if ($null -ne $rebarHomeDir) { [string]$rebarHomeDir } else { "" })
     $warns = New-Object System.Collections.Generic.List[string]
     if ([string]$opti.OptiScaler -ne "") { $warns.Add("A separate OptiScaler (dxgi.dll) is installed beside DLSS Enabler too: remove it, the two fight.") }
+    if ($mult -gt 1 -and $dlssFile -eq "") { $warns.Add("nvngx_dlss.dll is not downloaded yet, so DLSS cannot be used: it is downloading now; click Configure again when it finishes.") }
     if ($mult -gt 4 -and -not [bool]$en.Headless) { $warns.Add("${mult}x needs dlss-enabler-headless.dll beside rebar.exe, which is not there: reinstall DLSS Enabler or pick 4x or less.") }
     if ($mult -le 1) { Set-Status $App "DLSS Enabler's nvngx.ini: frame generation turned off (1x). $($warns -join ' ')".Trim() $(if ($warns.Count -gt 0) { "warn" } else { "ok" }); return }
     if ($warns.Count -gt 0) { Set-Status $App "nvngx.ini set up for rebar (${mult}x). $($warns -join ' ')" "warn"; return }

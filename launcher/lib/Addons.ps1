@@ -242,7 +242,7 @@ function Get-OptiScalerMultiplierNote([int]$Multiplier, [string]$ExeDir = "") {
     if ($missing.Count -eq 0) { return "" }
     "OptiScaler's DLSS-G output also needs " + ($missing -join " and ") + " beside rebar.exe; without them OptiScaler falls back to a lower multiplier."
 }
-function Set-OptiScalerForRebar([string]$IniPath, [int]$Multiplier) {
+function Set-OptiScalerForRebar([string]$IniPath, [int]$Multiplier, [string]$DlssPath = "") {
     # Writes the guide's lines into OptiScaler.ini (made when missing); the first time, the file as it
     # was is kept beside it as OptiScaler.ini.before-rebar. Returns the new text.
     $text = if ([IO.File]::Exists($IniPath)) { [IO.File]::ReadAllText($IniPath) } else { "" }
@@ -250,6 +250,9 @@ function Set-OptiScalerForRebar([string]$IniPath, [int]$Multiplier) {
     if ($text -ne "" -and -not [IO.File]::Exists($backup)) { [IO.File]::WriteAllText($backup, $text, (New-Object System.Text.UTF8Encoding $false)) }
     $new = $text
     foreach ($l in @(Get-FrameGenIniLines $Multiplier)) { $new = Set-IniKeyText $new $l[0] $l[1] $l[2] }
+    # OptiScaler looks for nvngx_dlss.dll beside rebar.exe only; Rebar keeps its copy in %LOCALAPPDATA%\rebar\dlss, so
+    # without this line it says "nvngx_dlss.dll not found, DLSS disabled" and falls back to XeSS.
+    if ($DlssPath -ne "" -and [IO.File]::Exists($DlssPath)) { $new = Set-IniKeyText $new "Libraries" "NvngxDlssPath" $DlssPath }
     [IO.File]::WriteAllText($IniPath, $new, (New-Object System.Text.UTF8Encoding $false))
     $new
 }
@@ -483,6 +486,18 @@ function Install-OptiScalerRelease([string]$ExeDir, $Asset = $null) {
     } finally {
         if ([IO.Directory]::Exists($work)) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
     }
+}
+
+function Find-DlssRuntimeFile([string[]]$Dirs, [string]$ExeDir = "") {
+    # The nvngx_dlss.dll Rebar has: the first of the folders given (and beside rebar.exe) that holds it; "" when none.
+    $all = New-Object System.Collections.Generic.List[string]
+    if ($ExeDir -ne "") { $all.Add($ExeDir) }
+    foreach ($d in $Dirs) { if ($d -ne "") { $all.Add($d) } }
+    foreach ($d in $all) {
+        $p = [IO.Path]::Combine($d, "nvngx_dlss.dll")
+        if ([IO.File]::Exists($p)) { return $p }
+    }
+    ""
 }
 
 function Find-DlssEnabler([string]$ExeDir) {
