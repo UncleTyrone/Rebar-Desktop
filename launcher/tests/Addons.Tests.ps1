@@ -167,3 +167,21 @@ try {
     if ($null -ne $origTool) { ${function:Get-AddonTool} = $origTool }
     if ($null -ne $dlWork -and [IO.Directory]::Exists($dlWork)) { Remove-Item -LiteralPath $dlWork -Recurse -Force -ErrorAction SilentlyContinue }
 }
+
+# A file in use cannot be overwritten but can be renamed (rebar.exe and the launcher load OptiScaler's DLLs): it is swapped, not an error.
+$lockDir = Join-Path ([IO.Path]::GetTempPath()) ("rebar-lock-" + [Guid]::NewGuid().ToString("N")); [void][IO.Directory]::CreateDirectory($lockDir)
+try {
+    $srcFile = Join-Path $lockDir "new.dll"; $dstFile = Join-Path $lockDir "dst.dll"
+    [IO.File]::WriteAllText($srcFile, "new bytes"); [IO.File]::WriteAllText($dstFile, "old bytes")
+    $hold = New-Object IO.FileStream $dstFile, ([IO.FileMode]::Open), ([IO.FileAccess]::Read), ([IO.FileShare]::Read -bor [IO.FileShare]::Delete)
+    try {
+        Copy-AddonFile $srcFile $dstFile
+        Assert-Equal "new bytes" ([IO.File]::ReadAllText($dstFile)) "an in-use file is replaced by renaming the old one aside"
+        Assert-True ([IO.File]::Exists("$dstFile.rebar-old")) "and the old copy waits as .rebar-old"
+    } finally { $hold.Dispose() }
+    Remove-AddonLeftovers $lockDir
+    Assert-False ([IO.File]::Exists("$dstFile.rebar-old")) "it is cleaned up once nothing holds it"
+    $same = Join-Path $lockDir "same.dll"; [IO.File]::WriteAllText($same, "new bytes")
+    $keep = New-Object IO.FileStream $same, ([IO.FileMode]::Open), ([IO.FileAccess]::Read), ([IO.FileShare]::Read)
+    try { Copy-AddonFile $srcFile $same; Assert-True $true "identical bytes in use are left alone" } finally { $keep.Dispose() }
+} finally { Remove-Item -LiteralPath $lockDir -Recurse -Force -ErrorAction SilentlyContinue }

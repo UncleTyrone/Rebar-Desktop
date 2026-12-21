@@ -222,6 +222,37 @@ function Find-OptiScalerSource([string]$Dir) {
     ""
 }
 
+function Copy-AddonFile([string]$From, [string]$To) {
+    # Copies one file over another. The same bytes are left alone. A file that is in use (rebar.exe loads
+    # OptiScaler's DLLs, and the launcher is rebar.exe too) cannot be overwritten, but Windows lets it be renamed:
+    # the old one becomes <name>.rebar-old (deleted at the next install or removal) and the new one takes its place.
+    if ([IO.File]::Exists($To)) {
+        if (([IO.FileInfo]$From).Length -eq ([IO.FileInfo]$To).Length -and (Get-RebarFileSha256 $From) -eq (Get-RebarFileSha256 $To)) { return }
+    } else {
+        $parent = [IO.Path]::GetDirectoryName($To)
+        if (-not [IO.Directory]::Exists($parent)) { [void][IO.Directory]::CreateDirectory($parent) }
+    }
+    try { [IO.File]::Copy($From, $To, $true); return } catch [System.IO.IOException] { if (-not [IO.File]::Exists($To)) { throw } }
+    $old = "$To.rebar-old"
+    if ([IO.File]::Exists($old)) { try { [IO.File]::Delete($old) } catch { throw "Could not replace $([IO.Path]::GetFileName($To)): it is in use and an older copy is stuck too. Close the game and rebar.exe, then try again." } }
+    [IO.File]::Move($To, $old)
+    [IO.File]::Copy($From, $To, $true)
+}
+
+function Copy-AddonTree([string]$From, [string]$To) {
+    foreach ($f in @(Get-ChildItem -LiteralPath $From -Recurse -Force -File)) {
+        $rel = $f.FullName.Substring($From.TrimEnd("\").Length).TrimStart("\")
+        Copy-AddonFile $f.FullName ([IO.Path]::Combine($To, $rel))
+    }
+}
+
+function Remove-AddonLeftovers([string]$ExeDir) {
+    # The <name>.rebar-old copies a replaced in-use file left behind, once nothing holds them.
+    foreach ($f in @(Get-ChildItem -LiteralPath $ExeDir -Recurse -Force -File -Filter "*.rebar-old" -ErrorAction SilentlyContinue)) {
+        try { [IO.File]::Delete($f.FullName) } catch { }
+    }
+}
+
 function Install-OptiScaler([string]$Source, [string]$ExeDir) {
     # Copies an OptiScaler release (a folder, or a .zip) into the folder of rebar.exe as the guide says:
     # everything in it, with OptiScaler.dll as dxgi.dll. Refuses when dxgi.dll there is another mod's,
@@ -243,6 +274,7 @@ function Install-OptiScaler([string]$Source, [string]$ExeDir) {
         if ($from -eq "") { return (& $fail "No OptiScaler.dll (with OptiScaler's version resource) in $Source or a folder in it. Pick the folder the release unpacked to.") }
         $dxgi = [IO.Path]::Combine($ExeDir, "dxgi.dll")
         if ([IO.File]::Exists($dxgi) -and (Get-AddonTool $dxgi) -ne "optiscaler") { return (& $fail "$dxgi is already there and is not OptiScaler (another mod uses that name). Take it out first.") }
+        Remove-AddonLeftovers $ExeDir
         $copied = New-Object System.Collections.Generic.List[string]
         foreach ($item in @(Get-ChildItem -LiteralPath $from -Force)) {
             $name = $item.Name
@@ -250,11 +282,11 @@ function Install-OptiScaler([string]$Source, [string]$ExeDir) {
             if ($name -match '(?i)^(setup_.*\.(bat|sh|ps1)|remove_optiscaler.*|!! README.*)$') { continue }   # its own setup scripts are not needed
             $dest = [IO.Path]::Combine($ExeDir, $name)
             if ($item.PSIsContainer) {
-                Copy-Item -LiteralPath $item.FullName -Destination $dest -Recurse -Force
+                Copy-AddonTree $item.FullName $dest
                 $copied.Add($name + "\")
             } else {
                 if ($name -ieq "OptiScaler.ini" -and [IO.File]::Exists($dest)) { continue }   # the user's settings stay
-                Copy-Item -LiteralPath $item.FullName -Destination $dest -Force
+                Copy-AddonFile $item.FullName $dest
                 $copied.Add($name)
             }
         }
@@ -290,6 +322,7 @@ function Remove-OptiScaler([string]$ExeDir) {
         elseif (-not $isDir -and [IO.File]::Exists($p)) { Remove-Item -LiteralPath $p -Force; $removed.Add($n) }
     }
     if ([IO.File]::Exists($record)) { Remove-Item -LiteralPath $record -Force }
+    Remove-AddonLeftovers $ExeDir
     $removed.ToArray()
 }
 
