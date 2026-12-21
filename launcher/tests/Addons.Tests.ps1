@@ -38,7 +38,10 @@ Assert-Equal "[a]`nx = 2`n[b]`nx = 9`n" $t "the same key in another section stay
 $lines = @(Get-OptiScalerRebarLines 3 | ForEach-Object { "[$($_[0])] $($_[1])=$($_[2])" })
 Assert-Equal "[Upscalers] Dx12Upscaler=dlss,[FrameGen] Enabled=true,[FrameGen] FGInput=dlssg,[FrameGen] FGOutput=xefg,[XeFG] InterpolationCount=2,[DLSS] RenderPresetOverride=auto" ($lines -join ",") "3x is XeFG's interpolation count 2, with the guide's other lines"
 Assert-Equal "1" (@(Get-OptiScalerRebarLines 1)[4][2]) "below 2x is 2x"
-Assert-Equal "4" (@(Get-OptiScalerRebarLines 9)[4][2]) "above 5x is 5x"
+Assert-Equal "3" (@(Get-OptiScalerRebarLines 9)[4][2]) "above 4x is 4x: XeFG goes no higher"
+Assert-Equal "" (Get-OptiScalerMultiplierNote 2 @("NVIDIA GeForce RTX 4080")) "2x needs no note"
+Assert-True ((Get-OptiScalerMultiplierNote 5 @("NVIDIA GeForce RTX 4080")) -match "limited to 2x") "above 2x on NVIDIA says OptiScaler makes 2x"
+Assert-Equal "" (Get-OptiScalerMultiplierNote 4 @("NVIDIA GeForce RTX 4080", "Intel(R) Arc(TM) A770")) "an Intel Arc card takes 3x and 4x"
 $iniPath = [IO.Path]::Combine($exeDir, "OptiScaler.ini")
 [IO.File]::WriteAllText($iniPath, "; made-up pack file`r`n[DLSS]`r`nRenderPresetOverride = true`r`nRenderPresetForAll = 1`r`n[Menu]`r`nScale = 1.0`r`n")
 $new = Set-OptiScalerForRebar $iniPath 2

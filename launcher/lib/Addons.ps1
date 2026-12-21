@@ -169,7 +169,7 @@ function Get-OptiScalerRebarLines([int]$Multiplier) {
     # upscaler, frame generation on, taking DLSS-G's inputs and making the frames with XeFG, the
     # multiplier as XeFG's interpolation count (2x = 1), and the DLSS preset left to rebar.
     if ($Multiplier -lt 2) { $Multiplier = 2 }
-    if ($Multiplier -gt 5) { $Multiplier = 5 }
+    if ($Multiplier -gt 4) { $Multiplier = 4 }   # XeFG's most (Intel's multi-frame rate)
     @(
         @("Upscalers", "Dx12Upscaler", "dlss"),
         @("FrameGen", "Enabled", "true"),
@@ -178,6 +178,14 @@ function Get-OptiScalerRebarLines([int]$Multiplier) {
         @("XeFG", "InterpolationCount", [string]($Multiplier - 1)),
         @("DLSS", "RenderPresetOverride", "auto")
     )
+}
+
+function Get-OptiScalerMultiplierNote([int]$Multiplier, [string[]]$GpuNames = @()) {
+    # Why a multiplier above 2x will not run: OptiScaler makes its frames with XeFG, and Intel's library gives
+    # 3x and 4x only on Intel Arc; on NVIDIA and AMD it runs at 2x. "" when there is nothing to say.
+    if ($Multiplier -le 2) { return "" }
+    foreach ($g in @($GpuNames)) { if ([string]$g -match '(?i)Intel.*(Arc|Battlemage|Alchemist)') { return "" } }
+    "XeSS frame generation is limited to 2x on NVIDIA and AMD cards (3x and 4x need an Intel Arc GPU), so OptiScaler will make 2x whatever is set here. For 3x to 6x use Rebar's own DLSS frame generation: Frame generator DLSS in F10, without OptiScaler's frame generation."
 }
 
 function Set-OptiScalerForRebar([string]$IniPath, [int]$Multiplier) {

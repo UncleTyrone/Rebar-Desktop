@@ -1377,7 +1377,7 @@ function Update-FrameGenAddonsPanel($App) {
         $e.FrameGenXessText.Text = if ($null -eq $xe) { "Not checked." } elseif ($xe.Present) { "Installed ($($xe.Where))." } else { "Not installed - download Intel XeSS for XeSS Frame Generation." }
     }
     if ($e.FrameGenOptiMultiplier.Items.Count -eq 0) {
-        foreach ($m in 2, 3, 4, 5) {
+        foreach ($m in 2, 3, 4) {
             $item = New-Object System.Windows.Controls.ComboBoxItem
             $item.Content = "${m}x"; $item.Tag = $m
             [void]$e.FrameGenOptiMultiplier.Items.Add($item)
@@ -1385,7 +1385,7 @@ function Update-FrameGenAddonsPanel($App) {
     }
     $count = 0
     if ($null -ne $found.Ini -and [string]$found.Ini.Interpolation -match '^\d+$') { $count = [int]$found.Ini.Interpolation }
-    $want = if ($count -ge 1) { $count + 1 } else { 2 }
+    $want = if ($count -ge 1) { [Math]::Min($count + 1, 4) } else { 2 }
     foreach ($item in @($e.FrameGenOptiMultiplier.Items)) { if ([int]$item.Tag -eq $want) { $e.FrameGenOptiMultiplier.SelectedItem = $item } }
     if ($null -eq $e.FrameGenOptiMultiplier.SelectedItem) { $e.FrameGenOptiMultiplier.SelectedIndex = 0 }
     $haveDir = $dir -ne ""
@@ -1475,6 +1475,9 @@ function Invoke-UiOptiScalerSetup($App, $Control, $Info) {
     try { [void](Set-OptiScalerForRebar $ini $mult) }
     catch { Set-Status $App "Could not write ${ini}: $($_.Exception.Message)" "bad"; return }
     Update-FrameGenAddonsPanel $App
+    $gpus = @(); try { $gpus = @(Get-AllGpuAdapters | ForEach-Object { [string]$_.Name }) } catch { }
+    $note = Get-OptiScalerMultiplierNote $mult $gpus
+    if ($note -ne "") { Set-Status $App "OptiScaler.ini set up for rebar. $note" "warn"; return }
     Set-Status $App "OptiScaler.ini set up for rebar: DLSS-G's inputs, XeFG's frames, ${mult}x." "ok"
 }
 

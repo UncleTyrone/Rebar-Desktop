@@ -54,7 +54,7 @@ extra options. Use version **0.9.5 or newer**.
    setup scripts are left out. An `OptiScaler.ini` that is already there is kept. It records what it
    copied in `rebar-optiscaler-files.txt` so **Remove** can take exactly that out again.
 4. When asked, click **Set up OptiScaler.ini**, or later click **Configure OptiScaler** after choosing
-   the multiplier (2x to 5x). That writes the lines Rebar needs and keeps the old file as
+   the multiplier (2x to 4x). That writes the lines Rebar needs and keeps the old file as
    `OptiScaler.ini.before-rebar` the first time:
 
    ```ini
@@ -81,7 +81,9 @@ extra options. Use version **0.9.5 or newer**.
 The OptiScaler row reports what it found. If it says OptiScaler makes frames from its own inputs, or
 that its frame generation is off in `OptiScaler.ini`, run **Configure OptiScaler** again.
 
-### Trouble
+### How many frames OptiScaler makes
+
+OptiScaler makes its frames with Intel's XeSS frame generation (XeFG). Intel's library gives 3x and 4x only on\nIntel Arc cards; on NVIDIA and AMD it makes 2x, whatever multiplier is set, and 5x/6x do not exist there.\nFor 3x to 6x on an NVIDIA card use Rebar's own DLSS frame generation instead (Streamline, plus MFG Unlocker\non an RTX 20/30/40): Frame generator DLSS and Frame generation 3x to 6x in F10, with OptiScaler's frame\ngeneration off (or OptiScaler removed). Configure OptiScaler tells you when the multiplier chosen cannot run.\n\n### Trouble
 
 - **"dxgi.dll is already there and is not OptiScaler"**: another mod uses that proxy name beside
   `rebar.exe`. Take that one out first, then install again. The row shows such a proxy as another mod's.
