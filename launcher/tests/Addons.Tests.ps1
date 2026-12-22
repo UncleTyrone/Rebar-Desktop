@@ -43,7 +43,7 @@ $new = Set-OptiScalerForRebar $iniPath 2
 $back = Read-OptiScalerIniText ([IO.File]::ReadAllText($iniPath))
 Assert-True ($back.Input -eq "dlssg" -and $back.Output -eq "dlssg" -and $back.Upscaler -eq "dlss" -and $back.Enabled -eq "true" -and $back.Interpolation -eq "1") "the ini is set up for rebar: DLSS-G in and out on DLSS, one generated frame at 2x"
 Assert-Equal "streamline" (Get-OptiScalerRoute $back) "which is the DLSS and Streamline route"
-Assert-Equal "None" ((Get-OptiScalerRouteLines 2 | Where-Object { $_[1] -eq "FGNvngxReplacement" })[2]) "no nvngx replacement"
+Assert-Equal "MFGUnlocker" ((Get-OptiScalerRouteLines 2 | Where-Object { $_[1] -eq "FGNvngxReplacement" })[2]) "the nvngx replacement is the MFG Unlocker plugin's DLSS-G provider"
 Assert-Equal "5" (Read-OptiScalerIniText "[FrameGen]`nFGOutput=xefg`n[XeFG]`nInterpolationCount=5").Interpolation "XeFG's interpolation count is read"
 Assert-Equal "false" ((Get-OptiScalerRouteLines 4 | Where-Object { $_[1] -eq "Dxgi" })[2]) "OptiScaler does not pose as an NVIDIA card"
 Assert-Equal "true" ((Get-OptiScalerRouteLines 4 | Where-Object { $_[1] -eq "LoadAsiPlugins" })[2]) "it loads plugins (MFG Unlocker)"

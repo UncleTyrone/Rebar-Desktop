@@ -45,7 +45,7 @@ it would find.
 OptiScaler is a separate project (GPL-3.0), for people who want its menu and extra options.
 
 **How it works.** OptiScaler uses DLSS and Streamline only (the one setup that does not flash black): `Dx12Upscaler = dlss`,
-`FGInput = DLSSG`, `FGOutput = DLSSG`, `FGNvngxReplacement = None`, `InterpolationCount` = multiplier minus 1 (2x is 1, 6x is 5), and
+`FGInput = DLSSG`, `FGOutput = DLSSG`, `FGNvngxReplacement = MFGUnlocker` (the MFG Unlocker plugin's DLSS-G provider), `InterpolationCount` = multiplier minus 1 (2x is 1, 6x is 5), and
 its HUD fix off (`DisableHUDFix`); UI and HUD-less detection stay on (`DisableUI = false`, `DisableHudless = false`), because Rebar's DLSS frame generation tags both. `FGInput = DLSSG` follows the game's DLSS frame generation, so Rebar is set to **Frame generator DLSS** at **2x**: that is the request, and OptiScaler multiplies it to its own count. With Rebar's frame generation off nothing requests it and OptiScaler does nothing. 5x and 6x need the
 MFG Unlocker, which is built into OptiScaler here: it is loaded by OptiScaler as a plugin (`OptiScaler\plugins\MFGUnlocker.asi`,
 `[Plugins] LoadAsiPlugins = true`) and comes with OptiScaler by default, so **OptiScaler goes up to 6x with nothing else to
@@ -78,7 +78,7 @@ To install a copy you downloaded yourself instead:
    Enabled = true
    FGInput = DLSSG
    FGOutput = DLSSG
-   FGNvngxReplacement = None
+   FGNvngxReplacement = MFGUnlocker
    DisableUI = false
    DisableHudless = false
 

@@ -176,7 +176,7 @@ function Set-IniKeyText([string]$Text, [string]$Section, [string]$Key, [string]$
 }
 
 function Get-OptiScalerRouteLines([int]$Multiplier, [string]$Process = "rebar.exe") {
-    # The DLSS and Streamline route: OptiScaler on DLSS and Streamline only (Dx12Upscaler=dlss, FGInput=DLSSG, FGOutput=DLSSG,
+    # The DLSS and Streamline route: OptiScaler on DLSS and Streamline only (Dx12Upscaler=dlss, FGInput=DLSSG, FGOutput=DLSSG, FGNvngxReplacement=MFGUnlocker,
     # no nvngx replacement), the Streamline DLLs in OptiScaler\streamline\, MFG Unlocker loaded as its plugin (the DLSS-G provider
     # for 5x and 6x), InterpolationCount = multiplier - 1 (2x = 1 ... 6x = 5). Rebar's own frame generation is DLSS at 2x: it is the request OptiScaler multiplies (FGInput=DLSSG follows the game's DLSS-G). 1x is off.
     if ($Multiplier -le 1) { return , @("FrameGen", "Enabled", "false") }
@@ -186,7 +186,7 @@ function Get-OptiScalerRouteLines([int]$Multiplier, [string]$Process = "rebar.ex
         , @("Upscalers", "Dx12Upscaler", "dlss")
         , @("FrameGen", "FGInput", "DLSSG")
         , @("FrameGen", "FGOutput", "DLSSG")
-        , @("FrameGen", "FGNvngxReplacement", "None")
+        , @("FrameGen", "FGNvngxReplacement", "MFGUnlocker")
         , @("XeFG", "InterpolationCount", ($m - 1))
         , @("DLSSG", "InterpolationCount", ($m - 1))
         # Rebar's DLSS frame generation (Streamline) tags the HUD-less picture and the UI itself: OptiScaler uses those tags, so its UI and HUD-less detection stay on.
