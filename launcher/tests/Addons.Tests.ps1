@@ -49,7 +49,7 @@ Assert-Equal "false" ((Get-OptiScalerRouteLines 4 | Where-Object { $_[1] -eq "Dx
 Assert-Equal "true" ((Get-OptiScalerRouteLines 4 | Where-Object { $_[1] -eq "LoadAsiPlugins" })[2]) "it loads plugins (MFG Unlocker)"
 Assert-Equal "3,3" (@(Get-OptiScalerRouteLines 4 | Where-Object { $_[1] -eq "InterpolationCount" } | ForEach-Object { $_[2] }) -join ",") "4x is three generated frames, for XeFG and DLSSG"
 Assert-Equal 1 @(Get-OptiScalerRouteLines 1).Count "1x is one line: Enabled=false"
-foreach ($k in "DisableUI", "DisableHudless") { Assert-Equal "true" ((Get-OptiScalerRouteLines 2 | Where-Object { $_[1] -eq $k })[2]) "$k is on: rebar gives OptiScaler no UI or HUD-less image, so its detection must not run" }
+foreach ($k in "DisableUI", "DisableHudless") { Assert-Equal "false" ((Get-OptiScalerRouteLines 2 | Where-Object { $_[1] -eq $k })[2]) "$k is off: OptiScaler uses the UI texture and HUD-less image Rebar's DLSS frame generation tags" }
 Assert-Equal "true" ((Get-OptiScalerRouteLines 2 | Where-Object { $_[1] -eq "DisableHUDFix" })[2]) "and its HUD fix is off"
 Assert-Equal 0 @(Get-OptiScalerRouteLines 6 | Where-Object { $_[2] -match "^(fsrfg|xefg)$" }).Count "nothing on the route is FSR or XeFG"
 $mfgDir = Join-Path ([IO.Path]::GetTempPath()) ("rebar-mfg-" + [Guid]::NewGuid().ToString("N")); [void][IO.Directory]::CreateDirectory($mfgDir)

@@ -124,7 +124,7 @@ function Get-FrameGenAddonsText($Found) {
             $what = switch ([string]$Found.Route) {
                 "streamline" {
                     $n = if ([string]$Found.Ini.Interpolation -match '^\d+$') { [int]$Found.Ini.Interpolation + 1 } else { 2 }
-                    "frame generation ${n}x on DLSS and Streamline (FGInput=$($Found.Ini.Input), FGOutput=$($Found.Ini.Output); MFG Unlocker loads as its plugin for 5x and 6x); rebar's own frame generation stays off"
+                    "frame generation ${n}x on DLSS and Streamline (FGInput=$($Found.Ini.Input), FGOutput=$($Found.Ini.Output); MFG Unlocker loads as its plugin for 5x and 6x); rebar's DLSS frame generation at 2x is what it multiplies"
                 }
                 "own" {
                     if ([string]$Found.Ini.Input -eq "fsrfg" -and [string]$Found.Ini.Output -eq "xefg") {
@@ -176,9 +176,9 @@ function Set-IniKeyText([string]$Text, [string]$Section, [string]$Key, [string]$
 }
 
 function Get-OptiScalerRouteLines([int]$Multiplier, [string]$Process = "rebar.exe") {
-    # The setup that does not flicker: OptiScaler on DLSS and Streamline only (Dx12Upscaler=dlss, FGInput=DLSSG, FGOutput=DLSSG,
+    # The DLSS and Streamline route: OptiScaler on DLSS and Streamline only (Dx12Upscaler=dlss, FGInput=DLSSG, FGOutput=DLSSG,
     # no nvngx replacement), the Streamline DLLs in OptiScaler\streamline\, MFG Unlocker loaded as its plugin (the DLSS-G provider
-    # for 5x and 6x), InterpolationCount = multiplier - 1 (2x = 1 ... 6x = 5). Rebar's own frame generation is off. 1x is off.
+    # for 5x and 6x), InterpolationCount = multiplier - 1 (2x = 1 ... 6x = 5). Rebar's own frame generation is DLSS at 2x: it is the request OptiScaler multiplies (FGInput=DLSSG follows the game's DLSS-G). 1x is off.
     if ($Multiplier -le 1) { return , @("FrameGen", "Enabled", "false") }
     $m = [Math]::Min([Math]::Max($Multiplier, 2), 6)
     @(
@@ -189,9 +189,9 @@ function Get-OptiScalerRouteLines([int]$Multiplier, [string]$Process = "rebar.ex
         , @("FrameGen", "FGNvngxReplacement", "None")
         , @("XeFG", "InterpolationCount", ($m - 1))
         , @("DLSSG", "InterpolationCount", ($m - 1))
-        # OptiScaler must not look for a UI or a HUD-less image of its own: its detection took the whole frame for UI and flickered black.
-        , @("FrameGen", "DisableUI", "true")
-        , @("FrameGen", "DisableHudless", "true")
+        # Rebar's DLSS frame generation (Streamline) tags the HUD-less picture and the UI itself: OptiScaler uses those tags, so its UI and HUD-less detection stay on.
+        , @("FrameGen", "DisableUI", "false")
+        , @("FrameGen", "DisableHudless", "false")
         , @("OptiFG", "DisableHUDFix", "true")
         , @("Spoofing", "Dxgi", "false")
         , @("Plugins", "LoadAsiPlugins", "true")

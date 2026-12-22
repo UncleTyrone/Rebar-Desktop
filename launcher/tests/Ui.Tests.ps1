@@ -597,16 +597,28 @@ try {
         foreach ($item in @($e.FrameGenOptiMultiplier.Items)) { if ([int]$item.Tag -eq $m) { $e.FrameGenOptiMultiplier.SelectedItem = $item } }
         $threw = ""
         $app.FrameGenAddons = [pscustomobject]@{ ExeDir = $optiTmp; OptiScaler = (Join-Path $optiTmp "dxgi.dll"); Ini = $null; Route = "off"; Mfg = ""; Other = @() }
-        Set-SwitchValue $app.Settings "REBAR_FRAME_GENERATION" "2x"; Set-SwitchValue $app.Settings "REBAR_FRAME_GENERATOR" "fsr"
+        Set-SwitchValue $app.Settings "REBAR_FRAME_GENERATION" "off"; Set-SwitchValue $app.Settings "REBAR_FRAME_GENERATOR" "fsr"
         Load-GameSettingsIntoUi $app
-        if ($app.GameF1Controls.ContainsKey("REBAR_FRAME_GENERATION")) { Assert-Equal "2x" (Get-GameSettingValue $app.GameF1Controls["REBAR_FRAME_GENERATION"]) "the row starts on 2x" }
+        if ($app.GameF1Controls.ContainsKey("REBAR_FRAME_GENERATION")) { Assert-True ((Get-GameSettingValue $app.GameF1Controls["REBAR_FRAME_GENERATION"]) -in @("", "off")) "the row starts on off" }
         $app.FrameGenAddons = [pscustomobject]@{ ExeDir = $optiTmp; OptiScaler = (Join-Path $optiTmp "dxgi.dll"); Ini = $null; Route = "off"; Mfg = ""; Other = @() }
         try { Invoke-UiOptiScalerSetup $app $null $null } catch { $threw = $_.Exception.Message }
         Assert-Equal "" $threw "Configure OptiScaler at ${m}x does not throw ($threw)"
-        if ($app.GameF1Controls.ContainsKey("REBAR_FRAME_GENERATION")) { Assert-True ((Get-GameSettingValue $app.GameF1Controls["REBAR_FRAME_GENERATION"]) -in @("", "off")) "the Frame generation row on the page shows off at once (${m}x), without leaving the page" }
-        Assert-True ((Get-SwitchValue $app.Settings "REBAR_FRAME_GENERATION") -eq "off" -and (Get-SwitchValue $app.Settings "REBAR_FRAME_GENERATOR") -eq "") "Configure OptiScaler at ${m}x sets Rebar's own frame generation to off"
+        if ($app.GameF1Controls.ContainsKey("REBAR_FRAME_GENERATION")) { Assert-Equal "2x" (Get-GameSettingValue $app.GameF1Controls["REBAR_FRAME_GENERATION"]) "the Frame generation row on the page shows 2x at once (${m}x), without leaving the page" }
+        Assert-True ((Get-SwitchValue $app.Settings "REBAR_FRAME_GENERATION") -eq "2x" -and (Get-SwitchValue $app.Settings "REBAR_FRAME_GENERATOR") -eq "dlss") "Configure OptiScaler at ${m}x sets Rebar to DLSS frame generation at 2x, the request OptiScaler multiplies"
     }
 } finally { $app.FrameGenAddons = $savedAddons; Remove-Item -LiteralPath $optiTmp -Recurse -Force -ErrorAction SilentlyContinue }
+# Download buttons: grayed out and reading installed once the runtime is there, back to Download when it is not.
+$nrcItem = @($app.RuntimeSdks.Items | Where-Object { $null -ne $_ -and [string]$_.Id -eq "dlss-nr-compat" }) | Select-Object -First 1
+if ($null -ne $nrcItem -and $e.ContainsKey("UpscalingDlssNrCompatFetch")) {
+    $wasPresent = $nrcItem.Present
+    try {
+        $nrcItem.Present = $true; Update-UpscalingAddonsPanel $app
+        Assert-False ([bool]$e.UpscalingDlssNrCompatFetch.IsEnabled) "an installed runtime's button is grayed out"
+        Assert-True ([string]$e.UpscalingDlssNrCompatFetch.Content -match 'installed') "and says installed ($([string]$e.UpscalingDlssNrCompatFetch.Content))"
+        $nrcItem.Present = $false; Update-UpscalingAddonsPanel $app
+        Assert-True ([string]$e.UpscalingDlssNrCompatFetch.Content -match '^Download') "a missing runtime's button says Download again ($([string]$e.UpscalingDlssNrCompatFetch.Content))"
+    } finally { $nrcItem.Present = $wasPresent; Update-UpscalingAddonsPanel $app }
+}
 Set-GameF1PageVisible $app "upscaling"
 Assert-True ($e.ContainsKey("UpscalingAddonsPanel")) "Main.xaml has UpscalingAddonsPanel"
 Assert-Equal "Visible" ([string]$e.UpscalingAddonsPanel.Visibility) "the Upscaling page shows the DLSS 5 download panel"

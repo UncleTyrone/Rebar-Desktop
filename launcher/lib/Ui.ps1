@@ -929,6 +929,7 @@ function Start-RuntimeFetch($App, [string[]]$Ids) {
     $App.RuntimeFetchIds = $planIds
     $App.RuntimeFetchNames = $words
     $App.RuntimeFetchLog = $log
+    try { Update-UiFetchButtons $App } catch { }
     if ($planIds.Count -eq 1) {
         $single = Get-RuntimeShortLabel $planIds[0]
         Set-Status $App "Downloading $single..." "info"
@@ -969,6 +970,9 @@ function Complete-RuntimeFetch($App) {
     # File presence is enough to decide Ready / Failed. get-runtimes.ps1 -Status is a child
     # PowerShell of a few seconds and used to freeze the whole window before this dialog.
     Update-RuntimeSdkStatus $App
+    # The buttons now: grayed out and installed for what arrived, before the dialog below waits for a click.
+    try { Update-UpscalingAddonsPanel $App } catch { }
+    try { Update-FrameGenAddonsPanel $App } catch { }
     $byId = @{}
     foreach ($it in @($App.RuntimeSdks.Items)) { $byId[[string]$it.Id] = $it }
     $installed = New-Object System.Collections.Generic.List[string]
@@ -1245,7 +1249,39 @@ function Update-UpscalingAddonsPanel($App) {
         $e.UpscalingXessText.Text = if ($null -eq $xe) { "Not checked." } elseif ($xe.Present) { "Installed ($($xe.Where))." } else { "Not installed - download for Intel XeSS upscaling and Frame Generation." }
     }
     if ($e.ContainsKey("UpscalingXessFetch")) { $e.UpscalingXessFetch.IsEnabled = $haveDir -and ($null -eq $xe -or -not $xe.Present) }
+    Update-UiFetchButtons $App
     Update-NeuralRenderingRows $App
+}
+
+function Update-UiFetchButtons($App) {
+    # The Download buttons of the Upscaling and Frame gen pages: grayed out and reading "... installed" once the runtime
+    # is there, grayed out and reading "Downloading..." while it downloads, else the button as it was made.
+    $e = $App.El
+    if (-not $App.ContainsKey("FetchButtonText") -or $null -eq $App["FetchButtonText"]) { $App["FetchButtonText"] = @{} }
+    $haveDir = (Get-UiRebarExeDir $App) -ne ""
+    $busy = @()
+    if ($null -ne $App.RuntimeFetch -and -not $App.RuntimeFetch.HasExited) { $busy = @($App.RuntimeFetchIds | ForEach-Object { [string]$_ }) }
+    foreach ($name in @("UpscalingDlssNrFetch", "UpscalingDlssNrCompatFetch", "UpscalingDlssRrFetch", "UpscalingDlssInt8Fetch", "UpscalingXessFetch",
+            "FrameGenMfgFetch", "FrameGenStreamlineFetch", "FrameGenLatewarpFetch", "FrameGenXessFetch")) {
+        if (-not $e.ContainsKey($name)) { continue }
+        $b = $e[$name]
+        $id = [string]$b.Tag
+        if ($id -eq "") { continue }
+        if (-not $App["FetchButtonText"].ContainsKey($name)) { $App["FetchButtonText"][$name] = [string]$b.Content }
+        $idle = [string]$App["FetchButtonText"][$name]
+        $item = Get-RuntimeItemById $App $id
+        if ($null -ne $item -and [bool]$item.Present) {
+            $what = ($idle -replace '^Download\s*', '').Trim()
+            $b.Content = if ($what -eq "") { "Installed" } else { "$what installed" }
+            $b.IsEnabled = $false
+        } elseif ($busy -contains $id) {
+            $b.Content = "Downloading..."
+            $b.IsEnabled = $false
+        } else {
+            $b.Content = $idle
+            $b.IsEnabled = $haveDir
+        }
+    }
 }
 
 function Get-UiNeuralRenderingChoice($App) {
@@ -1433,10 +1469,11 @@ function Update-FrameGenAddonsPanel($App) {
     if (-not $haveDir) { $notes.Add("Select a build on Play to manage frame generation add-ons.") }
     if ([string]$text.Other -ne "") { $notes.Add($text.Other) }
 
-    if ($haveOpti -and [string]$found.Route -eq "streamline") { $notes.Add("In F10 leave Frame generation off: the frames (up to 6x, MFG Unlocker included) are OptiScaler's. Press Insert in-game to open OptiScaler.") }
+    if ($haveOpti -and [string]$found.Route -eq "streamline") { $notes.Add("In F10 leave Upscaler DLSS, Frame generator DLSS and Frame generation 2x: Rebar's DLSS frame generation is the request OptiScaler multiplies (up to 6x, MFG Unlocker included). Press Insert in-game to open OptiScaler.") }
     if ($haveOpti) { $needs = Get-OptiScalerNeedsText $found ([string]$found.ExeDir); if ($needs -ne "") { $notes.Add($needs) } }
     if ($haveOpti -and $null -ne $found.Ini -and [bool]$found.Ini.PresetOverride) { $notes.Add("OptiScaler is overriding the DLSS preset, which can cause surface shimmer. Click Configure OptiScaler to restore automatic selection.") }
     $e.FrameGenAddonsNote.Text = ($notes -join " ")
+    Update-UiFetchButtons $App
 }
 
 function Invoke-UiMfgUnlockerBrowse($App, $Control, $Info) {
@@ -1493,17 +1530,19 @@ function Invoke-UiOptiScalerInstall($App, $Control, $Info) {
     Set-UiOptiScalerRebarSettings $App
     Update-FrameGenAddonsPanel $App
     $answer = Show-RebarDialog -Title "OptiScaler installed" -Kind "question" -Buttons @("Set up OptiScaler.ini", "Later") `
-        -Message "$($r.Message)`r`n`r`nSet up its OptiScaler.ini for rebar now (DLSS and Streamline only, $([string]$App.El.FrameGenOptiMultiplier.SelectedItem.Content), with Rebar's own frame generation off)? Configure downloads the Streamline files and the MFG Unlocker plugin it needs."
+        -Message "$($r.Message)`r`n`r`nSet up its OptiScaler.ini for rebar now (DLSS and Streamline only, $([string]$App.El.FrameGenOptiMultiplier.SelectedItem.Content), with Rebar's DLSS frame generation at 2x as the request)? Configure downloads the Streamline files and the MFG Unlocker plugin it needs."
     if ($answer -eq "Set up OptiScaler.ini") { Invoke-UiOptiScalerSetup $App $null $null }
     Set-Status $App "OptiScaler installed beside rebar.exe." "ok"
 }
 
 function Set-UiOptiScalerRebarSettings($App) {
-    # The working setup's Rebar side: Rebar's own frame generation is off (not FSR 2x): OptiScaler makes all the frames, on DLSS and Streamline (its
-    # multiplier is the only one), and MFG Unlocker is loaded by OptiScaler as a plugin, not by Rebar as well.
+    # The Rebar side: Rebar's frame generator is DLSS (Streamline) at 2x: FGInput=DLSSG follows the game's DLSS-G, so it is the request OptiScaler
+    # multiplies to its own multiplier (up to 6x), and MFG Unlocker is loaded by OptiScaler as a plugin, not by Rebar as well.
     try {
-        if ((Get-SwitchValue $App.Settings "REBAR_FRAME_GENERATOR") -ne "") { Set-SwitchValue $App.Settings "REBAR_FRAME_GENERATOR" "" }
-        Set-SwitchValue $App.Settings "REBAR_FRAME_GENERATION" "off"
+        Set-SwitchValue $App.Settings "REBAR_FRAME_GENERATOR" "dlss"
+        $up = Get-SwitchValue $App.Settings "REBAR_UPSCALER"
+        if ($up -eq "" -or $up -eq "off" -or $up -eq "0") { Set-SwitchValue $App.Settings "REBAR_UPSCALER" "dlss" }
+        Set-SwitchValue $App.Settings "REBAR_FRAME_GENERATION" "2x"
         if ((Get-SwitchValue $App.Settings "REBAR_MFG_UNLOCKER") -ne "") { Set-SwitchValue $App.Settings "REBAR_MFG_UNLOCKER" "" }
         Save-AppSettings $App
         try { Set-SwitchGrid $App } catch { }
@@ -1563,10 +1602,10 @@ function Invoke-UiOptiScalerNvidia($App) {
 
 function Update-UiOptiScalerPrerequisites($App, [string]$ExeDir, [int]$Multiplier) {
     # What the DLSS and Streamline route needs, done or warned about: Streamline's DLLs in OptiScaler\streamline\, MFG Unlocker
-    # as OptiScaler\plugins\MFGUnlocker.asi for 5x and 6x, and Rebar's own frame generation off. Returns the warnings.
+    # as OptiScaler\plugins\MFGUnlocker.asi for 5x and 6x, and Rebar's DLSS frame generation at 2x. Returns the warnings.
     $warn = New-Object System.Collections.Generic.List[string]
     $fetch = New-Object System.Collections.Generic.List[string]
-    foreach ($id in @()) {
+    foreach ($id in "dlss", "streamline") {
         $it = Get-RuntimeItemById $App $id
         if ($null -eq $it -or -not [bool]$it.Present) { $fetch.Add($id) }
     }
@@ -1629,19 +1668,19 @@ function Invoke-UiOptiScalerSetup($App, $Control, $Info, [string]$Lead = "") {
     $ini = [IO.Path]::Combine([string]$found.ExeDir, "OptiScaler.ini")
     try { [void](Set-OptiScalerForRebar $ini $mult) }
     catch { Set-Status $App "Could not write ${ini}: $($_.Exception.Message)" "bad"; return }
-    # Rebar's own frame generation is off whatever the multiplier: the frames (if any) are OptiScaler's.
+    # Rebar's frame generation is DLSS at 2x whatever the multiplier: it is the request OptiScaler answers.
     Set-UiOptiScalerRebarSettings $App
     $warns = @(if ($mult -gt 1) { Update-UiOptiScalerPrerequisites $App ([string]$found.ExeDir) $mult })
     Update-RuntimeSdkStatus $App
     Update-FrameGenAddonsPanel $App
     $lead = if ($Lead -ne "") { "$Lead " } else { "" }
     if ($warns.Count -gt 0) {
-        Set-Status $App "${lead}OptiScaler ${mult}x set up (DLSS and Streamline only; Rebar's own frame generation is off). $($warns -join ' ')" "warn"
-        if ($Lead -ne "") { [void](Show-RebarDialog -Title "OptiScaler installed" -Kind "info" -Buttons @("OK") -Message "${Lead}`r`n`r`nIts OptiScaler.ini is set up for rebar (DLSS and Streamline only, OptiScaler ${mult}x, Rebar's own frame generation off).`r`n`r`n$($warns -join "`r`n`r`n")") }
+        Set-Status $App "${lead}OptiScaler ${mult}x set up (DLSS and Streamline only; Rebar is set to DLSS frame generation at 2x, which OptiScaler multiplies). $($warns -join ' ')" "warn"
+        if ($Lead -ne "") { [void](Show-RebarDialog -Title "OptiScaler installed" -Kind "info" -Buttons @("OK") -Message "${Lead}`r`n`r`nIts OptiScaler.ini is set up for rebar (DLSS and Streamline only, OptiScaler ${mult}x, Rebar set to DLSS frame generation at 2x).`r`n`r`n$($warns -join "`r`n`r`n")") }
         return
     }
     if ($mult -le 1) { Set-Status $App "${lead}OptiScaler.ini: frame generation turned off (1x)." "ok"; return }
-    Set-Status $App "${lead}OptiScaler ${mult}x is on (DLSS and Streamline only). Rebar's own frame generation is set to off." "ok"
+    Set-Status $App "${lead}OptiScaler ${mult}x is on (DLSS and Streamline only). Rebar is set to DLSS frame generation at 2x, which it multiplies." "ok"
 }
 
 function Invoke-UiOptiScalerRemove($App, $Control, $Info) {
