@@ -1,8 +1,8 @@
 diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
-index 75664af..ad20f8d 100644
+index 1cbd784..7e3a0ba 100644
 --- a/crates/larp-game/src/settings.rs
 +++ b/crates/larp-game/src/settings.rs
-@@ -253,17 +253,41 @@ pub fn ui_plane(width: u32, height: u32) -> (u32, u32) {
+@@ -366,17 +366,41 @@ pub fn ui_plane(width: u32, height: u32) -> (u32, u32) {
  }
  
  /// The size a `LARP_RESOLUTION`-style text names, if it is one of the
@@ -46,7 +46,7 @@ index 75664af..ad20f8d 100644
  /// When a changed value reaches the game.
  #[derive(Debug, Clone, Copy, PartialEq, Eq)]
  pub enum When {
-@@ -1153,6 +1177,28 @@ mod tests {
+@@ -1497,6 +1521,28 @@ mod tests {
          assert_eq!(output_choice("3441x1440"), None);
      }
  
@@ -76,10 +76,10 @@ index 75664af..ad20f8d 100644
      fn ultrawide_preset_requests_the_any_resolution_patches_at_launch() {
          let def = SETTINGS.iter().find(|s| s.key == "resolution").unwrap();
 diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
-index d451fca..0b4a030 100644
+index 75d0b4d..3aacd15 100644
 --- a/crates/larp-hle/src/settings.rs
 +++ b/crates/larp-hle/src/settings.rs
-@@ -300,8 +300,10 @@ fn env(s: &Setting) -> Option<(String, f64)> {
+@@ -357,8 +357,10 @@ fn env(s: &Setting) -> Option<(String, f64)> {
              t if t.eq_ignore_ascii_case("5x") || t.eq_ignore_ascii_case("6x") => Some(3.0),
              t => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(t)).map(|c| c.value),
          },
@@ -93,10 +93,10 @@ index d451fca..0b4a030 100644
          // option's own values.
          Target::TextureDetail | Target::FirstPerson => match text.trim() {
 diff --git a/crates/larp-hle/src/settings/menu/tests.rs b/crates/larp-hle/src/settings/menu/tests.rs
-index 4723b2e..2939cdb 100644
+index a467a05..2802a9d 100644
 --- a/crates/larp-hle/src/settings/menu/tests.rs
 +++ b/crates/larp-hle/src/settings/menu/tests.rs
-@@ -1042,6 +1042,18 @@ fn the_launchers_upscaler_mode_names_fix_the_row() {
+@@ -1238,6 +1238,18 @@ fn the_launchers_upscaler_mode_names_fix_the_row() {
      assert_eq!(opt.env.as_ref().map(|e| e.1), Some(1.0));
  }
  

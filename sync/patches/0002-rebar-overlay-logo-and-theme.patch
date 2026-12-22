@@ -64,7 +64,7 @@ index 0cd823e..19ad70e 100644
                      right(&mut canvas, r.right(), y, &version, VALUE, t.muted);
                  }
 diff --git a/crates/larp-overlay/src/settings/draw.rs b/crates/larp-overlay/src/settings/draw.rs
-index e9eb68d..8af980b 100644
+index 165745a..9379b76 100644
 --- a/crates/larp-overlay/src/settings/draw.rs
 +++ b/crates/larp-overlay/src/settings/draw.rs
 @@ -30,7 +30,7 @@ fn centred(c: &mut Canvas, rect: Rect, s: &str, style: TextStyle, colour: Rgb) {

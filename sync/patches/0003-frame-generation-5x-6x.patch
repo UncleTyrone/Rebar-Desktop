@@ -1,8 +1,8 @@
 diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
-index c321e01..a68112e 100644
+index 88f9c15..75d0b4d 100644
 --- a/crates/larp-hle/src/settings.rs
 +++ b/crates/larp-hle/src/settings.rs
-@@ -294,7 +294,10 @@ fn env(s: &Setting) -> Option<(String, f64)> {
+@@ -351,7 +351,10 @@ fn env(s: &Setting) -> Option<(String, f64)> {
              "0" => Some(0.0),
              "1" | "2" => Some(1.0),
              "3" => Some(2.0),
@@ -15,10 +15,10 @@ index c321e01..a68112e 100644
          },
          // One of the title's sizes, by its text (`2560x1440`).
 diff --git a/crates/larp-hle/src/settings/menu/tests.rs b/crates/larp-hle/src/settings/menu/tests.rs
-index 6dccb34..abda8cf 100644
+index 86e1b41..6084303 100644
 --- a/crates/larp-hle/src/settings/menu/tests.rs
 +++ b/crates/larp-hle/src/settings/menu/tests.rs
-@@ -1020,6 +1020,17 @@ fn f10_never_shows_unloaded_dlss_frame_generation_as_active() {
+@@ -1216,6 +1216,17 @@ fn f10_never_shows_unloaded_dlss_frame_generation_as_active() {
      std::fs::remove_file(s.path).unwrap();
  }
  

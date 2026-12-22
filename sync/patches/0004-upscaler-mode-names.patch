@@ -1,29 +1,8 @@
-diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
-index a68112e..d451fca 100644
---- a/crates/larp-hle/src/settings.rs
-+++ b/crates/larp-hle/src/settings.rs
-@@ -254,11 +254,11 @@ fn env(s: &Setting) -> Option<(String, f64)> {
-     let var = s.env?;
-     let text = std::env::var(var).ok()?;
-     let value = match s.target {
--        Target::UpscalerScale => text
--            .trim()
--            .parse::<f64>()
--            .ok()
--            .filter(|v| (0.33..=1.0).contains(v)),
-+        // The mode's name (`native`, `quality`, ...; what the launcher sends), or the scale itself.
-+        Target::UpscalerScale => match s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(text.trim())) {
-+            Some(c) => Some(c.value),
-+            None => text.trim().parse::<f64>().ok().filter(|v| (0.33..=1.0).contains(v)),
-+        },
-         Target::Field { .. } => parse_frame_rate_env(&text),
-         // One of the option's own values, by its text, or its number; off
-         // also leaves the title's upscaler unhooked
 diff --git a/crates/larp-hle/src/settings/menu/tests.rs b/crates/larp-hle/src/settings/menu/tests.rs
-index abda8cf..4723b2e 100644
+index 6084303..a467a05 100644
 --- a/crates/larp-hle/src/settings/menu/tests.rs
 +++ b/crates/larp-hle/src/settings/menu/tests.rs
-@@ -1031,6 +1031,17 @@ fn the_launchers_5x_and_6x_are_the_most_generated_not_an_unset_variable() {
+@@ -1227,6 +1227,17 @@ fn the_launchers_5x_and_6x_are_the_most_generated_not_an_unset_variable() {
      assert_eq!(opt.env.as_ref().map(|e| e.1), Some(3.0));
  }
  
