@@ -971,6 +971,25 @@ $app.UpdateInfo = [pscustomobject]@{
 }
 Update-UpdatePanel $app
 Assert-True ($e.UpdateLatest.Text -match 'Up to date') "update panel shows up to date"
+Assert-True ($e.OutdatedBanner.Visibility -ne "Visible") "no update banner when the launcher is current"
+$app.UpdateInfo = [pscustomobject]@{
+    CurrentVersion = "0.8.1"; LatestVersion = "0.9.0"; LatestTag = "Rebar-v0.9.0"; UpdateAvailable = $true
+    ReleaseName = "Rebar 0.9.0"; ReleaseUrl = "https://github.com/UncleTyrone/Rebar-Desktop/releases/tag/Rebar-v0.9.0"
+    Notes = "n"; AssetUrl = "https://github.com/UncleTyrone/Rebar-Desktop/releases/download/Rebar-v0.9.0/rebar-0.9.0-release.zip"
+    AssetSize = 10; ChecksumsUrl = $null; Source = "GitHub"; Error = ""
+}
+Update-UpdatePanel $app
+Assert-True ($e.UpdateLatest.Text -match 'Update available') "update panel shows the newer release"
+Assert-True ([bool]$e.UpdateInstall.IsEnabled) "install stays available when the release zip is present"
+Assert-True ($e.OutdatedBanner.Visibility -eq "Visible") "an available update shows the install banner"
+Assert-equal "Install update" ([string]$e.OutdatedBannerBtn.Content) "the banner installs the update"
+Assert-True (Test-UiUpdateInstallable $app.UpdateInfo) "a newer release zip can be installed"
+$app.UpdateOfferShown = $false
+$app.DialogAnswers.Enqueue("Later")
+Request-UiUpdateOffer $app
+Assert-True ($app.DialogLog[$app.DialogLog.Count - 1].Title -eq "Update Rebar") "startup offers to install the newer release"
+Assert-True (@($app.DialogLog[$app.DialogLog.Count - 1].Buttons) -contains "Install update") "the update popup can install the release"
+Assert-True ([bool]$app.UpdateOfferShown) "the update popup is shown once"
 Assert-True ((Get-PageNames).Contains("Setup")) "Setup is a nav page"
 Assert-True ((Get-PageNames).Contains("Saves")) "Saves is a nav page"
 Assert-True ((Get-PageNames).Contains("Photos")) "Photos is a nav page"

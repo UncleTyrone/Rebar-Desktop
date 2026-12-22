@@ -2417,7 +2417,7 @@ function New-RebarWindow {
         DefaultsReset = $false
         HostExe = ""
         SettingsPath = ""
-        UpdateInfo = $null; UpdateCheckRunning = $false; UpdateCheckQuiet = $false; UpdateInstallRunning = $false; PcSetupChecks = @(); PcSetupSaveSources = @(); PcSetupLoading = $false; PcSetupLoaded = $false; PcSetupSourcesLoading = $false; PcSetupSourcesLoaded = $false
+        UpdateInfo = $null; UpdateCheckRunning = $false; UpdateCheckQuiet = $false; UpdateInstallRunning = $false; UpdateOfferShown = $false; UpdateOfferPending = $false; PcSetupChecks = @(); PcSetupSaveSources = @(); PcSetupLoading = $false; PcSetupLoaded = $false; PcSetupSourcesLoading = $false; PcSetupSourcesLoaded = $false
         # Sub-tabs & catalog/async state (initialized up front for StrictMode safety)
         ModsSubTab = "Installed"; SavesSubTab = "Backups"
         PortwatchModsCatalog = $null; Gta6ModsCatalog = @(); UnifiedModsCatalog = $null
@@ -2759,7 +2759,7 @@ function Connect-RebarHandlers($App) {
         foreach ($ev in "Checked", "Unchecked") { Add-UiHandler $e.AutoRuntimesCheck $ev "Invoke-UiAutoRuntimesChanged" }
     }
     if ($e.ContainsKey("OpenWelcomeWizardBtn")) { Add-UiHandler $e.OpenWelcomeWizardBtn "Click" "Invoke-UiOpenWelcomeWizard" }
-    if ($e.ContainsKey("OutdatedBannerBtn")) { Add-UiHandler $e.OutdatedBannerBtn "Click" "Invoke-UiUpdateOpen" }
+    if ($e.ContainsKey("OutdatedBannerBtn")) { Add-UiHandler $e.OutdatedBannerBtn "Click" "Invoke-UiUpdateInstall" }
     foreach ($rf in "RelFilterAll", "RelFilterNew", "RelFilterImproved", "RelFilterFixed", "RelFilterChanged") {
         if ($e.ContainsKey($rf)) { Add-UiHandler $e[$rf] "Click" "Invoke-UiRelFilter" }
     }
@@ -5971,6 +5971,7 @@ function Invoke-UiLockCheck($App, $Control, $Info) {
 function Invoke-UiPollTick($App, $Control, $Info) {
     try {
         Update-UiJobs $App
+        if ([bool]$App.UpdateOfferPending -and -not (Test-UiIntroRunning $App)) { Request-UiUpdateOffer $App }
         Update-HashJob $App
         Update-CheckJob $App
         Update-WarmupUi $App
@@ -8069,8 +8070,35 @@ function Complete-UiUpdateCheck($App, $Output, [string]$ErrorText) {
         if (-not $quiet) { Set-Status $App "Update check failed: $($info.Error)" "bad" }
         return
     }
-    if ([bool]$info.UpdateAvailable) { Set-Status $App "Rebar $($info.LatestVersion) is available." "ok" }
+    if ([bool]$info.UpdateAvailable) {
+        Set-Status $App "Rebar $($info.LatestVersion) is available." "ok"
+        if ($quiet) {
+            if (Test-UiIntroRunning $App) { $App.UpdateOfferPending = $true }
+            else { Request-UiUpdateOffer $App }
+        }
+    }
     elseif (-not $quiet) { Set-Status $App "Rebar $($info.CurrentVersion) is up to date." "ok" }
+}
+
+function Test-UiUpdateInstallable($Info) {
+    if ($null -eq $Info) { return $false }
+    if ([string]$Info.Error -ne "") { return $false }
+    if (-not [bool]$Info.UpdateAvailable) { return $false }
+    return ([string]$Info.AssetUrl -match '(?i)\.zip($|\?)')
+}
+
+function Request-UiUpdateOffer($App) {
+    # Startup popup: offer to install the newer GitHub release. Later leaves the banner in place.
+    $App.UpdateOfferPending = $false
+    if ([bool]$App.UpdateOfferShown) { return }
+    if (-not (Test-UiUpdateInstallable $App.UpdateInfo)) { return }
+    $App.UpdateOfferShown = $true
+    $info = $App.UpdateInfo
+    $ans = Show-RebarDialog -Title "Update Rebar" -Kind "question" `
+        -Message "Rebar $($info.LatestVersion) is available. You have $($info.CurrentVersion)." `
+        -Details "Install update downloads the latest GitHub release, extracts the zip, and installs it into $(Get-RebarInstallRoot), the same way INSTALL.bat does. An existing desktop shortcut is updated to the new build." `
+        -Buttons @("Install update", "Later")
+    if ($ans -eq "Install update") { Start-UiUpdateInstall $App $true }
 }
 
 function Invoke-UiUpdateCheck($App, $Control, $Info) {
@@ -8078,16 +8106,22 @@ function Invoke-UiUpdateCheck($App, $Control, $Info) {
 }
 
 function Invoke-UiUpdateInstall($App, $Control, $Info) {
+    Start-UiUpdateInstall $App $false
+}
+
+function Start-UiUpdateInstall($App, [bool]$Confirmed) {
     if ([bool]$App.UpdateInstallRunning) { Set-Status $App "An update is already installing." "warn"; return }
     if ($null -eq $App.UpdateInfo) { Set-Status $App "Check for updates first." "warn"; return }
     $info = $App.UpdateInfo
     if (-not [bool]$info.UpdateAvailable) { Set-Status $App "Rebar $($info.CurrentVersion) is up to date." "ok"; return }
-    if ([string]$info.AssetUrl -eq "") { Set-Status $App "The latest release has no zip to install." "warn"; return }
-    $ans = Show-RebarDialog -Title "Install update" -Kind "question" `
-        -Message "Install Rebar $($info.LatestVersion) into $(Get-RebarInstallRoot)?" `
-        -Details "This downloads the release zip and copies rebar.exe and README.txt. You are asked about the desktop shortcut next." `
-        -Buttons @("Install", "Cancel")
-    if ($ans -ne "Install") { return }
+    if ([string]$info.AssetUrl -eq "" -or [string]$info.AssetUrl -notmatch '(?i)\.zip($|\?)') { Set-Status $App "The latest release has no zip to install." "warn"; return }
+    if (-not $Confirmed) {
+        $ans = Show-RebarDialog -Title "Install update" -Kind "question" `
+            -Message "Install Rebar $($info.LatestVersion) into $(Get-RebarInstallRoot)?" `
+            -Details "This downloads the latest GitHub release, extracts the zip, and copies rebar.exe, README.txt, and INSTALL.bat. An existing desktop shortcut is updated to the new build." `
+            -Buttons @("Install", "Cancel")
+        if ($ans -ne "Install") { return }
+    }
     # Always ask first. A shortcut already on the desktop is not asked about: the user is told it will be updated.
     $makeShortcut = $false
     if ([string]$env:REBAR_INSTALL_NOSHORTCUT -ne "1") {
@@ -8116,9 +8150,17 @@ function Complete-UiUpdateInstall($App, $Output, [string]$ErrorText) {
     if ($result -is [System.Array] -and $result.Count -gt 0) { $result = $result[$result.Count - 1] }
     if ($null -eq $result) { Set-Status $App "Update install failed." "bad"; return }
     Set-Status $App "Installed Rebar to $($result.ExePath). Open the new build to use it." "ok"
-    [void](Show-RebarDialog -Title "Update installed" -Kind "info" -Buttons @("OK") `
+    $shortcutNote = "Close this launcher and open the new build."
+    if ($null -ne $result.PSObject.Properties["Shortcut"] -and [string]$result.Shortcut -ne "") {
+        $shortcutNote = "The desktop shortcut now starts this build. Close this launcher, or open the new build now."
+    }
+    $ans = Show-RebarDialog -Title "Update installed" -Kind "info" -Buttons @("Open new build", "Later") `
         -Message "Rebar is installed at $($result.ExePath)." `
-        -Details "Close this launcher and open the new build (the Rebar desktop shortcut, if you added or updated one, starts it).")
+        -Details $shortcutNote
+    if ($ans -eq "Open new build" -and -not [bool]$App.Headless) {
+        try { Start-RebarInstalledBuild ([string]$result.ExePath) }
+        catch { Set-Status $App $_.Exception.Message "bad" }
+    }
 }
 
 function Invoke-UiUpdateOpen($App, $Control, $Info) {

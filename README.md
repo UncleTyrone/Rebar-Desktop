@@ -45,7 +45,7 @@ A Rebar release is a zip named like the build, for example **`rebar-0.9.0-releas
 | **Unpacked at first start** | The launcher into `%LOCALAPPDATA%\rebar\launcher`, the shaders into `%LOCALAPPDATA%\rebar\shader-replace\`. Nothing is written beside `rebar.exe` for this. |
 | **Downloaded by the launcher** | Only when you agree, each from its vendor, and verified before use: the **D3D12 Agility SDK** (`D3D12\` beside `rebar.exe`), **NVIDIA DLSS and Streamline** (`%LOCALAPPDATA%\rebar\dlss`), **AMD FSR** (`%LOCALAPPDATA%\rebar\fsr`) and the **MFG Unlocker** (`%LOCALAPPDATA%\rebar\mfg`). **Build & Tools > Runtimes > Fetch missing** gets the rest at any time. |
 | **Your data** | `C:\Rebar` by default (**Settings > Folders** moves it): `data\` (saves and `settings.ini`, under `data\7952987A\`), `cache\`, `mods\` (managed mods that stay across version folders), `options.ini`, `controls.ini`, and `rebar-launcher-settings.json`. Run `rebar.exe config` to see the active data and cache paths. |
-| **Updating** | The launcher checks GitHub when it starts. **Install update** downloads the newest `rebar-*-release.zip` and installs it into `C:\Rebar\builds`. You can also run `INSTALL.bat` from a newer zip. Saves, settings, the shader cache, downloaded runtimes, and managed mods in `mods\` stay where they are. |
+| **Updating** | The launcher checks `UncleTyrone/Rebar-Desktop` when it starts. When a newer `Rebar-v*` release is out, it asks to install it. **Install update** downloads that release zip, extracts it, and installs it into `C:\Rebar\builds` the same way `INSTALL.bat` does, and an existing desktop shortcut is pointed at the new build. You can also run `INSTALL.bat` from a newer zip. Saves, settings, the shader cache, downloaded runtimes, and managed mods in `mods\` stay where they are. |
 
 Keep the shader cache when updating. A new build can reuse unchanged translations when your GPU profile and settings match the verified shader table. The first launch after an update can take longer while Rebar refreshes the pipeline manifest.
 
@@ -82,7 +82,7 @@ The launcher pages:
 | **Logs** | Run history, live run stats (time, memory, FPS), logs and save-backups folders, screenshots, and redacted log archive export. |
 | **Photos** | Browse in-game phone photos and Photo Mode screenshots, export them as PNG, and delete the selected one after you confirm. |
 | **What's New** | The release notes for each version, filterable by New, Improved and Fixed. |
-| **Settings** | **Check for updates** and **Install update** (`Rebar-v*` zips on `UncleTyrone/Rebar-Desktop`), folder paths, remembered window size, automatic runtime installs, shader replacement folder, Discord Rich Presence, memory guard, raw `REBAR_*` switch overrides, and machine locks. |
+| **Settings** | **Check for updates** and **Install update** (`Rebar-v*` zips on `UncleTyrone/Rebar-Desktop`). A newer release also opens an install popup when the launcher starts. Folder paths, remembered window size, automatic runtime installs, shader replacement folder, Discord Rich Presence, memory guard, raw `REBAR_*` switch overrides, and machine locks. |
 
 `rebar.exe <command>` (`run`, `prepare-shaders`, `config`, `nv-profile`, `translate`, `inspect`, `census`, `shader-info`, `lib-exports`, `shader-manifest`) also works directly from a terminal: see [`docs/environment-variables.md`](docs/environment-variables.md).
 

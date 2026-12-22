@@ -1,7 +1,6 @@
-# lib/Updater.ps1: check GitHub releases for UncleTyrone/Rebar-Desktop and offer the release
-# page / asset download. Rebar's own published tags are `Rebar-vX.Y.Z` (larp's scheme with a
-# Rebar- prefix); plain `vX.Y.Z` tags are larp sync mirrors, not Rebar product releases.
-# No third-party mirror. Functions only; ASCII.
+# lib/Updater.ps1: check GitHub releases for UncleTyrone/Rebar-Desktop and install the
+# newest Rebar-v* zip the same way INSTALL.bat does. Plain vX.Y.Z tags are larp sync
+# mirrors, not Rebar product releases. No third-party mirror. Functions only; ASCII.
 
 function Get-RebarUpdateRepo { "UncleTyrone/Rebar-Desktop" }
 
@@ -155,24 +154,172 @@ function Get-RebarReleaseZipLayout([string]$ZipPath) {
     } finally { $zip.Dispose() }
 }
 
+function Enable-RebarUpdateTls {
+    try {
+        $tls12 = [Net.SecurityProtocolType]::Tls12
+        if (([Net.ServicePointManager]::SecurityProtocol -band $tls12) -eq 0) {
+            [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor $tls12
+        }
+    } catch { }
+}
+
+function Get-RebarUpdateHttpError([int]$Status, [string]$Body, [string]$Fallback) {
+    $text = [string]$Body
+    if ($Status -eq 451 -or $text -match '(?i)Repository access blocked') {
+        return "GitHub blocked the update repository."
+    }
+    if ($Status -eq 404) { return "The update repository was not found." }
+    if ($Status -eq 403) { return "GitHub refused the update check." }
+    if ($Status -eq 431) { return "GitHub refused the update request headers." }
+    if ($Status -ge 400) { return "GitHub returned an error ($Status) while checking for updates." }
+    if ([string]$Fallback -ne "") { return [string]$Fallback }
+    "The update check failed."
+}
+
+function ConvertTo-RebarCurlArguments([string[]]$CurlArgs) {
+    $quoted = foreach ($a in @($CurlArgs)) {
+        $s = [string]$a
+        '"' + ($s -replace '"', '\"') + '"'
+    }
+    [string]::Join(" ", @($quoted))
+}
+
+function Invoke-RebarCurl([string[]]$CurlArgs, [int]$TimeoutSec) {
+    # Runs curl.exe and returns ExitCode, Output, Error. $null when curl.exe is missing.
+    $curl = Get-Command "curl.exe" -ErrorAction SilentlyContinue
+    if ($null -eq $curl) { return $null }
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $curl.Source
+    $psi.Arguments = ConvertTo-RebarCurlArguments $CurlArgs
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.CreateNoWindow = $true
+    $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+    $proc = [System.Diagnostics.Process]::Start($psi)
+    $out = $proc.StandardOutput.ReadToEnd()
+    $err = $proc.StandardError.ReadToEnd()
+    if (-not $proc.WaitForExit(($TimeoutSec + 8) * 1000)) {
+        try { $proc.Kill() } catch { }
+        throw "The update download timed out."
+    }
+    [pscustomobject]@{ ExitCode = [int]$proc.ExitCode; Output = [string]$out; Error = [string]$err }
+}
+
+function Get-RebarUpdateText([string]$Url, [int]$TimeoutSec = 20) {
+    # GET a GitHub URL and return the body. Prefers curl.exe, then HttpWebRequest with TLS 1.2 and no cookies.
+    if ([string]$Url -eq "") { throw "No update URL." }
+    Enable-RebarUpdateTls
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ("rebar-update-" + [Guid]::NewGuid().ToString("N") + ".txt")
+    try {
+        $curl = Invoke-RebarCurl @(
+            "-sS", "-L", "--max-time", ([string]$TimeoutSec),
+            "-A", (Get-RebarUpdateUserAgent),
+            "-H", "Accept: application/vnd.github+json",
+            "-H", "X-GitHub-Api-Version: 2022-11-28",
+            "-o", $tmp,
+            "-w", "%{http_code}",
+            $Url
+        ) $TimeoutSec
+        if ($null -ne $curl) {
+            $status = 0
+            [void][int]::TryParse(([string]$curl.Output).Trim(), [ref]$status)
+            $body = ""
+            if ([IO.File]::Exists($tmp)) { $body = [IO.File]::ReadAllText($tmp) }
+            if ($curl.ExitCode -eq 0 -and $status -ge 200 -and $status -lt 300) { return $body }
+            $fallback = [string]$curl.Error
+            if ($fallback -eq "") { $fallback = "The update check failed." }
+            throw (Get-RebarUpdateHttpError $status $body $fallback)
+        }
+    } finally {
+        if ([IO.File]::Exists($tmp)) { try { [IO.File]::Delete($tmp) } catch { } }
+    }
+    $req = [System.Net.HttpWebRequest]::Create($Url)
+    $req.Method = "GET"
+    $req.UserAgent = Get-RebarUpdateUserAgent
+    $req.Accept = "application/vnd.github+json"
+    $req.Headers.Add("X-GitHub-Api-Version", "2022-11-28")
+    $req.Timeout = $TimeoutSec * 1000
+    $req.ReadWriteTimeout = $TimeoutSec * 1000
+    $req.AllowAutoRedirect = $true
+    $req.AutomaticDecompression = [System.Net.DecompressionMethods]::GZip -bor [System.Net.DecompressionMethods]::Deflate
+    $req.CookieContainer = New-Object System.Net.CookieContainer
+    try {
+        $resp = $req.GetResponse()
+        try {
+            $reader = New-Object System.IO.StreamReader($resp.GetResponseStream())
+            $json = $reader.ReadToEnd()
+            $reader.Close()
+            return $json
+        } finally { $resp.Close() }
+    } catch {
+        $status = 0
+        $body = ""
+        try {
+            $web = $_.Exception.Response
+            if ($null -ne $web) {
+                $status = [int]$web.StatusCode
+                $reader = New-Object System.IO.StreamReader($web.GetResponseStream())
+                $body = $reader.ReadToEnd()
+                $reader.Close()
+            }
+        } catch { }
+        throw (Get-RebarUpdateHttpError $status $body $_.Exception.Message)
+    }
+}
+
 function Save-RebarHttpFile([string]$Url, [string]$Dest) {
     if ([string]$Url -eq "") { throw "No download URL." }
     $parent = [IO.Path]::GetDirectoryName($Dest)
     if ($parent -ne "" -and -not [IO.Directory]::Exists($parent)) { [void][IO.Directory]::CreateDirectory($parent) }
+    Enable-RebarUpdateTls
+    $curl = Invoke-RebarCurl @(
+        "-sS", "-L", "--fail", "--max-time", "300",
+        "-A", (Get-RebarUpdateUserAgent),
+        "-o", $Dest,
+        $Url
+    ) 300
+    if ($null -ne $curl) {
+        if ($curl.ExitCode -eq 0 -and [IO.File]::Exists($Dest) -and (Get-Item -LiteralPath $Dest).Length -gt 0) { return $Dest }
+        $why = [string]$curl.Error
+        if ($why -eq "") { $why = "The release zip could not be downloaded." }
+        throw $why
+    }
     $req = [System.Net.HttpWebRequest]::Create($Url)
     $req.Method = "GET"
     $req.UserAgent = Get-RebarUpdateUserAgent
-    $req.Timeout = 120000
-    $req.ReadWriteTimeout = 120000
+    $req.Timeout = 300000
+    $req.ReadWriteTimeout = 300000
     $req.AllowAutoRedirect = $true
     $req.AutomaticDecompression = [System.Net.DecompressionMethods]::GZip -bor [System.Net.DecompressionMethods]::Deflate
+    $req.CookieContainer = New-Object System.Net.CookieContainer
     $resp = $req.GetResponse()
     try {
         $src = $resp.GetResponseStream()
         $dst = [IO.File]::Create($Dest)
         try { $src.CopyTo($dst) } finally { $dst.Dispose(); $src.Dispose() }
     } finally { $resp.Close() }
+    if (-not [IO.File]::Exists($Dest) -or (Get-Item -LiteralPath $Dest).Length -le 0) { throw "The release zip could not be downloaded." }
     $Dest
+}
+
+function Get-RebarGitHubReleases {
+    # Newest GitHub releases for the Rebar product repository. Throws when GitHub cannot be read.
+    $repo = Get-RebarUpdateRepo
+    $all = New-Object System.Collections.Generic.List[object]
+    for ($page = 1; $page -le 5; $page++) {
+        $url = "https://api.github.com/repos/$repo/releases?per_page=100&page=$page"
+        $json = Get-RebarUpdateText $url 20
+        $parsed = $null
+        if ([string]$json -ne "") { $parsed = $json | ConvertFrom-Json }
+        $batch = @()
+        if ($null -ne $parsed) { $batch = @($parsed) }
+        foreach ($item in $batch) {
+            if ($null -ne $item) { [void]$all.Add($item) }
+        }
+        if ($batch.Count -lt 100) { break }
+    }
+    $all.ToArray()
 }
 
 function Get-RebarDesktopShortcutPath {
@@ -202,6 +349,7 @@ function New-RebarDesktopShortcut([string]$RebarExe) {
 }
 
 function Install-RebarReleaseZip([string]$ZipPath, [string]$InstallRoot = "", [bool]$Shortcut = $true) {
+    # Same files INSTALL.bat copies: rebar.exe, README.txt, and INSTALL.bat into <root>\<package>.
     if ($InstallRoot -eq "") { $InstallRoot = Get-RebarInstallRoot }
     $layout = Get-RebarReleaseZipLayout $ZipPath
     $name = [string]$layout.PackageName
@@ -240,10 +388,24 @@ function Install-RebarUpdate($UpdateInfo, [bool]$Shortcut = $true) {
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ("rebar-update-" + [Guid]::NewGuid().ToString("N") + ".zip")
     try {
         [void](Save-RebarHttpFile $url $tmp)
+        $want = 0L
+        if ($null -ne $UpdateInfo.PSObject.Properties["AssetSize"] -and $null -ne $UpdateInfo.AssetSize) {
+            $want = [long]$UpdateInfo.AssetSize
+        }
+        if ($want -gt 0) {
+            $got = (Get-Item -LiteralPath $tmp).Length
+            if ($got -ne $want) { throw "The downloaded zip is incomplete ($got of $want bytes)." }
+        }
         Install-RebarReleaseZip $tmp "" $Shortcut
     } finally {
         if ([IO.File]::Exists($tmp)) { try { [IO.File]::Delete($tmp) } catch { } }
     }
+}
+
+function Start-RebarInstalledBuild([string]$ExePath) {
+    if ([string]$ExePath -eq "" -or -not [IO.File]::Exists($ExePath)) { throw "The new build was not found." }
+    $dir = [IO.Path]::GetDirectoryName($ExePath)
+    Start-Process -FilePath $ExePath -ArgumentList @("launcher", "--play", "--exit-on-close") -WorkingDirectory $dir
 }
 
 function Select-RebarProductRelease($Releases) {
@@ -265,13 +427,12 @@ function Select-RebarProductRelease($Releases) {
 }
 
 function Get-RebarUpdateInfo {
-    # Lists api.github.com/.../releases and picks the newest Rebar-v* tag (not plain v*). Never throws.
+    # Lists GitHub releases and picks the newest Rebar-v* tag (not plain v*). Never throws.
     param([string]$CurrentVersion = "")
     if ([string]$CurrentVersion -eq "") {
         try { $CurrentVersion = Get-RebarVersion } catch { $CurrentVersion = "0.0.0" }
     }
     $repo = Get-RebarUpdateRepo
-    $url = "https://api.github.com/repos/$repo/releases?per_page=40"
     $result = [pscustomobject]@{
         CurrentVersion = $CurrentVersion
         LatestVersion = ""
@@ -287,20 +448,7 @@ function Get-RebarUpdateInfo {
         Error = ""
     }
     try {
-        $req = [System.Net.HttpWebRequest]::Create($url)
-        $req.Method = "GET"
-        $req.UserAgent = Get-RebarUpdateUserAgent
-        $req.Accept = "application/vnd.github+json"
-        $req.Timeout = 20000
-        $req.AutomaticDecompression = [System.Net.DecompressionMethods]::GZip -bor [System.Net.DecompressionMethods]::Deflate
-        $resp = $req.GetResponse()
-        try {
-            $reader = New-Object System.IO.StreamReader($resp.GetResponseStream())
-            $json = $reader.ReadToEnd()
-            $reader.Close()
-        } finally { $resp.Close() }
-        $parsed = $json | ConvertFrom-Json
-        $all = @($parsed)
+        $all = @(Get-RebarGitHubReleases)
         $rel = Select-RebarProductRelease $all
         if ($null -eq $rel) {
             $result.Error = "No Rebar release found on GitHub yet."
@@ -320,7 +468,8 @@ function Get-RebarUpdateInfo {
         } elseif ($semver -ne "" -and $CurrentVersion -ne "") {
             $result.UpdateAvailable = -not [string]::Equals($semver, (ConvertFrom-RebarReleaseTag $CurrentVersion), [StringComparison]::OrdinalIgnoreCase)
         }
-        $assets = @($rel.assets)
+        $assets = @()
+        if ($null -ne $rel.PSObject.Properties["assets"] -and $null -ne $rel.assets) { $assets = @($rel.assets) }
         $asset = Get-RebarReleaseAsset $assets '(?i)rebar-.+-release\.zip$'
         if ($null -ne $asset) {
             $result.AssetUrl = [string]$asset.browser_download_url
@@ -328,6 +477,10 @@ function Get-RebarUpdateInfo {
         }
         $sums = @($assets | Where-Object { [string]$_.name -match '(?i)SHA256SUMS|checksums' } | Select-Object -First 1)
         if ($sums.Count -gt 0) { $result.ChecksumsUrl = [string]$sums[0].browser_download_url }
+        if ([bool]$result.UpdateAvailable -and ([string]$result.AssetUrl -eq "" -or [string]$result.AssetUrl -notmatch '(?i)\.zip($|\?)')) {
+            $result.Error = "The latest Rebar release has no zip to install."
+            $result.UpdateAvailable = $false
+        }
     } catch {
         $result.Error = $_.Exception.Message
     }

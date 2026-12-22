@@ -194,6 +194,12 @@ try { [void](Get-RebarReleaseZipLayout $badZip) } catch { $badThrew = $true }
 Assert-True $badThrew "a zip without the release folder is refused"
 Assert-True ((Get-RebarUpdateRepo) -ceq "UncleTyrone/Rebar-Desktop") "updates only query UncleTyrone/Rebar-Desktop"
 Assert-True ((Get-RebarUpdateUserAgent) -match '^Rebar-Launcher/') "user-agent starts with Rebar-Launcher"
+Assert-True ((Get-RebarUpdateUserAgent) -match 'Rebar-Desktop') "user-agent names the Rebar-Desktop repository"
+Assert-equal "GitHub blocked the update repository." (Get-RebarUpdateHttpError 451 "" "fallback") "a blocked repository is reported plainly"
+Assert-equal "The update repository was not found." (Get-RebarUpdateHttpError 404 "" "fallback") "a missing repository is reported plainly"
+Assert-equal "GitHub refused the update request headers." (Get-RebarUpdateHttpError 431 "" "fallback") "an oversized header response is reported plainly"
+$quoted = ConvertTo-RebarCurlArguments @("-A", "Rebar Launcher", "https://example.test/a.zip")
+Assert-True ($quoted -match '"Rebar Launcher"') "curl arguments with spaces are quoted"
 Assert-equal "Rebar-" (Get-RebarReleaseTagPrefix) "product tags use the Rebar- prefix"
 $links = @(Get-RebarCommunityLinks)
 Assert-True (@($links | Where-Object { $_.Id -eq "fluxer" -and $_.Url -match 'fluxer\.gg/ujtj7ikc' }).Count -eq 1) "Fluxer link is the README URL"

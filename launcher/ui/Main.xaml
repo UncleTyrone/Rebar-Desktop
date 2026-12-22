@@ -176,11 +176,11 @@
 
       <Grid x:Name="Pages" Grid.Column="1" Margin="18,18,24,18" ClipToBounds="True">
 
-        <!-- Outdated launcher banner (shown automatically when 2+ minor versions behind) -->
+        <!-- Update banner (shown when GitHub has a newer Rebar release) -->
         <Border x:Name="OutdatedBanner" VerticalAlignment="Top" Panel.ZIndex="20" Visibility="Collapsed"
                 Background="{DynamicResource GoldSoft}" BorderBrush="{DynamicResource Gold}" BorderThickness="1" Padding="12,8" Margin="0,0,0,10">
           <DockPanel>
-            <Button x:Name="OutdatedBannerBtn" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Open release" MinHeight="26" Height="26" Padding="10,0" FontSize="11"/>
+            <Button x:Name="OutdatedBannerBtn" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Install update" MinHeight="26" Height="26" Padding="10,0" FontSize="11"/>
             <TextBlock x:Name="OutdatedBannerText" VerticalAlignment="Center" Foreground="{DynamicResource Text}" FontSize="12" TextWrapping="Wrap" Margin="0,0,12,0"
                        Text="A newer Rebar release is available."/>
           </DockPanel>
@@ -1765,7 +1765,7 @@
                       <Button x:Name="UpdateCheck" Content="Check for updates" MinHeight="30" Height="30" Padding="12,0" FontSize="12"
                               ToolTip="Query GitHub for UncleTyrone/Rebar-Desktop releases tagged Rebar-v*"/>
                       <Button x:Name="UpdateInstall" Style="{StaticResource Primary}" Content="Install update" MinHeight="30" Height="30" Padding="12,0" FontSize="12" Margin="8,0,0,0"
-                              ToolTip="Download the latest rebar zip and install it into C:\Rebar\builds"/>
+                              ToolTip="Download the latest GitHub release zip, extract it, and install it into C:\Rebar\builds"/>
                       <Button x:Name="UpdateOpen" Content="Open release" MinHeight="30" Height="30" Padding="12,0" FontSize="12" Margin="8,0,0,0"
                               ToolTip="Open the release page"/>
                     </StackPanel>

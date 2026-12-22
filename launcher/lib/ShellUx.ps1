@@ -188,12 +188,8 @@ function Update-UiOutdatedBanner($App) {
     }
     $cur = [string]$info.CurrentVersion
     $lat = [string]$info.LatestVersion
-    if (Test-RebarVersionVeryOld $cur $lat) {
-        $e.OutdatedBannerText.Text = "A newer version of Rebar ($lat) is available (current: $cur). Update for the latest fixes and mod compatibility."
-        $e.OutdatedBanner.Visibility = "Visible"
-    } else {
-        $e.OutdatedBanner.Visibility = "Collapsed"
-    }
+    $e.OutdatedBannerText.Text = "Rebar $lat is available (you have $cur). Install update downloads the latest release and installs it into C:\Rebar\builds."
+    $e.OutdatedBanner.Visibility = "Visible"
 }
 
 function Update-ReleaseNotesPage($App, [string]$FilterKind = "") {
@@ -365,9 +361,7 @@ function Start-UiReleaseNotesLoad($App, [switch]$Force) {
     Set-Status $App "Loading latest release notes..." "info"
     $script = @'
 param()
-$uri = "https://api.github.com/repos/$(Get-RebarUpdateRepo)/releases?per_page=15"
-$headers = @{ "User-Agent" = (Get-RebarUpdateUserAgent); "Accept" = "application/vnd.github+json" }
-$rels = Invoke-RestMethod -Uri $uri -Headers $headers -TimeoutSec 12 -ErrorAction Stop
+$rels = @(Get-RebarGitHubReleases)
 [pscustomobject]@{ Releases = @($rels) }
 '@
     [void](Start-UiJob $App "release-notes" $script @() "Complete-UiReleaseNotesLoad")
