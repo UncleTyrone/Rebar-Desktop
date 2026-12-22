@@ -765,6 +765,7 @@ pub(crate) extern "system" fn wait(
         let mut clock = clock();
         let now = Instant::now();
         let previous = clock.last[index];
+        let latest = clock.last.iter().copied().max().unwrap_or(0);
         let timer = clock.timer_at(now);
         // Frame generation shows `1 + generated` pictures to each of the title's
         // frames: its clock slows so that they stay within the ceiling (in the
@@ -778,7 +779,7 @@ pub(crate) extern "system" fn wait(
                 generated_each = crate::dlssfg::generated_each(),
                 "frame interval: capped for frame generation's output ceiling"
             );
-            let first = LAST.iter().map(|t| t.load(Ordering::Relaxed)).max().unwrap_or(0);
+            let first = latest;
             timer.interval = wanted;
             for event in &mut timer.clocks {
                 event.start = now;

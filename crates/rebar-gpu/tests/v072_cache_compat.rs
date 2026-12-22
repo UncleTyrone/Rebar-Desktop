@@ -99,7 +99,7 @@ fn translation_inputs() {
     pin(
         "translator",
         rebar_shader::sources().iter().copied().chain([SHADER]),
-        "b5f8337f60faefdda3421c0bc099f1961e9cc187b4363f8a5afabcfb2e0f99b9",
+        "93c3115e58669589c983e08e777db028afc387b68adaf3e9b97735adff2801de",
     );
     // Per-program rules are deliberately excluded from sources().
     let src = repo().join("crates/rebar-shader/src/emit");
@@ -115,7 +115,7 @@ fn translation_inputs() {
     pin(
         "per-program rules",
         rules,
-        "fbc3383ad6fc57e501d392e65c1e5a362e6fa370d3b5471ddd136c21f1d30cf1",
+        "9d304dbacfdfe4d2fcc372abb1d148e972ba8df9ac79f6cec81af65ae022ccd8",
     );
 }
 
@@ -150,7 +150,7 @@ fn pipeline_keys() {
                 "fn folder()",
             ),
         ],
-        "55b5d8094b1e19c7d87da746f38b74cc611097513e0951392718cd0262ee1428",
+        "9de6368d64f957ce7e41fb158e6b464204cd1a6c132417e7372b98cc44c9ea99",
     );
     pin(
         "pipeline keys",
@@ -177,7 +177,7 @@ fn pipeline_keys() {
             section(HOST, "fn build(", "let make = |desc:"),
             section(HOST, "fn code_bytes", "\n#[cfg(test)]"),
         ],
-        "37ea12c865c11c3535d3e68d55b3ded42f715a1019eb735f65eace25d4f304be",
+        "2d2d85f919988130cc74179f5a3c978112d8b78a68693f02a8895f46d191e568",
     );
     // Include the conversion both to and from sampler words, as well as
     // the ordered table and the places appended to the serialized root.
@@ -185,7 +185,7 @@ fn pipeline_keys() {
         "static sampler encoding",
         [section(SAMPLERS, "type Words =", "\n#[cfg(test)]")],
         // The snapshot includes Wine priming (#3377). Native places and descriptor fields are unchanged.
-        "e627e777d017f6248386f11554199c4af3cb7c988aaa0f969c35b7ed230bae37",
+        "439f3647dcebc478a3f13a419b2764dc69d406b6a5515a08e7aeafed6c3a34bf",
     );
     // Identical keys still miss if the host bucket or payload format moves.
     pin(
@@ -227,7 +227,7 @@ fn replacement_inputs() {
             section(build, "fn compile(", "fn stage_replacements(").to_owned(),
             section(build, "fn replacements()", "compile_pending(jobs,").to_owned(),
         ]),
-        "d845efa0bcc3dda7fffa712dfd479619adb6a61c035c1a68eac5a4eebe1bb92c",
+        "f205e39d142dcf8e230d65ead21425994355039102f4aff2958e27c4e49557a4",
     );
 }
 
