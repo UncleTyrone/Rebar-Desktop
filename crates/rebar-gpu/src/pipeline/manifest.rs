@@ -60,6 +60,9 @@ const RECORD: usize = 32;
 /// runtime knobs, logging, UI/presentation toggles, stall and crash
 /// diagnostics, and this switch itself.
 const RUNTIME_ONLY: &[&str] = &[
+    "REBAR_QUEUE_COALESCE",
+    "REBAR_CACHE_GC",
+    "REBAR_CACHE_GC_GRACE_DAYS",
     // The view-age switch (`texevents`): whether a streamed texture's view
     // is made ahead and its slot held, or the young ones only counted. It
     // is read at record time and reaches no pipeline's description, so an
@@ -79,6 +82,8 @@ const RUNTIME_ONLY: &[&str] = &[
     "REBAR_HOST_RAM_FLOOR_MB",
     "REBAR_ASYNC_RESIDENT",
     "REBAR_MIPS_READ_POOL",
+    "REBAR_TEXEVENTS_DEFER_BLOCKED",
+    "REBAR_TEXEVENTS_WAIT_LOG",
     "REBAR_ADAPTIVE_MIP_LIMITS",
     "REBAR_TEXTURE_ALLOC_INFO_CACHE",
     "REBAR_TEXTURE_AT_CACHE",
@@ -89,18 +94,51 @@ const RUNTIME_ONLY: &[&str] = &[
     "REBAR_FED_DIRECT",
     "REBAR_RT_TRANSIENT_POOL",
     "REBAR_RT_COMPACT_SEGREGATE",
+    "REBAR_GUARD_RT_DISPATCH",
+    "REBAR_RT_FULL_TLAS",
     "REBAR_RT_SCOPED_BARRIERS",
     "REBAR_RT_PREBUILD_MEMO",
+    // Structure build diagnostics and ordering (#1568, #4910).
+    "REBAR_RT_SERIAL_BUILDS", "REBAR_RT_BUILD_LOG",
+    "REBAR_RT_ORDER_POSITION_COPIES", "REBAR_RT_MAX_BATCH", "REBAR_RT_STAGE_POST_BUILD",
     "REBAR_INDIRECT_ADAPTIVE_SPLIT",
+    "REBAR_CLAMP_HOIST",
+    "REBAR_BIND_UNIFIED",
+    "REBAR_INLINE_COMPUTE_V2", "REBAR_INLINE_GRAPHICS_BIND",
     "REBAR_TEXTURE_ASYNC_UPLOAD",
     "REBAR_CARD_PRELUDE",
     "REBAR_SAFECOPY_SSE2_CUTOFF",
+    "REBAR_SAFECOPY_COMPACT",
+    // Whether the title's cache write-back loop runs after its range is
+    // heard (`apps/rebar` `heap_events`): no byte of any buffer follows.
+    "REBAR_SKIP_TITLE_CLWB",
+    // Which thread holds which lock while a close's bytes are copied, and
+    // whether a close with the bytes its copy holds goes up again
+    // (`crate::shadow`): the same bytes on the card either way.
+    "REBAR_UNLOCK_COPY_OFFLOCK",
+    "REBAR_UNLOCK_SKIP_UNCHANGED",
+    // How a piece's system copy is read on its way up (`crate::pieces`).
+    "REBAR_PIECES_READ_IN_PLACE",
+    "REBAR_DESCRIPTOR_SINGLE_PASS",
+    "REBAR_DESC_READ_YIELD",
+    "REBAR_DESCRIPTOR_COARSE_STRIPES",
     "REBAR_DSTORAGE_STARVATION_GUARD",
+    "REBAR_DSTORAGE_ZLIB_ROTATE",
+    "REBAR_FRAME_BATCH_POOL",
+    "REBAR_FRAME_BATCH_RECOVERY",
     "REBAR_OPUS_AVX2_SILK",
     "REBAR_HOT_FLAGS_CACHE",
     "REBAR_THIN_BOOST_CAP_STREAMING",
     "REBAR_THIN_STEAL_SMALLEST",
     "REBAR_THIN_PREFIX_FLUSH",
+    // Who translates lists when, never what is translated.
+    "REBAR_THIN_PRIORITY_HOLD",
+    "REBAR_THIN_TAIL_BOOST",
+    "REBAR_THIN_SPIN_US",
+    "REBAR_THIN_BACKGROUND_MAX",
+    "REBAR_THIN_BACKGROUND_PHASE",
+    "REBAR_THIN_ADAPTIVE_SHED",
+    "REBAR_THIN_EARLY_LARGE",
     "REBAR_STAGE_QUICK_META",
     "REBAR_COPY_SIMPLE_FAST_WRITE",
     "REBAR_COMPACT_TRANSIENT_CACHE",
@@ -109,11 +147,15 @@ const RUNTIME_ONLY: &[&str] = &[
     "REBAR_POOL_PACK",
     "REBAR_UHD_PACK",
     "REBAR_PLACED_UNMAP_EVICT",
+    "REBAR_RESIDENCY_IDLE_LOW",
+    "REBAR_RR_MENU_PLAIN",
+    "REBAR_PLACED_DROP_EVICT",
     "REBAR_EVIDENCE_TELEMETRY",
     "REBAR_EVIDENCE_INVENTORY",
     "REBAR_EVIDENCE_TEST_SOURCE_FALLBACK",
     "REBAR_TEX_BLOCK_MB",
     "REBAR_RECORD_PRIORITY",
+    "REBAR_PRIORITY_BOOST",
     "REBAR_TITLE_PRIORITY_MAX",
     "REBAR_CORES",
     "REBAR_AUDIO_CORES",
@@ -124,6 +166,7 @@ const RUNTIME_ONLY: &[&str] = &[
     "REBAR_THIN_PRIORITY",
     "REBAR_THIN_CORES",
     "REBAR_THIN_THREADS",
+    "REBAR_THIN_CAP_16T",
     "REBAR_THIN_EARLY_PRIORITY",
     "REBAR_THIN_LARGEST_FIRST",
     "REBAR_THIN_STREAM_YIELD",
@@ -136,6 +179,7 @@ const RUNTIME_ONLY: &[&str] = &[
     "REBAR_THIN_TRACE_MS",
     "REBAR_PSO_BIND_TRACE_US",
     "REBAR_PSO_PREBIND",
+    "REBAR_PSO_ACTIVITY",
     "REBAR_BG_ECORES",
     "REBAR_PIPELINE_BANNER",
     // Scheduling and input switches do not change a PSO (hodenbaer #1201).
@@ -150,6 +194,7 @@ const RUNTIME_ONLY: &[&str] = &[
     "REBAR_BATCH_DETILE",
     "REBAR_SYNC_LOG",
     "REBAR_NV_COMPILER_PRIO",
+    "REBAR_THROTTLE_NV_COMPILER",
     "REBAR_LAZY_PIPELINES",
     "REBAR_LAZY_DRAWN_REPLAY",
     "REBAR_CUT_PSO_PRELOAD",
@@ -161,16 +206,24 @@ const RUNTIME_ONLY: &[&str] = &[
     "REBAR_PREPARE_FORCE_PIPELINES",
     "REBAR_PRELOAD",
     "REBAR_KEEP_GRAPHICS_PIPELINES",
-    "REBAR_DRIVER_CACHE_TRIM", "REBAR_KEEP_MIN_FREE_MB",
+    "REBAR_DRIVER_CACHE_TRIM", "REBAR_DRIVER_CACHE_WARM", "REBAR_KEEP_MIN_FREE_MB",
     "REBAR_TILES_AFTER_COPIES", "REBAR_COMPILER_GUARD",
     // Resource placement and which thread records the same command lists.
     "REBAR_PLACE_MOVE", "REBAR_COPY_ADMIT_RESERVE_MB", "REBAR_COPY_SLAB_BUDGET", "REBAR_COPY_SLAB_BINS", "REBAR_COPY_SLAB_REUSE",
     "REBAR_BIND_SPARE_TRIM", "REBAR_IDLE_INDIRECT_CAP_MB",
     "REBAR_ASYNC_CLOSE", "REBAR_CBV_SCRATCH_REUSE", "REBAR_SECONDARY_MIP_BIAS",
+    // Changes pipelines, but so does the settings file: `Parts::aniso16` has the outcome.
+    "REBAR_ANISO_16",
+    // Three switches in a table of the title's (`apps/rebar`, `gi_ultra`); no shader changes.
+    "REBAR_FULL_REFLECTIONS",
     "REBAR_SHADOW_SLABS", "REBAR_COPY_SLAB", "REBAR_DEFER_LISTS", "REBAR_ALLOCATOR_RESETS",
+    // How many host lists take the same title recordings, in the same order.
+    "REBAR_CARRIERS", "REBAR_CARRIER_SMALL_WORDS", "REBAR_CARRIER_MAX_WORDS", "REBAR_CARRIER_MAX_SEGMENTS",
+    "REBAR_CARRIER_RUN_WORDS",
     "REBAR_KEEP_DRAWN_PIPELINES",
     "REBAR_KEEP_WORLD_LOAD",
     "REBAR_KEPT_MIPS_MB",
+    "REBAR_KEPT_HOLES_CREDIT",
     "REBAR_QUAD_PREWARM",
     "REBAR_QUAD_VARIANT_WAIT",
     "REBAR_PIPELINE_WAIT_MS",
@@ -201,18 +254,29 @@ const RUNTIME_ONLY: &[&str] = &[
     "REBAR_STACKS_AT_KILL",
     "REBAR_TITLE_WATCHDOG",
     "REBAR_SUBMIT_AHEAD",
+    // Which thread waits for a submission's lists.
+    "REBAR_SUBMIT_AHEAD_TRANSLATE",
     "REBAR_HIDE_PIPELINE_BANNER",
     "REBAR_GAME_LANGUAGE",
     "REBAR_WEATHER",
     "REBAR_WEATHER_FIX",
     "REBAR_RAIN_FIX",
+    // A CPU patch of the title's letterbox height: no shader or pipeline changes.
+    "REBAR_NO_LETTERBOX",
     "REBAR_VSYNC",
+    "REBAR_SL_PRELOAD",
+    "REBAR_SWAPCHAIN_BUFFERS",
     "REBAR_NO_TEARING",
     "REBAR_PERF_OVERLAY",
     "REBAR_PANEL_SCALE",
+    "REBAR_PANEL_POSITION",
+    "REBAR_MENU_SCALE",
+    "REBAR_OVERLAY_OPACITY",
+    "REBAR_PANEL_KEY",
     "REBAR_HDR_PAPER_WHITE",
     "REBAR_HDR_MAX_NITS",
     "REBAR_HDR_REFRESH",
+    "REBAR_COLOR_FILTER",
     "REBAR_OVERLAY_THEME",
     "REBAR_SHARPENING",
     "REBAR_SHARPENER",
@@ -221,11 +285,15 @@ const RUNTIME_ONLY: &[&str] = &[
     "REBAR_XESS_FG",
     // Frame pacing and memory reporting do not change pipeline descriptions.
     "REBAR_FRAME_RATE",
+    "REBAR_FRAME_PACING",
+    "REBAR_FRAME_WAITABLE_TIMER",
+    "REBAR_FRAME_FLIP_CAP_ONLY",
     "REBAR_FRAME_CATCH_UP",
     "REBAR_FLIP_REBASE",
     "REBAR_PRESENT_MAX_INFLIGHT",
     "REBAR_MEM_LOG",
     "REBAR_INSTANCE_LIST_GUARD",
+    "REBAR_WINDOW_FENCE",
     "REBAR_RECORD_POOL",
     "REBAR_NR_DIRECT_LEGACY",
     // Input and prompts. Keep these exact so an unrelated new switch
@@ -246,22 +314,40 @@ const RUNTIME_ONLY: &[&str] = &[
     "REBAR_OWNED",
     "REBAR_DSTORAGE_CACHE_GB",
     "REBAR_DSTORAGE_PRIORITY",
+    "REBAR_DSTORAGE_WORKERS",
+    "REBAR_DSTORAGE_BARRIER_PRIO",
+    "REBAR_DSTORAGE_LAND_PROTECT",
+    "REBAR_DSTORAGE_TOPOLOGY_V2",
     "REBAR_INFLATE_CACHE_MB",
     "REBAR_INFLATE_STATS",
     "REBAR_ARENA_KEEP",
+    // How long streamed title memory stays committed between hand-outs.
+    "REBAR_STREAM_KEEP_COMMIT",
     "REBAR_SUBRENDER_WORKERS",
     "REBAR_ASYNC_COMPUTE",
     "REBAR_ASYNC_PRELUDE_SPLIT",
     "REBAR_CARD_CLOCK",
     "REBAR_HEAP_DIRECT",
+    "REBAR_HEAP_DIRECT_SHARDED",
     "REBAR_HEAP_SCATTER",
     "REBAR_HEAP_GAP",
+    // Which queue runs the same upload copies.
+    "REBAR_PRELUDE_UPLOADS",
+    "REBAR_COPY_QUEUE_PARALLEL",
+    "REBAR_COMPUTE_RUN",
+    "REBAR_WINE_STATIC_SAMPLER_ORDER",
     "REBAR_DSTORAGE_STORE_ZLIB",
     "REBAR_DSTORAGE_ZLIB_CAP_MB",
+    "REBAR_DSTORAGE_ZLIB_RECLAIM",
     "REBAR_INFLATE",
     "REBAR_DSTORAGE_CACHE_CHECK",
     "REBAR_STAGED_MEMO",
+    "REBAR_DEPTH_READ_STICKY",
+    "REBAR_CARRY_STREAM_ISOLATE",
+    "REBAR_TRANSIENT_SKIP_RETIRED",
     "REBAR_TRANSIENT_TABLE_CACHE",
+    "REBAR_TRANSIENT_KEEP_ON_STREAM",
+    "REBAR_STAND_PREFETCH",
     "REBAR_BUNDLE_RECORD_CACHE",
     "REBAR_DSP_SIMD",
     "REBAR_OBJECT_DIRECT",
@@ -277,7 +363,9 @@ const RUNTIME_ONLY: &[&str] = &[
     "REBAR_COMPACT_TIMING",
     "REBAR_GPU_DETILE",
     "REBAR_DLSS_KEEP_SR",
+    "REBAR_RR_HOLD_FRAMES",
     "REBAR_DLSS_BIAS_MASK",
+    "REBAR_DLSS_MASK_COMBINE",
     "REBAR_MMCSS_RELAY",
     "REBAR_ALIAS_TILED",
     "REBAR_ALIAS_SHARE",
@@ -289,9 +377,17 @@ const RUNTIME_ONLY: &[&str] = &[
     "REBAR_FSR_PATH",
     "REBAR_XESS_PATH",
     "REBAR_LATEWARP_PATH",
+    // Exit policy has no effect on pipeline descriptions.
+    "REBAR_CLEAN_EXIT",
+    "REBAR_CLEAN_EXIT_TIMEOUT_MS",
+    // Serializes a PSO's first bind at run time. Pipelines and blobs are unchanged (#2624).
+    "REBAR_PSO_FIRST_BIND_LOCK",
     // CPU scheduling, audio, streaming and promoted-stage cache knobs.
     "REBAR_DISABLE_ECOQOS",
     "REBAR_PROMOTED_STAGE_CACHE",
+    "REBAR_PROMOTED_CONTENT_REPLAY",
+    // Which of a list's own slots show a view: the same descriptors.
+    "REBAR_VIEW_CACHE_HOST_KEY",
     "REBAR_HEAP_PASS_DEFER_WAIT",
     "REBAR_ENTRY_BUSY_DIRECT",
     "REBAR_TEXEVENT_THREADS",
@@ -300,12 +396,18 @@ const RUNTIME_ONLY: &[&str] = &[
     "REBAR_SUBRENDER_FAST_POP",
     "REBAR_SUBRENDER_A2_FIRST",
     "REBAR_SUBRENDER_BOOST_PRIORITY",
+    "REBAR_SUBRENDER_WAVE_BOOST",
+    "REBAR_SUBRENDER_TARGETED_WAKE",
+    "REBAR_SUBRENDER_LATE_PRODUCER",
+    "REBAR_SUBRENDER_SKIP_YIELD",
+    "REBAR_SUBRENDER_DEFER_WAKE",
     "REBAR_LPT_HOIST_DEP",
     "REBAR_LPT_DYNAMIC_POP",
     "REBAR_LIGHTING_SPLIT",
     "REBAR_LIGHTING_SPLIT_3WAY",
     "REBAR_LIGHTING_SPLIT_4WAY",
     "REBAR_LIGHTING_3WAY_SYNC",
+    "REBAR_LIGHTING_A1_SYNC",
     "REBAR_LIGHTING_BOOST",
     "REBAR_LIGHTING_PROF",
     "REBAR_P11_SPLIT",
@@ -313,6 +415,17 @@ const RUNTIME_ONLY: &[&str] = &[
     "REBAR_RT_COMPACT_PREBUILT",
     "REBAR_RT_COMPACT_MOST",
     "REBAR_RT_SLAB_HEAPS",
+    // Read at run time only, never by the translator or a host description:
+    // the Streamline swap chain's buffer count (`streamline`), whether helper
+    // lists join the submission's batch (`host`), whether a dispatch tracing
+    // an unbuilt top level is dropped (`rt`) and the camera-turn patch of the
+    // title's code (`hooks`). (The display mode, DLSS jitter, PlayStation pad
+    // and cache folder switches are in #2051 and #304.)
+    "REBAR_SL_BUFFERS",
+    "REBAR_FG_SPIN_US",
+    "REBAR_COALESCE_SENDS",
+    "REBAR_DROP_UNBUILT_RT",
+    "REBAR_TURN_LIMIT",
 ];
 /// Nor do those with these prefixes.
 const RUNTIME_ONLY_PREFIXES: [&str; 3] = ["REBAR_PRELOAD_", "REBAR_LOG_", "REBAR_FRAME_WARP"];
@@ -590,7 +703,17 @@ pub(super) fn waiting() -> bool {
 /// entries written, `None` without a manifest or a change. A failed write
 /// is tried again at the next save.
 pub(crate) fn flush() -> Option<io::Result<usize>> {
-    flush_loaded(active()?)
+    let loaded = active()?;
+    let drained = crate::cache_gc::ready();
+    let result = flush_loaded(loaded);
+    if drained && !matches!(result, Some(Err(_))) && !state(loaded).dirty {
+        // A no-op checkpoint can be a fully warm start. GC independently
+        // requires this exact snapshot to exist and verify on disk.
+        crate::cache_gc::schedule(&loaded.path, decode, write_whole, || {
+            active().is_some() && super::blobs::gc_idle()
+        }, super::blobs::gc_removed);
+    }
+    result
 }
 
 fn flush_loaded(loaded: &Loaded) -> Option<io::Result<usize>> {
@@ -782,6 +905,9 @@ struct Parts {
     /// What the static samplers' places in a name are this run
     /// (`super::samplers::identity`): the list's, none, or this run's own.
     samplers: &'static [u8],
+    /// Whether the static samplers filter at 16x (`crate::sampler::aniso16`):
+    /// asked by the settings file or the environment.
+    aniso16: bool,
     /// The loaded D3D12 runtime's modules: path and bytes.
     modules: [Vec<u8>; 2],
     /// The `REBAR_` and `VKD3D_` variables that may change a description.
@@ -804,6 +930,7 @@ impl Parts {
         part(&[u8::from(self.diagnostics)]);
         part(&self.replacements);
         part(self.samplers);
+        part(&[u8::from(self.aniso16)]);
         for module in &self.modules {
             part(module);
         }
@@ -839,6 +966,7 @@ fn identity_now(dir: &Path) -> Option<[u8; IDENTITY]> {
         replacements: crate::shader_replace::identity(),
         // After the host is made: its device primes the samplers.
         samplers: super::samplers::identity(),
+        aniso16: crate::sampler::aniso16(),
         modules: [module("d3d12.dll"), module("D3D12Core.dll")],
         env: blob_env(std::env::vars_os()),
     };
@@ -921,7 +1049,17 @@ fn affects_blobs(key: &OsStr) -> bool {
 /// Those of `vars` that [`affects_blobs`], sorted by name and value.
 fn blob_env(vars: impl Iterator<Item = (OsString, OsString)>) -> Vec<(Vec<u8>, Vec<u8>)> {
     let mut env: Vec<_> = vars
-        .filter(|(key, _)| affects_blobs(key))
+        .filter(|(key, value)| {
+            // Runtime carrier selection leaves base translation alone. Only
+            // enabled variants require preparing a different set of PSOs.
+            if ["REBAR_INLINE_COMPUTE_BIND", "REBAR_INLINE_COMPUTE_V2", "REBAR_INLINE_GRAPHICS_BIND"]
+                .iter().any(|name| key.eq_ignore_ascii_case(OsStr::new(name)))
+            {
+                value == "1"
+            } else {
+                affects_blobs(key)
+            }
+        })
         .map(|(key, value)| (key.as_encoded_bytes().to_vec(), value.as_encoded_bytes().to_vec()))
         .collect();
     env.sort();
@@ -936,6 +1074,118 @@ mod tests {
         let mut bytes = snapshot(identity, entries.into_iter());
         finish_snapshot(&mut bytes);
         bytes
+    }
+
+    mod cache_gc {
+        use super::*;
+
+        #[test]
+        fn profile_b_preserves_profile_a_compute_blobs_past_grace() -> io::Result<()> {
+            use std::fs;
+            let dir = fixture("gc-profiles")?;
+            let root = dir.join("pipelines/blobs");
+            let a = manifest_path(&root, &[1; IDENTITY]);
+            let b = manifest_path(&root, &[2; IDENTITY]);
+            let hash = |kind| super::super::super::blobs::name(kind, b"root", &[b"program"], "state");
+            let compute = hash("compute");
+            let graphics = hash("graphics");
+            let path = |key: &str| root.join(&key[..2]).join(&key[2..]);
+            let old = std::time::SystemTime::now() - std::time::Duration::from_secs(8 * 86400);
+            for key in [&compute, &graphics] {
+                let file = path(key);
+                fs::create_dir_all(file.parent().unwrap())?;
+                let mut payload = b"VICBLOB1".to_vec();
+                payload.extend(1u64.to_le_bytes());
+                payload.extend([0; 17]);
+                fs::write(&file, payload)?;
+                File::options().write(true).open(&file)?.set_modified(old)?;
+            }
+            fs::write(&a, encode(&[1; IDENTITY], vec![(name(1), hex16(&graphics).unwrap())]))?;
+            let run = |path: &Path| crate::cache_gc::test_collect(path, decode, write_whole, || true);
+            assert_eq!(run(&a), Ok((0, 0)));
+            fs::write(&b, encode(&[2; IDENTITY], vec![(name(1), name(2))]))?;
+            assert_eq!(run(&b), Ok((0, 0)));
+            assert!(path(&compute).exists() && path(&graphics).exists());
+            // Even after manifest retention drops A, only the known graphics
+            // name is eligible. No process-local compute set is involved.
+            fs::remove_file(a)?;
+            assert_eq!(run(&b), Ok((1, 0)));
+            assert!(path(&compute).exists() && !path(&graphics).exists());
+            fs::remove_dir_all(dir)
+        }
+
+        #[test]
+        fn only_a_complete_live_union_authorizes_deletion() -> io::Result<()> {
+            use std::fs;
+            let dir = fixture("gc")?;
+            let root = dir.join("pipelines/blobs");
+            let bucket = root.join("01");
+            fs::create_dir_all(&bucket)?;
+            let current = manifest_path(&root, &[1; IDENTITY]);
+            let other = manifest_path(&root, &[2; IDENTITY]);
+            let blob = |n: u8| bucket.join(format!("{n:02x}").repeat(15));
+            let key = |n| { let mut key = [n; 16]; key[0] = 1; key };
+            let old = std::time::SystemTime::now() - std::time::Duration::from_secs(8 * 86400);
+            let make_old = |path: &Path, bytes: &[u8]| -> io::Result<()> {
+                fs::write(path, bytes)?;
+                File::options().write(true).open(path)?.set_modified(old)
+            };
+            let mut payload = b"VICBLOB1".to_vec();
+            payload.extend(1u64.to_le_bytes());
+            payload.extend([0; 17]);
+            for i in 1..=4 {
+                make_old(&blob(i), &payload)?;
+            }
+            fs::write(blob(5), &payload)?;
+            make_old(&blob(6).with_extension("tmp"), &payload)?;
+            make_old(&blob(7), b"unrelated")?;
+            make_old(&blob(8).with_extension("bin"), &payload)?;
+            let shaders = dir.join("shaders/ab");
+            fs::create_dir_all(&shaders)?;
+            let shader = |n: u8| shaders.join(format!("{n:02x}").repeat(31));
+            make_old(&shader(1), b"VSH4")?;
+            make_old(&shader(2), b"VSH5")?;
+            make_old(&shader(3), b"VSH6")?;
+            fs::write(shader(4), b"VSH4")?;
+            let run = |idle| crate::cache_gc::test_collect(&current, decode, write_whole, idle);
+            let idle = || true;
+            assert_eq!(run(idle), Err("missing current manifest"));
+            fs::write(&other, encode(&[2; IDENTITY], vec![(name(1), key(2))]))?;
+            assert_eq!(run(idle), Err("missing current manifest"));
+            fs::write(&current, encode(&[1; IDENTITY], vec![]))?;
+            assert_eq!(run(idle), Err("empty current manifest"));
+            fs::write(&current, encode(&[1; IDENTITY], vec![(name(1), key(1))]))?;
+            let valid = fs::read(&other)?;
+            let mut corrupt = valid.clone();
+            corrupt[HEADER] ^= 1;
+            fs::write(&other, corrupt)?;
+            assert_eq!(run(idle), Err("invalid retained manifest"));
+            fs::write(&other, valid)?;
+            assert_eq!(run(|| false), Err("pipeline work resumed"));
+            // A previously validated profile is the only source of proof
+            // that blobs 3, 5 and 8 ever belonged to graphics pipelines.
+            let old_profile = manifest_path(&root, &[3; IDENTITY]);
+            fs::write(&old_profile, encode(&[3; IDENTITY], vec![
+                (name(1), key(3)), (name(2), key(5)), (name(3), key(8)),
+            ]))?;
+            assert_eq!(run(idle), Ok((0, 1)));
+            fs::remove_file(old_profile)?;
+            let history = root.join("gc-graphics-v1.bin");
+            let saved = fs::read(&history)?;
+            let mut damaged = saved.clone();
+            damaged[8] ^= 1;
+            fs::write(&history, damaged)?;
+            assert_eq!(run(idle), Err("damaged graphics history"));
+            assert!(blob(3).exists());
+            fs::write(&history, saved)?;
+            assert_eq!(run(idle), Ok((2, 0)));
+            assert!(blob(1).exists() && blob(2).exists() && blob(4).exists());
+            assert!(!blob(3).exists() && !blob(8).with_extension("bin").exists());
+            assert!(blob(5).exists() && blob(6).with_extension("tmp").exists() && blob(7).exists());
+            assert!(!shader(1).exists() && shader(2).exists() && shader(3).exists() && shader(4).exists());
+            assert!(current.exists() && other.exists());
+            fs::remove_dir_all(dir)
+        }
     }
 
     #[test]
@@ -963,6 +1213,7 @@ mod tests {
             diagnostics: false,
             replacements: [3; 32],
             samplers: b"title places",
+            aniso16: true,
             modules: [b"d3d12.dll: C:/w/d3d12.dll".to_vec(), b"D3D12Core.dll: not loaded".to_vec()],
             env: vec![(b"REBAR_X".to_vec(), b"1".to_vec())],
         }
@@ -984,7 +1235,7 @@ mod tests {
     #[test]
     fn every_part_changes_the_identity() {
         type Flip = fn(&mut Parts);
-        let flips: [(&str, Flip); 16] = [
+        let flips: [(&str, Flip); 17] = [
             ("dir", |p| p.dir.push(b'2')),
             ("exe", |p| p.exe[31] ^= 1),
             ("translation settings", |p| p.translation[0] ^= 1),
@@ -996,6 +1247,7 @@ mod tests {
             ("replacements", |p| p.replacements[5] ^= 1),
             ("samplers refused", |p| p.samplers = b"this run's places"),
             ("samplers unordered", |p| p.samplers = b"unordered"),
+            ("the title's own anisotropy", |p| p.aniso16 = false),
             ("d3d12", |p| p.modules[0].push(b'!')),
             ("d3d12core", |p| p.modules[1] = b"D3D12Core.dll: C:/w/D3D12Core.dll".to_vec()),
             ("env value", |p| p.env[0].1 = b"2".to_vec()),
@@ -1013,6 +1265,15 @@ mod tests {
     }
 
     #[test]
+    fn clamp_hoist_and_unified_bind_do_not_key_shader_or_pipeline_settings() {
+        for name in ["REBAR_CLAMP_HOIST", "REBAR_BIND_UNIFIED"] {
+            for value in ["0", "1"] {
+                assert!(blob_env([(OsString::from(name), OsString::from(value))].into_iter()).is_empty());
+            }
+        }
+    }
+
+    #[test]
     fn the_environment_leaves_out_runtime_knobs() {
         let vars = [
             "REBAR_LOADED_DETILE", "REBAR_SDL", "REBAR_HDR_PAPER_WHITE", "REBAR_HDR_MAX_NITS",
@@ -1020,9 +1281,9 @@ mod tests {
             "REBAR_ASYNC_RESIDENT", "REBAR_MIPS_READ_POOL", "REBAR_TEXTURE_ALLOC_INFO_CACHE", "REBAR_TEXHEAP_FAST_SEARCH",
             "REBAR_GEOMETRY_CHUNK_MB", "REBAR_GEOMETRY_FULLEST_FIRST",
             "REBAR_FED_DIRECT", "REBAR_RT_TRANSIENT_POOL",
-            "REBAR_RT_COMPACT_SEGREGATE", "REBAR_RT_SCOPED_BARRIERS",
-            "REBAR_RT_PREBUILD_MEMO", "REBAR_INDIRECT_ADAPTIVE_SPLIT",
-            "REBAR_TEXTURE_ASYNC_UPLOAD", "REBAR_CARD_PRELUDE",
+            "REBAR_RT_COMPACT_SEGREGATE", "REBAR_RT_SCOPED_BARRIERS", "REBAR_GUARD_RT_DISPATCH",
+            "REBAR_RT_PREBUILD_MEMO", "REBAR_RT_SERIAL_BUILDS", "REBAR_RT_BUILD_LOG", "REBAR_INDIRECT_ADAPTIVE_SPLIT", "REBAR_CLAMP_HOIST",
+            "REBAR_TEXTURE_ASYNC_UPLOAD", "REBAR_CARD_PRELUDE", "REBAR_BIND_UNIFIED",
             "REBAR_SAFECOPY_SSE2_CUTOFF", "REBAR_DSTORAGE_STARVATION_GUARD", "REBAR_OPUS_AVX2_SILK", "REBAR_HOT_FLAGS_CACHE",
             "REBAR_THIN_BOOST_CAP_STREAMING", "REBAR_THIN_STEAL_SMALLEST", "REBAR_THIN_PREFIX_FLUSH",
             "REBAR_STAGE_QUICK_META", "REBAR_COPY_SIMPLE_FAST_WRITE", "REBAR_COMPACT_TRANSIENT_CACHE",
@@ -1033,6 +1294,7 @@ mod tests {
             "REBAR_KEEP_WORLD_LOAD", "REBAR_QUAD_PREWARM", "REBAR_QUAD_VARIANT_WAIT", "REBAR_PIPELINE_BLOBS_MEMORY_MB",
             "REBAR_PIPELINE_WAIT_MS", "REBAR_PIPELINE_HOLD_PRIORITY", "REBAR_WORKER_STACK_MB", "REBAR_LOG",
             "REBAR_LOG_FILE", "REBAR_CARD_TIMES", "REBAR_WARM_MANIFEST", "REBAR_HIDE_PIPELINE_BANNER",
+            "REBAR_LOG_HITCH_DETAIL",
             "REBAR_GAME_LANGUAGE", "REBAR_WEATHER_FIX", "REBAR_RAIN_FIX", "REBAR_VSYNC", "REBAR_NO_TEARING", "rebar_log", "PATH", "REBARX",
             "REBAR_SHADER_REPLACE", "VKD3D_CONFIG", "REBAR_PRELOADX", "Rebar_Pipeline_Blobs",
         ];
@@ -1067,13 +1329,18 @@ mod tests {
         };
         for key in [
             "REBAR_LOADED_DETILE", "REBAR_SDL", "REBAR_HDR_PAPER_WHITE", "REBAR_HDR_MAX_NITS", "REBAR_HDR_REFRESH",
-            "REBAR_NO_TEARING", "REBAR_PERF_OVERLAY", "REBAR_PANEL_SCALE", "REBAR_OVERLAY_THEME", "REBAR_DLSS_PRESET",
-            "REBAR_XESS_FG", "Rebar_Input_Script", "REBAR_PROMPTS", "REBAR_MNK_BINDINGS", "REBAR_DS_TRIGGERS",
+            "REBAR_NO_TEARING", "REBAR_NO_LETTERBOX", "REBAR_PERF_OVERLAY", "REBAR_PANEL_SCALE", "REBAR_PANEL_KEY", "REBAR_COLOR_FILTER", "REBAR_OVERLAY_THEME", "REBAR_DLSS_PRESET",
+            "REBAR_FG_SPIN_US", "REBAR_XESS_FG", "Rebar_Input_Script", "REBAR_PROMPTS", "REBAR_MNK_BINDINGS", "REBAR_DS_TRIGGERS",
             "REBAR_DS_TRIGGER_STRENGTH", "REBAR_DS_TRIGGER_RUMBLE", "REBAR_DS_HAPTICS", "REBAR_DS_LIGHTBAR",
             "REBAR_DS_TOUCHPAD", "REBAR_DS_SDL", "REBAR_OWNED", "REBAR_DSTORAGE_CACHE_GB", "REBAR_DSTORAGE_PRIORITY",
+            "REBAR_DSTORAGE_WORKERS", "REBAR_DSTORAGE_BARRIER_PRIO", "REBAR_DSTORAGE_LAND_PROTECT",
+            "REBAR_DSTORAGE_TOPOLOGY_V2",
+            "REBAR_DSTORAGE_ZLIB_ROTATE",
+            "REBAR_FRAME_BATCH_POOL",
+            "REBAR_FRAME_BATCH_RECOVERY",
             "REBAR_SUBRENDER_WORKERS", "REBAR_ADAPTIVE_MIP_LIMITS",
             "REBAR_ASYNC_COMPUTE", "REBAR_HOST_RAM_FLOOR_MB", "REBAR_RECORD_PRIORITY", "REBAR_TEXTURE_AT_CACHE",
-            "REBAR_TITLE_PRIORITY_MAX", "REBAR_CORES", "REBAR_AUDIO_CORES", "REBAR_AUDIO_LOGICAL_CAP",
+            "REBAR_PRIORITY_BOOST", "REBAR_TITLE_PRIORITY_MAX", "REBAR_CORES", "REBAR_AUDIO_CORES", "REBAR_AUDIO_LOGICAL_CAP",
             "REBAR_AUDIO_MMCSS", "REBAR_AUDIO_TIMING",
             "REBAR_MIXER_CADENCE", "REBAR_PIPELINE_RECOVERY", "REBAR_RAIN_FIX",
             "REBAR_PIPELINE_WORKERS", "REBAR_IN_WORLD_PIPELINE_WORKERS", "REBAR_PRELOAD_THREADS", "REBAR_PRELOAD_CPU",
@@ -1081,32 +1348,43 @@ mod tests {
             "REBAR_CUT_PSO_PRELOAD", "REBAR_WARM_SIBLINGS",
             "REBAR_DATA_DIR", "REBAR_TILES_AFTER_COPIES", "REBAR_COMPILER_GUARD", "REBAR_AMD_FAST_FP",
             "REBAR_SHADOW_SLABS", "REBAR_COPY_SLAB", "REBAR_DEFER_LISTS", "REBAR_ALLOCATOR_RESETS",
+            "REBAR_DLSS_MASK_COMBINE", "REBAR_KEPT_HOLES_CREDIT",
             "REBAR_DLSS_BIAS_MASK", "REBAR_ALIAS_SHARE", "REBAR_ALIAS_OWN", "REBAR_ALIAS_WHOLE", "REBAR_ALIAS_SHARE_MIN",
+            "REBAR_PLACED_DROP_EVICT",
+            "REBAR_RR_MENU_PLAIN",
+            "REBAR_RESIDENCY_IDLE_LOW",
             "REBAR_POOL_PACK", "REBAR_UHD_PACK", "REBAR_SWAP_BUFFERS", "REBAR_BUFFER_SEQ_ISOLATE", "REBAR_PLACED_UNMAP_EVICT",
             "REBAR_THIN_STREAM_YIELD", "REBAR_THIN_THREADS", "REBAR_THIN_EARLY_PRIORITY", "REBAR_THIN_LARGEST_FIRST", "REBAR_THIN_TRACE_MS",
-            "REBAR_DRIVER_CACHE_TRIM", "REBAR_KEEP_MIN_FREE_MB", "REBAR_INFLATE_CACHE_MB", "REBAR_INFLATE_STATS", "REBAR_ARENA_KEEP",
+            "REBAR_DRIVER_CACHE_TRIM", "REBAR_DRIVER_CACHE_WARM", "REBAR_KEEP_MIN_FREE_MB", "REBAR_INFLATE_CACHE_MB", "REBAR_INFLATE_STATS", "REBAR_ARENA_KEEP",
             "REBAR_CAPTURE", "REBAR_CAPTURE_FULLRES", "REBAR_CAPTURE_WORLD", "REBAR_CAPTURE_WORLD_EVERY",
             "REBAR_CAPTURE_FRAMES",
             "REBAR_REPLAY_CAPTURE", "REBAR_REPLAY_AFTER", "REBAR_REPLAY_LIVE", "REBAR_REPLAY_UNPACED",
             "REBAR_TABLE_REPLAY_CAPTURE", "REBAR_TABLE_REPLAY_AFTER",
-            "REBAR_RR_FRESH_FRAMES", "REBAR_PSO_BIND_TRACE_US", "REBAR_PSO_PREBIND",
-            "REBAR_FRAME_RATE", "REBAR_FRAME_CATCH_UP", "REBAR_FLIP_REBASE", "REBAR_PRESENT_MAX_INFLIGHT",
-            "REBAR_MEM_LOG", "REBAR_LOG_FILE",
+            "REBAR_RR_FRESH_FRAMES", "REBAR_PSO_BIND_TRACE_US", "REBAR_PSO_PREBIND", "REBAR_PSO_FIRST_BIND_LOCK",
+            "REBAR_FRAME_RATE", "REBAR_FRAME_PACING", "REBAR_FRAME_CATCH_UP", "REBAR_FLIP_REBASE", "REBAR_PRESENT_MAX_INFLIGHT",
+            "REBAR_SL_PRELOAD", "REBAR_SWAPCHAIN_BUFFERS", "REBAR_MEM_LOG", "REBAR_LOG_FILE",
             "REBAR_TRANSITION_RUNS", "REBAR_COALESCE_LIST_BARRIERS",
             "REBAR_SHARPENING", "REBAR_SHARPENER", "REBAR_SHARPEN_RCAS_TILE",
             "REBAR_DLSS_PATH", "REBAR_FSR_PATH", "REBAR_XESS_PATH",
             "REBAR_STRIPED_SWEEP", "REBAR_UPLOAD_TAILS",
-            "REBAR_DISABLE_ECOQOS", "REBAR_PROMOTED_STAGE_CACHE",
+            "REBAR_CLEAN_EXIT", "REBAR_CLEAN_EXIT_TIMEOUT_MS",
+            "REBAR_DISABLE_ECOQOS", "REBAR_PROMOTED_STAGE_CACHE", "REBAR_VIEW_CACHE_HOST_KEY",
             "REBAR_HEAP_PASS_DEFER_WAIT", "REBAR_ENTRY_BUSY_DIRECT", "REBAR_HEAP_SCATTER", "REBAR_HEAP_GAP",
+            "REBAR_COMPUTE_RUN",
+            "REBAR_WINE_STATIC_SAMPLER_ORDER",
+            "REBAR_PRELUDE_UPLOADS", "REBAR_COPY_QUEUE_PARALLEL", "REBAR_HEAP_DIRECT", "REBAR_HEAP_DIRECT_SHARDED",
             "REBAR_ASYNC_PRELUDE_SPLIT", "REBAR_CARD_CLOCK",
+            "REBAR_DSTORAGE_ZLIB_RECLAIM",
             "REBAR_DSTORAGE_STORE_ZLIB", "REBAR_DSTORAGE_ZLIB_CAP_MB", "REBAR_INFLATE", "REBAR_DSTORAGE_CACHE_CHECK",
+            "REBAR_CARRY_STREAM_ISOLATE",
+            "REBAR_DEPTH_READ_STICKY",
             "REBAR_STAGED_MEMO", "REBAR_TRANSIENT_TABLE_CACHE", "REBAR_BUNDLE_RECORD_CACHE", "REBAR_DSP_SIMD", "REBAR_COALESCE_MIXED_BARRIERS",
             "REBAR_TEXEVENT_THREADS", "REBAR_XMA_SIMD",
             "REBAR_SUBRENDER_LPT", "REBAR_SUBRENDER_FAST_POP", "REBAR_SUBRENDER_A2_FIRST",
-            "REBAR_SUBRENDER_BOOST_PRIORITY",
+            "REBAR_SUBRENDER_BOOST_PRIORITY", "REBAR_SUBRENDER_SKIP_YIELD", "REBAR_SUBRENDER_DEFER_WAKE",
             "REBAR_LPT_HOIST_DEP", "REBAR_LPT_DYNAMIC_POP",
             "REBAR_LIGHTING_SPLIT", "REBAR_LIGHTING_SPLIT_3WAY", "REBAR_LIGHTING_SPLIT_4WAY",
-            "REBAR_LIGHTING_3WAY_SYNC", "REBAR_LIGHTING_BOOST", "REBAR_LIGHTING_PROF",
+            "REBAR_LIGHTING_3WAY_SYNC", "REBAR_LIGHTING_A1_SYNC", "REBAR_LIGHTING_BOOST", "REBAR_LIGHTING_PROF",
             "REBAR_P11_SPLIT", "REBAR_RT_PHASE_BOOST",
             "REBAR_SEND_AS_PREPARED", "REBAR_SEND_AS_PREPARED_PARTS", "REBAR_SEND_AS_PREPARED_MIN_WEIGHT",
             "REBAR_SEND_AS_PREPARED_MAX_INFLIGHT",
@@ -1118,12 +1396,12 @@ mod tests {
         }
         for key in [
             "REBAR_INPUT_SCRIPT_2", "REBAR_DS_UNKNOWN", "REBAR_MIP_BIAS", "REBAR_SHADER_REPLACE", "REBAR_DLSS_INT8",
-            "REBAR_MODS_DIR", "REBAR_NO_MODS", "REBAR_MNK",
+            "REBAR_MODS_DIR", "REBAR_MODS_DIR_ONLY", "REBAR_NO_MODS", "REBAR_MNK",
             "REBAR_CAPTURE_UNKNOWN", "REBAR_CAPTURE_WORLD_UNKNOWN", "REBAR_CAPTUREX",
             "REBAR_REPLAY_UNKNOWN", "REBAR_TABLE_REPLAY_UNKNOWN",
             "REBAR_FSR_PATH_EXTRA",
             "REBAR_MIXER_CADENCE_UNKNOWN", "REBAR_PIPELINE_RECOVERY_UNKNOWN",
-            "REBAR_FRAME_RATE_UNKNOWN", "REBAR_MEM_LOG_UNKNOWN",
+            "REBAR_FG_SPIN_US_EXTRA", "REBAR_FRAME_RATE_UNKNOWN", "REBAR_FRAME_PACING_UNKNOWN", "REBAR_MEM_LOG_UNKNOWN",
             "REBAR_SEND_AS_PREPARED_UNKNOWN",
             "REBAR_MFG_UNLOCKER", "REBAR_RT", "REBAR_AMD_GLASS_PREPASS", "VKD3D_CONFIG",
         ] {
@@ -1136,13 +1414,39 @@ mod tests {
         let base = parts();
         let bytes = encode(&base.identity(), vec![(name(1), name(2))]);
         for key in [
-            "REBAR_INSTANCE_LIST_GUARD", "REBAR_RECORD_POOL", "REBAR_NR_DIRECT_LEGACY",
-            "REBAR_LIGHTING_SPLIT", "REBAR_P11_SPLIT", "REBAR_FRAME_CATCH_UP",
+            "REBAR_CACHE_GC", "REBAR_CACHE_GC_GRACE_DAYS",
+            "REBAR_THROTTLE_NV_COMPILER",
+            "REBAR_TEXEVENTS_DEFER_BLOCKED",
+            "REBAR_TEXEVENTS_WAIT_LOG",
+            "REBAR_DSTORAGE_WORKERS", "REBAR_INFLATE",
+            "REBAR_DSTORAGE_BARRIER_PRIO", "REBAR_DSTORAGE_LAND_PROTECT",
+            "REBAR_DSTORAGE_TOPOLOGY_V2",
+            "REBAR_DSTORAGE_ZLIB_ROTATE",
+            "REBAR_FRAME_BATCH_POOL",
+            "REBAR_FRAME_BATCH_RECOVERY",
+            "REBAR_INSTANCE_LIST_GUARD", "REBAR_WINDOW_FENCE", "REBAR_RECORD_POOL", "REBAR_NR_DIRECT_LEGACY",
+            "REBAR_LIGHTING_SPLIT", "REBAR_P11_SPLIT", "REBAR_FRAME_CATCH_UP", "REBAR_PSO_FIRST_BIND_LOCK",
+            "REBAR_PANEL_POSITION", "REBAR_MENU_SCALE", "REBAR_OVERLAY_OPACITY",
+            "REBAR_FRAME_PACING", "REBAR_PSO_ACTIVITY",
+            "REBAR_FRAME_WAITABLE_TIMER",
+            "REBAR_FRAME_FLIP_CAP_ONLY",
+            "REBAR_SAFECOPY_COMPACT",
+            "REBAR_DESCRIPTOR_SINGLE_PASS",
+            "REBAR_DESC_READ_YIELD",
+            "REBAR_TRANSIENT_SKIP_RETIRED",
+            "REBAR_DESCRIPTOR_COARSE_STRIPES",
+            "REBAR_TRANSIENT_KEEP_ON_STREAM",
+            "REBAR_STAND_PREFETCH",
+            "REBAR_PROMOTED_CONTENT_REPLAY",
+            "REBAR_SUBRENDER_WAVE_BOOST",
+            "REBAR_SUBRENDER_TARGETED_WAKE",
+            "REBAR_SUBRENDER_LATE_PRODUCER",
         ] {
+            assert!(RUNTIME_ONLY.contains(&key), "{key}");
             for spelling in [key.to_owned(), key.replace("REBAR_", "Rebar_")] {
                 assert!(!affects_blobs(OsStr::new(&spelling)));
                 assert!(affects_blobs(OsStr::new(&format!("{spelling}_EXTRA"))));
-                for value in ["0", "1"] {
+                for value in ["0", "off", "false", "no", "1"] {
                     let mut changed = base.clone();
                     changed.env.extend(blob_env([(OsString::from(&spelling), OsString::from(value))].into_iter()));
                     assert_eq!(base.identity(), changed.identity());
@@ -1154,18 +1458,41 @@ mod tests {
     }
 
     #[test]
+    fn list_scheduling_switches_preserve_blob_and_manifest_identity() {
+        let base = parts();
+        let bytes = encode(&base.identity(), vec![(name(1), name(2))]);
+        for key in [
+            "REBAR_THIN_CAP_16T",
+            "REBAR_THIN_ADAPTIVE_SHED",
+            "REBAR_THIN_TAIL_BOOST",
+            "REBAR_THIN_PRIORITY_HOLD", "REBAR_THIN_SPIN_US", "REBAR_THIN_BACKGROUND_MAX",
+            "REBAR_THIN_BACKGROUND_PHASE", "REBAR_THIN_EARLY_LARGE", "REBAR_SUBMIT_AHEAD_TRANSLATE",
+        ] {
+            assert!(RUNTIME_ONLY.contains(&key));
+            assert!(!affects_blobs(OsStr::new(key)));
+            assert!(affects_blobs(OsStr::new(&format!("{key}_EXTRA"))));
+            for value in ["0", "off", "false", "no", "1", "4", "50"] {
+                let mut changed = base.clone();
+                changed.env.extend(blob_env([(OsString::from(key), OsString::from(value))].into_iter()));
+                assert_eq!(base.identity(), changed.identity());
+                assert_eq!(decode(&bytes, &changed.identity()).unwrap().get(&name(1)), Some(&name(2)));
+            }
+        }
+    }
+
+    #[test]
     fn nonrt_vram_switches_preserve_blob_and_manifest_identity() {
         let base = parts();
         let bytes = encode(&base.identity(), vec![(name(1), name(2))]);
         for key in [
             "REBAR_PLACE_MOVE", "REBAR_COPY_ADMIT_RESERVE_MB", "REBAR_COPY_SLAB_BUDGET", "REBAR_COPY_SLAB_BINS", "REBAR_COPY_SLAB_REUSE",
             "REBAR_BIND_SPARE_TRIM", "REBAR_IDLE_INDIRECT_CAP_MB",
-            "REBAR_ASYNC_CLOSE", "REBAR_CBV_SCRATCH_REUSE", "REBAR_SECONDARY_MIP_BIAS",
+            "REBAR_ASYNC_CLOSE", "REBAR_CBV_SCRATCH_REUSE", "REBAR_SECONDARY_MIP_BIAS", "REBAR_ANISO_16", "REBAR_FULL_REFLECTIONS",
         ] {
             assert!(affects_blobs(OsStr::new(&format!("{key}_EXTRA"))));
             for spelling in [key.to_owned(), key.to_ascii_lowercase()] {
                 assert!(!affects_blobs(OsStr::new(&spelling)));
-                for value in ["0", "1", "auto", "dry", "16", "768"] {
+                for value in ["0", "1", "auto", "dry", "16", "768", "sharp", "soft", "off"] {
                     let mut changed = base.clone();
                     changed.env.extend(blob_env([(OsString::from(&spelling), OsString::from(value))].into_iter()));
                     assert_eq!(base.identity(), changed.identity());
@@ -1179,12 +1506,126 @@ mod tests {
     fn rt_memory_settings_preserve_blob_and_manifest_identity() {
         let base = parts();
         let bytes = encode(&base.identity(), vec![(name(1), name(2))]);
-        for key in ["REBAR_RT_COMPACT_PREBUILT", "REBAR_RT_COMPACT_MOST", "REBAR_RT_SLAB_HEAPS"] {
+        for key in [
+            "REBAR_RT_COMPACT_PREBUILT", "REBAR_RT_COMPACT_MOST", "REBAR_RT_SLAB_HEAPS", "REBAR_RT_FULL_TLAS",
+            "REBAR_RT_ORDER_POSITION_COPIES", "REBAR_RT_MAX_BATCH", "REBAR_RT_STAGE_POST_BUILD",
+        ] {
             assert!(!affects_blobs(OsStr::new(key)));
             for value in ["0", "1", "256"] {
                 let mut changed = base.clone();
                 changed.env.extend(blob_env([(OsString::from(key), OsString::from(value))].into_iter()));
                 assert_eq!(base.identity(), changed.identity());
+                assert_eq!(decode(&bytes, &changed.identity()).unwrap().get(&name(1)), Some(&name(2)));
+            }
+        }
+    }
+
+    /// The same copies on one queue or the other (`all` included), and
+    /// whether the host's copy queue is taken to run beside its graphics
+    /// queue: neither changes a shader or a pipeline.
+    #[test]
+    fn prelude_uploads_switch_preserves_blob_and_manifest_identity() {
+        let base = parts();
+        let bytes = encode(&base.identity(), vec![(name(1), name(2))]);
+        for (key, values) in
+            [("REBAR_PRELUDE_UPLOADS", ["0", "1", "off", "on", "all"]), ("REBAR_COPY_QUEUE_PARALLEL", ["0", "1", "", "x", "all"])]
+        {
+            assert!(RUNTIME_ONLY.contains(&key), "{key}");
+            assert!(affects_blobs(OsStr::new(&format!("{key}_EXTRA"))), "{key}");
+            for spelling in [key.to_owned(), key.to_ascii_lowercase()] {
+                assert!(!affects_blobs(OsStr::new(&spelling)), "{spelling}");
+                for value in values {
+                    let mut changed = base.clone();
+                    changed.env.extend(blob_env([(OsString::from(&spelling), OsString::from(value))].into_iter()));
+                    assert_eq!(base.identity(), changed.identity(), "{spelling}={value}");
+                    assert_eq!(decode(&bytes, &changed.identity()).unwrap().get(&name(1)), Some(&name(2)));
+                }
+            }
+        }
+    }
+
+    /// Title recordings that share host lists record the same commands with the
+    /// same shaders and pipelines: the switch and its sizes leave every blob's
+    /// name and the manifest's identity alone, so turning it on or off is no
+    /// cold start.
+    #[test]
+    fn carrier_switches_preserve_blob_and_manifest_identity() {
+        let base = parts();
+        let bytes = encode(&base.identity(), vec![(name(1), name(2))]);
+        for (key, values) in [
+            ("REBAR_CARRIERS", ["0", "1", "off", "on"]),
+            ("REBAR_CARRIER_SMALL_WORDS", ["0", "256", "384", "512"]),
+            ("REBAR_CARRIER_MAX_WORDS", ["384", "4096", "8192", "65536"]),
+            ("REBAR_CARRIER_MAX_SEGMENTS", ["1", "8", "32", "64"]),
+            ("REBAR_CARRIER_RUN_WORDS", ["1", "768", "1536", "4096"]),
+        ] {
+            assert!(RUNTIME_ONLY.contains(&key), "{key}");
+            // (Only the names listed: another that begins the same is not excused.)
+            assert!(affects_blobs(OsStr::new(&format!("{key}_EXTRA"))), "{key}");
+            for spelling in [key.to_owned(), key.to_ascii_lowercase()] {
+                assert!(!affects_blobs(OsStr::new(&spelling)), "{spelling}");
+                for value in values {
+                    let mut changed = base.clone();
+                    changed.env.extend(blob_env([(OsString::from(&spelling), OsString::from(value))].into_iter()));
+                    assert_eq!(base.identity(), changed.identity(), "{spelling}={value}");
+                    assert_eq!(decode(&bytes, &changed.identity()).unwrap().get(&name(1)), Some(&name(2)));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn heap_direct_sharded_switch_preserves_blob_and_manifest_identity() {
+        let key = "REBAR_HEAP_DIRECT_SHARDED";
+        assert!(RUNTIME_ONLY.contains(&key));
+        assert!(!affects_blobs(OsStr::new(key)));
+        assert!(affects_blobs(OsStr::new("REBAR_HEAP_DIRECT_SHARDED_EXTRA")));
+        let base = parts();
+        for value in ["0", "1", "off"] {
+            let mut changed = base.clone();
+            changed.env.extend(blob_env([(OsString::from(key), OsString::from(value))].into_iter()));
+            assert_eq!(base.identity(), changed.identity());
+        }
+    }
+
+    /// Which thread copies title bytes when, and whether a cache write-back
+    /// runs: the same bytes reach the same buffers, and no shader or
+    /// pipeline follows from any of them.
+    #[test]
+    fn title_copy_switches_preserve_blob_and_manifest_identity() {
+        let base = parts();
+        let bytes = encode(&base.identity(), vec![(name(1), name(2))]);
+        for key in
+            ["REBAR_SKIP_TITLE_CLWB", "REBAR_UNLOCK_COPY_OFFLOCK", "REBAR_UNLOCK_SKIP_UNCHANGED", "REBAR_PIECES_READ_IN_PLACE"]
+        {
+            assert!(RUNTIME_ONLY.contains(&key), "{key}");
+            // (Only the names listed: another that begins the same is not excused.)
+            assert!(affects_blobs(OsStr::new(&format!("{key}_EXTRA"))), "{key}");
+            for spelling in [key.to_owned(), key.to_ascii_lowercase()] {
+                assert!(!affects_blobs(OsStr::new(&spelling)), "{spelling}");
+                for value in ["0", "1", "off", "on", ""] {
+                    let mut changed = base.clone();
+                    changed.env.extend(blob_env([(OsString::from(&spelling), OsString::from(value))].into_iter()));
+                    assert_eq!(base.identity(), changed.identity(), "{spelling}={value}");
+                    assert_eq!(decode(&bytes, &changed.identity()).unwrap().get(&name(1)), Some(&name(2)));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn stream_keep_commit_switch_preserves_blob_and_manifest_identity() {
+        let key = "REBAR_STREAM_KEEP_COMMIT";
+        let base = parts();
+        let bytes = encode(&base.identity(), vec![(name(1), name(2))]);
+        assert!(RUNTIME_ONLY.contains(&key));
+        assert!(affects_blobs(OsStr::new(&format!("{key}_EXTRA"))));
+        for spelling in [key.to_owned(), key.to_ascii_lowercase()] {
+            assert!(!affects_blobs(OsStr::new(&spelling)), "{spelling}");
+            for value in ["0", "1", "off"] {
+                let mut changed = base.clone();
+                changed.env.extend(blob_env([(OsString::from(&spelling), OsString::from(value))].into_iter()));
+                assert_eq!(base.identity(), changed.identity(), "{spelling}={value}");
                 assert_eq!(decode(&bytes, &changed.identity()).unwrap().get(&name(1)), Some(&name(2)));
             }
         }
@@ -1199,6 +1640,25 @@ mod tests {
     }
 
     #[test]
+    fn swap_chain_submission_rt_and_turn_switches_preserve_the_warm_manifest() {
+        let base = parts();
+        let bytes = encode(&base.identity(), vec![(name(1), name(2))]);
+        for key in ["REBAR_SL_BUFFERS", "REBAR_COALESCE_SENDS", "REBAR_DROP_UNBUILT_RT", "REBAR_TURN_LIMIT"] {
+            assert!(RUNTIME_ONLY.contains(&key), "{key}");
+            assert!(affects_blobs(OsStr::new(&format!("{key}_EXTRA"))), "{key}_EXTRA");
+            for spelling in [key.to_owned(), key.to_ascii_lowercase()] {
+                assert!(!affects_blobs(OsStr::new(&spelling)), "{spelling}");
+                for value in ["0", "1", "3", "off"] {
+                    let mut changed = base.clone();
+                    changed.env.extend(blob_env([(OsString::from(&spelling), OsString::from(value))].into_iter()));
+                    assert_eq!(base.identity(), changed.identity(), "{spelling}={value}");
+                    assert_eq!(decode(&bytes, &changed.identity()).unwrap().get(&name(1)), Some(&name(2)));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn worker_counts_preserve_the_warm_manifest() {
         // A warm start adds workers unless one of the first three asks for a
         // count. Asking must not itself make the next start a cold one.
@@ -1208,6 +1668,20 @@ mod tests {
         ] {
             assert!(!affects_blobs(OsStr::new(name)), "{name}");
         }
+    }
+
+    #[test]
+    fn inline_compute_only_changes_warm_identity_when_enabled() {
+        for name in ["REBAR_INLINE_COMPUTE_V2", "REBAR_INLINE_GRAPHICS_BIND"] {
+            let env = |v: &str| blob_env([(OsString::from(name), OsString::from(v))].into_iter());
+            assert!(env("0").is_empty() && env("off").is_empty());
+            assert_eq!(env("1").len(), 1);
+        }
+        let env = |v: &str| blob_env([(OsString::from("REBAR_INLINE_COMPUTE_BIND"), OsString::from(v))].into_iter());
+        assert!(env("0").is_empty());
+        assert!(env("off").is_empty());
+        assert_ne!(env("1"), env("0"));
+        assert!(!RUNTIME_ONLY.contains(&"REBAR_INLINE_COMPUTE_BIND"));
     }
 
     #[test]

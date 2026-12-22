@@ -7,6 +7,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod agility;
+mod batch_contexts;
 mod census;
 mod copyback;
 mod evidence;
