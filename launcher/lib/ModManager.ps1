@@ -205,7 +205,11 @@ function Sync-RebarModClone([string]$Store, [string]$Dest, [string]$Tag, [bool]$
 
 function Test-RebarViseStore {
     $store = Get-RebarViseStoreDir
-    ([IO.File]::Exists([IO.Path]::Combine($store, "xinput1_4.dll"))) -and ([IO.File]::Exists([IO.Path]::Combine($store, "vise_core.dll")))
+    $x = [IO.Path]::Combine($store, "xinput1_4.dll")
+    $c = [IO.Path]::Combine($store, "vise_core.dll")
+    $xOk = [IO.File]::Exists($x) -or [IO.File]::Exists($x + ".off")
+    $cOk = [IO.File]::Exists($c) -or [IO.File]::Exists($c + ".off")
+    $xOk -and $cOk
 }
 
 function Get-RebarViseRuntimeNames {
@@ -279,7 +283,8 @@ function Update-RebarModManifestPaths {
                 $p = [string]$fp
                 if ($p -eq "") { continue }
                 $mapped = $p
-                if (-not [IO.File]::Exists($p)) {
+                $parked = $p + ".off"
+                if (-not [IO.File]::Exists($p) -and -not [IO.File]::Exists($parked)) {
                     $leaf = [IO.Path]::GetFileName($p)
                     $parent = [IO.Path]::GetFileName([IO.Path]::GetDirectoryName($p))
                     $cand = ""
@@ -289,11 +294,11 @@ function Update-RebarModManifestPaths {
                     elseif ($parent -ieq "profiles") { $cand = [IO.Path]::Combine((Get-RebarProfilesStoreDir), $leaf) }
                     elseif ((Get-RebarViseRuntimeNames) -contains $leaf) { $cand = [IO.Path]::Combine((Get-RebarViseStoreDir), $leaf) }
                     else { $cand = [IO.Path]::Combine($modsRoot, $leaf) }
-                    if ($cand -ne "" -and [IO.File]::Exists($cand)) { $mapped = $cand }
+                    if ($cand -ne "" -and ([IO.File]::Exists($cand) -or [IO.File]::Exists($cand + ".off"))) { $mapped = $cand }
                     else {
                         # An .asi mod and its .ini moved into plugins.
                         $inPlug = [IO.Path]::Combine((Get-RebarPluginsStoreDir), $leaf)
-                        if ($parent -ine "plugins" -and [IO.File]::Exists($inPlug)) { $mapped = $inPlug }
+                        if ($parent -ine "plugins" -and ([IO.File]::Exists($inPlug) -or [IO.File]::Exists($inPlug + ".off"))) { $mapped = $inPlug }
                     }
                 }
                 if ($mapped -ne $p) { $changed = $true }
@@ -305,11 +310,13 @@ function Update-RebarModManifestPaths {
                 if ($id -ieq "vise") { $target = Get-RebarViseStoreDir; $changed = $true }
                 elseif ($id -ieq "vicehook") { $target = $modsRoot; $changed = $true }
             }
+            $enabled = $true
+            if ($null -ne $m.PSObject.Properties["Enabled"]) { $enabled = [bool]$m.Enabled }
             if ($changed) {
                 $rec = [ordered]@{
                     Id = [string]$m.Id; Name = [string]$m.Name; Version = [string]$m.Version; Source = [string]$m.Source
                     InstalledAt = [string]$m.InstalledAt; TargetDir = $target; ModifiesGameDir = [bool]$m.ModifiesGameDir
-                    Files = $files.ToArray()
+                    Enabled = $enabled; Files = $files.ToArray()
                 }
                 Write-JsonFile $rec $f.FullName
             }
@@ -453,7 +460,10 @@ function Sync-RebarManagedMods([string]$Exe = "") {
     [void](Move-RebarLooseAsiToPlugins)
     [void](Move-RebarLooseAsiToPlugins)
     Update-RebarModManifestPaths
-    if ($exeDir -eq "") { return }
+    if ($exeDir -eq "") {
+        if (Get-Command -Name Apply-RebarDisabledMods -CommandType Function -ErrorAction SilentlyContinue) { Apply-RebarDisabledMods $Exe }
+        return
+    }
     if (Test-RebarViseStore) {
         foreach ($name in @(Get-RebarViseRuntimeNames)) {
             [void](Set-RebarModFileLink ([IO.Path]::Combine((Get-RebarViseStoreDir), $name)) ([IO.Path]::Combine($exeDir, $name)))
@@ -523,6 +533,9 @@ function Sync-RebarManagedMods([string]$Exe = "") {
         try { [IO.Directory]::Delete($oldMods) } catch { }
     }
     try { [IO.File]::WriteAllLines($marker, [string[]]@($keep | Sort-Object)) } catch { }
+    if (Get-Command -Name Apply-RebarDisabledMods -CommandType Function -ErrorAction SilentlyContinue) {
+        Apply-RebarDisabledMods $Exe
+    }
 }
 
 function Remove-RebarViseStore {
@@ -562,6 +575,13 @@ function Save-ModManifest([string]$Id, [string]$Name, [string]$Version, [string]
     [void][IO.Directory]::CreateDirectory($dir)
     $safeId = ($Id -replace '[^A-Za-z0-9._-]', '_').ToLowerInvariant()
     $path = [IO.Path]::Combine($dir, "$safeId.json")
+    $enabled = $true
+    if ([IO.File]::Exists($path)) {
+        try {
+            $prev = Read-JsonFile $path
+            if ($null -ne $prev.PSObject.Properties["Enabled"]) { $enabled = [bool]$prev.Enabled }
+        } catch { }
+    }
     $rec = [ordered]@{
         Id              = $Id
         Name            = $Name
@@ -570,6 +590,7 @@ function Save-ModManifest([string]$Id, [string]$Name, [string]$Version, [string]
         InstalledAt     = (Get-Date).ToString("o")
         TargetDir       = $TargetDir
         ModifiesGameDir = $ModifiesGameDir
+        Enabled         = $enabled
         Files           = @($Files)
     }
     Write-JsonFile $rec $path
@@ -602,7 +623,7 @@ function Test-ModManifestFilesPresent($Manifest) {
     if ($null -eq $Manifest) { return $false }
     foreach ($fp in @($Manifest.Files)) {
         $p = [string]$fp
-        if ($p -ne "" -and [IO.File]::Exists($p)) { return $true }
+        if ($p -ne "" -and ([IO.File]::Exists($p) -or [IO.File]::Exists($p + ".off"))) { return $true }
     }
     return $false
 }
@@ -655,8 +676,8 @@ function New-ManagedInstalledMod([string]$Id, [string]$Name, [string]$Version, [
         Name       = $Name
         Version    = $Version
         Detail     = $Detail
-        Enabled    = $true
-        CanToggle  = $false
+        Enabled    = $(if (Get-Command -Name Test-ManagedModEnabled -CommandType Function -ErrorAction SilentlyContinue) { Test-ManagedModEnabled $Id } else { $true })
+        CanToggle  = $true
         Path       = ""
         Folder     = $Detail
         Size       = 0L
@@ -782,7 +803,11 @@ function Get-InstalledModsPageEntries($App) {
             })
         }
     }
-    $list.ToArray()
+    $built = $list.ToArray()
+    if (Get-Command -Name Add-InstalledModConfigPaths -CommandType Function -ErrorAction SilentlyContinue) {
+        $built = @(Add-InstalledModConfigPaths $App $built)
+    }
+    $built
 }
 
 function Get-InstalledModsPageSummary($Entries, [bool]$NoMods) {
@@ -833,14 +858,14 @@ function Get-ModPrerequisitesStatus([string]$Exe) {
     $modsDir = Get-RebarModsRoot
     $viseStore = Get-RebarViseStoreDir
     $storeVise = Test-RebarViseStore
-    $viseXinput = if ($exeDir -ne "") { [IO.File]::Exists([IO.Path]::Combine($exeDir, "xinput1_4.dll")) } else { $false }
-    $viseCore = if ($exeDir -ne "") { [IO.File]::Exists([IO.Path]::Combine($exeDir, "vise_core.dll")) } else { $false }
+    $viseXinput = if ($exeDir -ne "") { ([IO.File]::Exists([IO.Path]::Combine($exeDir, "xinput1_4.dll"))) -or ([IO.File]::Exists([IO.Path]::Combine($exeDir, "xinput1_4.dll.off"))) } else { $false }
+    $viseCore = if ($exeDir -ne "") { ([IO.File]::Exists([IO.Path]::Combine($exeDir, "vise_core.dll"))) -or ([IO.File]::Exists([IO.Path]::Combine($exeDir, "vise_core.dll.off"))) } else { $false }
     $exeVise = $viseXinput -and $viseCore
-    $viceHook = ([IO.File]::Exists([IO.Path]::Combine($modsDir, "ViceHook.dll"))) -or
-        ([IO.File]::Exists([IO.Path]::Combine($viseStore, "ViceHook.dll"))) -or
-        ($exeDir -ne "" -and [IO.File]::Exists([IO.Path]::Combine($exeDir, "mods", "ViceHook.dll"))) -or
-        ($exeDir -ne "" -and [IO.File]::Exists([IO.Path]::Combine($exeDir, "ViceHook.dll")))
-    $proxyConflict = $viseXinput -and (-not $viseCore) -and (-not $storeVise)
+    $viceHook = ([IO.File]::Exists([IO.Path]::Combine($modsDir, "ViceHook.dll"))) -or ([IO.File]::Exists([IO.Path]::Combine($modsDir, "ViceHook.dll.off"))) -or
+        ([IO.File]::Exists([IO.Path]::Combine($viseStore, "ViceHook.dll"))) -or ([IO.File]::Exists([IO.Path]::Combine($viseStore, "ViceHook.dll.off"))) -or
+        ($exeDir -ne "" -and (([IO.File]::Exists([IO.Path]::Combine($exeDir, "mods", "ViceHook.dll"))) -or ([IO.File]::Exists([IO.Path]::Combine($exeDir, "mods", "ViceHook.dll.off"))))) -or
+        ($exeDir -ne "" -and (([IO.File]::Exists([IO.Path]::Combine($exeDir, "ViceHook.dll"))) -or ([IO.File]::Exists([IO.Path]::Combine($exeDir, "ViceHook.dll.off")))))
+    $proxyConflict = ($exeDir -ne "" -and [IO.File]::Exists([IO.Path]::Combine($exeDir, "xinput1_4.dll"))) -and (-not $viseCore) -and (-not $storeVise)
     $pluginsDir = Get-RebarPluginsStoreDir
     if (-not [IO.Directory]::Exists($pluginsDir) -and $exeDir -ne "") { $pluginsDir = [IO.Path]::Combine($exeDir, "plugins") }
     $scriptsDir = Get-RebarScriptsStoreDir
@@ -990,13 +1015,14 @@ function Install-VisePrerequisite([string]$ExePath) {
     }
 }
 
-function Install-ViceHookPrerequisite([string]$TargetModsDir) {
+function Install-ViceHookPrerequisite([string]$TargetModsDir, [bool]$Force = $false) {
     if ([string]::IsNullOrWhiteSpace($TargetModsDir)) {
         $TargetModsDir = Get-RebarModsRoot
     }
     $existing = [IO.Path]::Combine($TargetModsDir, "ViceHook.dll")
-    if ([IO.File]::Exists($existing)) {
-        return [pscustomobject]@{ AlreadyInstalled = $true; Version = "installed"; Files = @($existing) }
+    if (-not $Force -and ([IO.File]::Exists($existing) -or [IO.File]::Exists($existing + ".off"))) {
+        $have = if ([IO.File]::Exists($existing)) { $existing } else { $existing + ".off" }
+        return [pscustomobject]@{ AlreadyInstalled = $true; Version = "installed"; Files = @($have) }
     }
     # Kerosene larp releases ship the verified ViceHook.dll alongside Kerosene.asi
     $ua = @{ "User-Agent" = (Get-RebarUpdateUserAgent); "Accept" = "application/vnd.github+json" }
@@ -1714,7 +1740,7 @@ function Install-ModCompanionFiles($Asset, [string]$TargetDir) {
 
 # ---------------------------------------------------------------- Unified Mod Archive / File Installer
 
-function Install-ModArchiveOrFile([string]$SourcePath, [string]$TargetModsDir, [string]$ModId, [string]$ModName, [string]$Version = "", [string]$SourceLabel = "local", [bool]$AllowViseXinput = $false, [string]$ExpectedSha256 = "", [bool]$PreserveSubdirs = $false, [string]$FileName = "") {
+function Install-ModArchiveOrFile([string]$SourcePath, [string]$TargetModsDir, [string]$ModId, [string]$ModName, [string]$Version = "", [string]$SourceLabel = "local", [bool]$AllowViseXinput = $false, [string]$ExpectedSha256 = "", [bool]$PreserveSubdirs = $false, [string]$FileName = "", [bool]$PreserveExistingConfig = $false) {
     if (-not [IO.File]::Exists($SourcePath)) { throw "Mod package not found: $SourcePath" }
     if ($ExpectedSha256 -ne "") {
         $actual = Get-RebarFileSha256 $SourcePath
@@ -1753,7 +1779,8 @@ function Install-ModArchiveOrFile([string]$SourcePath, [string]$TargetModsDir, [
                     if (($bExt -eq ".dll" -or $bExt -eq ".asi") -and -not (Test-Pe64Binary $tmpOut)) { throw "Refused invalid binary inside archive: $($entry.Name)" }
                     $dp = [IO.Path]::GetDirectoryName($dest)
                     if ($dp -and -not [IO.Directory]::Exists($dp)) { [void][IO.Directory]::CreateDirectory($dp) }
-                    [IO.File]::Copy($tmpOut, $dest, $true)
+                    $keepCfg = $PreserveExistingConfig -and ([IO.Path]::GetExtension($dest).ToLowerInvariant() -in @(".ini", ".cfg", ".toml")) -and [IO.File]::Exists($dest)
+                    if (-not $keepCfg) { [IO.File]::Copy($tmpOut, $dest, $true) }
                     $installed.Add($dest)
                 }
             }
@@ -1781,7 +1808,8 @@ function Install-ModArchiveOrFile([string]$SourcePath, [string]$TargetModsDir, [
                 } else {
                     [IO.Path]::Combine($TargetModsDir, $entry.Name)
                 }
-                [IO.File]::Copy($tmpOut, $dest, $true)
+                $keepCfg = $PreserveExistingConfig -and ($eExt -in @(".ini", ".cfg", ".toml")) -and [IO.File]::Exists($dest)
+                if (-not $keepCfg) { [IO.File]::Copy($tmpOut, $dest, $true) }
                 $installed.Add($dest)
             }
         } finally {
@@ -1799,7 +1827,8 @@ function Install-ModArchiveOrFile([string]$SourcePath, [string]$TargetModsDir, [
             throw "Refused invalid binary: $leaf"
         }
         $dest = [IO.Path]::Combine($TargetModsDir, $leaf)
-        [IO.File]::Copy($SourcePath, $dest, $true)
+        $keepCfg = $PreserveExistingConfig -and ($ext -eq ".ini") -and [IO.File]::Exists($dest)
+        if (-not $keepCfg) { [IO.File]::Copy($SourcePath, $dest, $true) }
         $installed.Add($dest)
     } else {
         throw "Unsupported mod package type '$ext'. Use .zip, .dll, .asi, .luau, or .ini."
@@ -1844,37 +1873,60 @@ function Get-ModIniFiles([string]$Exe, [string]$ExtraModsDir = "") {
     $dirs = New-Object System.Collections.Generic.List[object]
     $seen = @{}
     $addDir = {
-        param([string]$DirPath, [string]$ShortLabel)
+        param([string]$DirPath, [string]$ShortLabel, [bool]$Recurse)
         if ([string]::IsNullOrWhiteSpace($DirPath) -or -not [IO.Directory]::Exists($DirPath)) { return }
         $norm = [IO.Path]::GetFullPath($DirPath).TrimEnd('\').ToLowerInvariant()
         if ($seen.ContainsKey($norm)) { return }
         $seen[$norm] = $true
-        $dirs.Add([pscustomobject]@{ Path = $DirPath; Label = $ShortLabel })
+        $dirs.Add([pscustomobject]@{ Path = $DirPath; Label = $ShortLabel; Recurse = $Recurse })
     }
     foreach ($f in @(Get-ModFolders $Exe "" $ExtraModsDir)) {
-        if ($f.Exists) { & $addDir $f.Path "mods" }
+        if ($f.Exists) { & $addDir $f.Path "mods" $true }
     }
+    & $addDir (Get-RebarPluginsStoreDir) "plugins" $true
+    & $addDir (Get-RebarScriptsStoreDir) "scripts" $true
+    & $addDir (Get-RebarProfilesStoreDir) "profiles" $true
+    & $addDir (Get-RebarViseStoreDir) "vise" $false
     if ($Exe -ne "" -and [IO.File]::Exists($Exe)) {
         $exeDir = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($Exe))
-        & $addDir (Get-RebarPluginsStoreDir) "plugins"
-        & $addDir (Get-RebarScriptsStoreDir) "scripts"
-        & $addDir ([IO.Path]::Combine($exeDir, "plugins")) "plugins"
-        & $addDir ([IO.Path]::Combine($exeDir, "scripts")) "scripts"
-        & $addDir $exeDir "build"
+        & $addDir ([IO.Path]::Combine($exeDir, "plugins")) "plugins" $true
+        & $addDir ([IO.Path]::Combine($exeDir, "scripts")) "scripts" $true
+        & $addDir ([IO.Path]::Combine($exeDir, "profiles")) "profiles" $true
+        & $addDir $exeDir "build" $false
+        $modsRoot = Get-RebarModsRoot
+        if ([IO.Directory]::Exists($modsRoot)) {
+            foreach ($sub in @([IO.Directory]::GetDirectories($modsRoot))) {
+                $leaf = [IO.Path]::GetFileName($sub).ToLowerInvariant()
+                if (@("vise", "plugins", "profiles", "scripts", "mods") -contains $leaf) { continue }
+                if ((Get-Command -Name Test-IsLinkedPath -CommandType Function -ErrorAction SilentlyContinue) -and (Test-IsLinkedPath $sub)) { continue }
+                & $addDir $sub $leaf $true
+                & $addDir ([IO.Path]::Combine($exeDir, [IO.Path]::GetFileName($sub))) $leaf $true
+            }
+        }
     }
     $found = New-Object System.Collections.Generic.List[object]
     $seenFile = @{}
     foreach ($d in $dirs) {
-        foreach ($f in @(Get-ChildItem -LiteralPath $d.Path -Filter "*.ini" -File -ErrorAction SilentlyContinue | Sort-Object Name)) {
-            $fk = $f.FullName.ToLowerInvariant()
-            if ($seenFile.ContainsKey($fk)) { continue }
-            $seenFile[$fk] = $true
-            $found.Add([pscustomobject]@{
-                Name    = $f.Name
-                Path    = $f.FullName
-                Folder  = $d.Path
-                Display = "$($f.Name)  ($($d.Label))"
-            })
+        $stack = New-Object System.Collections.Generic.Stack[string]
+        $stack.Push([string]$d.Path)
+        while ($stack.Count -gt 0) {
+            $dir = $stack.Pop()
+            foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter "*.ini" -File -ErrorAction SilentlyContinue | Sort-Object Name)) {
+                $fk = $f.FullName.ToLowerInvariant()
+                if ($seenFile.ContainsKey($fk)) { continue }
+                $seenFile[$fk] = $true
+                $found.Add([pscustomobject]@{
+                    Name    = $f.Name
+                    Path    = $f.FullName
+                    Folder  = $f.DirectoryName
+                    Display = "$($f.Name)  ($($d.Label))"
+                })
+            }
+            if (-not [bool]$d.Recurse) { continue }
+            foreach ($sub in @(Get-ChildItem -LiteralPath $dir -Directory -ErrorAction SilentlyContinue)) {
+                if ((Get-Command -Name Test-IsLinkedPath -CommandType Function -ErrorAction SilentlyContinue) -and (Test-IsLinkedPath $sub.FullName)) { continue }
+                $stack.Push($sub.FullName)
+            }
         }
     }
     $found.ToArray()
@@ -2159,6 +2211,9 @@ function Show-ModsSubTab($App, [string]$TabName, [switch]$SkipSync, [ValidateSet
     if ($TabName -eq "Installed") {
         Update-ModsView $App -SkipSync:$SkipSync
         Update-ModsIniPicker $App
+        if (Get-Command -Name Start-UiModsUpdateCheck -CommandType Function -ErrorAction SilentlyContinue) {
+            Start-UiModsUpdateCheck $App
+        }
     } elseif ($TabName -eq "Catalog") {
         # A prefetched catalog is already built; only draw it when something changed since.
         if (-not [bool]$App.ModsCatalogFresh) { Update-ModsCatalogList $App }
@@ -2462,9 +2517,13 @@ function Invoke-UiModsIniSave($App, $Control, $Info) {
             [string]$App.El.ModsIniEditor.Text
         }
         [void](Save-ModIniFile $p $text ([string]$App.Settings.Exe))
+        try { Sync-RebarManagedMods ([string]$App.Settings.Exe) } catch { }
         $App.ModsIniOriginalText = $text
         if ($App.El.ContainsKey("ModsIniEditor")) { $App.El.ModsIniEditor.Text = $text }
-        Set-Status $App "Saved $([IO.Path]::GetFileName($p))." "ok"
+        Update-ModsIniPicker $App
+        Update-ModsView $App -SkipSync
+        Update-ModsPrereqBanner $App
+        Set-Status $App "Saved $([IO.Path]::GetFileName($p)). The build copy is updated." "ok"
     } catch {
         Set-Status $App "Could not save config: $($_.Exception.Message)" "bad"
     }
@@ -2562,6 +2621,10 @@ function Complete-UiModsCatalogLoad($App, $Result, [string]$ErrorText) {
         $App.UnifiedModsCatalog = $Result
     }
     if ($watching -or [bool]$App.Headless) { Update-ModsCatalogList $App } else { Request-ModsCatalogPrerender $App }
+    if (-not [bool]$App.Headless -and [string]$App.Page -eq "Mods") {
+        $App.ModsUpdateChecked = $false
+        Start-UiModsUpdateCheck $App -Force
+    }
     # The status line is for the page the user is looking at: a prefetch stays quiet.
     if (-not $watching) { return }
     if ($failed) { Set-Status $App "Showing curated mods (live catalog unreachable)." "warn" }

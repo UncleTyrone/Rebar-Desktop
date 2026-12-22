@@ -352,6 +352,41 @@ try {
     Assert-False ($pageNames -contains "vise-menu.asi") "Installed Mods does not list VISE's own plugin files as mods"
     Assert-True ($pageNames -contains "community-hook.asi") "a user plugin beside VISE still appears as an installed mod"
     Assert-Equal "3 installed." (Get-InstalledModsPageSummary $page $false) "the summary counts managed installs and user mods"
+    $viseRow = @($page | Where-Object { [string]$_.Id -eq "vise" }) | Select-Object -First 1
+    Assert-True ([bool]$viseRow.CanToggle) "a managed install can be turned off without uninstalling"
+    [IO.File]::WriteAllText([IO.Path]::Combine($tmp, "plugins", "community-hook.ini"), "Enabled=1")
+    $withIni = @(Get-InstalledModsPageEntries $fakeApp)
+    $hookRow = @($withIni | Where-Object { [string]$_.Name -eq "community-hook.asi" }) | Select-Object -First 1
+    Assert-True (@($hookRow.ConfigPaths) -contains ([IO.Path]::Combine($tmp, "plugins", "community-hook.ini"))) "a plugin config sits with that plugin"
+    Assert-False (Test-ModUpdateAvailable "v1.2.0" "1.2.0") "a leading v does not count as a newer mod version"
+    Assert-True (Test-ModUpdateAvailable "v1.2.0" "v1.3.0") "a newer release tag is an available update"
+    [void](Set-ManagedModEnabled "vise" $false $fakeExe)
+    Assert-True (Test-CatalogModInstalled $fakeApp "vise") "turning VISE off leaves it installed"
+    $offPage = @(Get-InstalledModsPageEntries $fakeApp)
+    $viseOff = @($offPage | Where-Object { [string]$_.Id -eq "vise" }) | Select-Object -First 1
+    Assert-False ([bool]$viseOff.Enabled) "Installed Mods shows VISE as disabled"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($tmp, "xinput1_4.dll.off")) -or [IO.File]::Exists([IO.Path]::Combine((Get-RebarViseStoreDir), "xinput1_4.dll.off"))) "disabling VISE parks its runtime file"
+    [void](Set-ManagedModEnabled "vise" $true $fakeExe)
+    $onPage = @(Get-InstalledModsPageEntries $fakeApp)
+    $viseOn = @($onPage | Where-Object { [string]$_.Id -eq "vise" }) | Select-Object -First 1
+    Assert-True ([bool]$viseOn.Enabled) "turning VISE back on restores it"
+    $zipKeep = [IO.Path]::Combine($tmp, "keep-ini.zip")
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zipKeepOut = [System.IO.Compression.ZipFile]::Open($zipKeep, "Create")
+    try {
+        $dllEntry = $zipKeepOut.CreateEntry("keepcfg.dll")
+        $dllStream = $dllEntry.Open()
+        try { $dllStream.Write($bytes, 0, $bytes.Length) } finally { $dllStream.Dispose() }
+        $iniEntry = $zipKeepOut.CreateEntry("keepcfg.ini")
+        $iniWriter = New-Object System.IO.StreamWriter($iniEntry.Open())
+        try { $iniWriter.Write("Enabled=0") } finally { $iniWriter.Dispose() }
+    } finally { $zipKeepOut.Dispose() }
+    $keepDirIni = [IO.Path]::Combine($tmp, "keep-ini")
+    [void][IO.Directory]::CreateDirectory($keepDirIni)
+    [IO.File]::WriteAllText([IO.Path]::Combine($keepDirIni, "keepcfg.ini"), "Enabled=1")
+    [void](Install-ModArchiveOrFile $zipKeep $keepDirIni "keepcfg" "Keep Config" "v2" "unit" $false "" $false "" $true)
+    Assert-Equal "Enabled=1" ([IO.File]::ReadAllText([IO.Path]::Combine($keepDirIni, "keepcfg.ini")).Trim()) "an update keeps the config the user already saved"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($keepDirIni, "keepcfg.dll"))) "and still writes the updated mod file"
 
     # Managed installs survive a new version folder.
     $keepDir = [IO.Path]::Combine($tmp, "keep-a")

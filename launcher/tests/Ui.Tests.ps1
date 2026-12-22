@@ -1018,7 +1018,7 @@ Assert-equal "0" (Get-SwitchValue $app.Settings ([string]$cb.Tag)) "clearing the
 # ---------------------------------------------------------------- Mods
 
 Assert-True ((Get-PageNames).Contains("Mods")) "Mods is a nav page"
-Assert-True ($e.ContainsKey("NavMods") -and $e.ContainsKey("PageMods") -and $e.ContainsKey("ModsRows") -and $e.ContainsKey("ModsDisableAll")) "the Mods page has its elements"
+Assert-True ($e.ContainsKey("NavMods") -and $e.ContainsKey("PageMods") -and $e.ContainsKey("ModsRows") -and $e.ContainsKey("ModsDisableAll") -and $e.ContainsKey("ModsCheckUpdates") -and $e.ContainsKey("ModsUpdateAll")) "the Mods page has its elements"
 Show-Page $app "Mods"
 Assert-equal "Mods" $app.Page "Nav Mods opens the page"
 Assert-equal "Visible" ([string]$e.PageMods.Visibility) "the Mods page is visible"
@@ -1035,6 +1035,7 @@ $plugDir = [IO.Path]::Combine($exeDirUi, "plugins")
 [IO.File]::WriteAllText([IO.Path]::Combine($plugDir, "vise-menu.asi"), "asi")
 [IO.File]::WriteAllText([IO.Path]::Combine($plugDir, "vise-menu.ini"), "Enabled=1")
 [IO.File]::WriteAllText([IO.Path]::Combine($plugDir, "community-hook.asi"), "asi")
+[IO.File]::WriteAllText([IO.Path]::Combine($plugDir, "community-hook.ini"), "Enabled=1")
 $app.Errors.Clear()
 Update-ModsView $app
 Assert-Equal 0 $app.Errors.Count "listing installed mods does not fail while finding a plugin config"
@@ -1044,8 +1045,28 @@ Assert-True ($pageNames -contains "VISE Plugin Loader") "Installed Mods lists VI
 Assert-False ($pageNames -contains "vise-menu.asi") "Installed Mods does not list VISE's own plugin files"
 Assert-True ($pageNames -contains "community-hook.asi") "a user plugin still appears in Installed Mods"
 Assert-Equal $pageMods.Count $e.ModsRows.Children.Count "and the Mods page draws one row for each installed mod"
+$hookEntry = @($pageMods | Where-Object { [string]$_.Name -eq "community-hook.asi" }) | Select-Object -First 1
+Assert-True (@($hookEntry.ConfigPaths).Count -ge 1) "the plugin row carries its own config file"
+$viseEntry = @($pageMods | Where-Object { [string]$_.Id -eq "vise" }) | Select-Object -First 1
+Assert-True ([bool]$viseEntry.CanToggle) "VISE can be disabled from Installed Mods"
+$configButtons = 0
+foreach ($card in @($e.ModsRows.Children)) {
+    if ($null -eq $card.Child) { continue }
+    foreach ($child in @($card.Child.Children)) {
+        if ($child -is [System.Windows.Controls.Grid]) {
+            foreach ($piece in @($child.Children)) {
+                if ($piece -is [System.Windows.Controls.StackPanel]) {
+                    foreach ($btn in @($piece.Children)) {
+                        if ($btn -is [System.Windows.Controls.Button] -and [string]$btn.Content -eq "Config") { $configButtons++ }
+                    }
+                }
+            }
+        }
+    }
+}
+Assert-True ($configButtons -ge 1) "Installed Mods shows Config next to a mod that has an ini"
 Assert-True ($e.ModsSummary.Text -ne "") "the summary says what loads"
-Remove-Item -LiteralPath ([IO.Path]::Combine($exeDirUi, "xinput1_4.dll")), ([IO.Path]::Combine($exeDirUi, "vise_core.dll")), ([IO.Path]::Combine($plugDir, "vise-menu.asi")), ([IO.Path]::Combine($plugDir, "vise-menu.ini")), ([IO.Path]::Combine($plugDir, "community-hook.asi")) -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath ([IO.Path]::Combine($exeDirUi, "xinput1_4.dll")), ([IO.Path]::Combine($exeDirUi, "vise_core.dll")), ([IO.Path]::Combine($plugDir, "vise-menu.asi")), ([IO.Path]::Combine($plugDir, "vise-menu.ini")), ([IO.Path]::Combine($plugDir, "community-hook.asi")), ([IO.Path]::Combine($plugDir, "community-hook.ini")) -Force -ErrorAction SilentlyContinue
 Update-ModsView $app
 Set-SwitchValue $app.Settings "REBAR_NO_MODS" "0"
 $e.ModsDisableAll.IsChecked = $true

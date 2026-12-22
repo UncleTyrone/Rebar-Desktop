@@ -776,8 +776,11 @@
                       <Button x:Name="ModsInstallLocal" Style="{StaticResource Primary}" Content="Install Archive..." Padding="12,0" Margin="0,0,8,6" MinHeight="28" Height="28" FontSize="11"
                               ToolTip="Install a local .zip, .dll, .asi, or .luau mod package"/>
                       <Button x:Name="ModsOpen" Content="Open Folder" Padding="12,0" Margin="0,0,8,6" MinHeight="28" Height="28" FontSize="11"/>
-                      <Button x:Name="ModsRefresh" Content="Refresh" Padding="12,0" Margin="0,0,0,6" MinHeight="28" Height="28" FontSize="11"/>
+                      <Button x:Name="ModsRefresh" Content="Refresh" Padding="12,0" Margin="0,0,8,6" MinHeight="28" Height="28" FontSize="11"/>
+                      <Button x:Name="ModsCheckUpdates" Content="Check for updates" Padding="12,0" Margin="0,0,8,6" MinHeight="28" Height="28" FontSize="11"/>
+                      <Button x:Name="ModsUpdateAll" Style="{StaticResource Primary}" Content="Update all" Padding="12,0" Margin="0,0,0,6" MinHeight="28" Height="28" FontSize="11" IsEnabled="False"/>
                     </WrapPanel>
+                    <TextBlock x:Name="ModsUpdateStatus" Style="{StaticResource Caption}" TextWrapping="Wrap" Text=""/>
                     <TextBlock x:Name="ModsSummary" Style="{StaticResource Caption}" TextWrapping="Wrap" Text=""/>
                   </StackPanel>
                 </HeaderedContentControl>

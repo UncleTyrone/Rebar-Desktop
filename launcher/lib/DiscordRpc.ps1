@@ -110,11 +110,11 @@ function Get-GtaViRichPresenceStartupPath {
 function Get-GtaViRichPresenceStatus([string]$RebarExe = "") {
     $homeDir = Get-GtaViRichPresenceHome
     $bridge = [IO.Path]::Combine($homeDir, "gta6_rpc.exe")
-    $bridgePresent = [IO.File]::Exists($bridge)
+    $bridgePresent = [IO.File]::Exists($bridge) -or [IO.File]::Exists($bridge + ".off")
     $exeDir = if ($RebarExe -ne "" -and [IO.File]::Exists($RebarExe)) { [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($RebarExe)) } else { "" }
     $storeScript = [IO.Path]::Combine((Get-RebarScriptsStoreDir), "discord_rpc.luau")
     $exeScript = if ($exeDir -ne "") { [IO.Path]::Combine($exeDir, "scripts", "discord_rpc.luau") } else { "" }
-    $scriptInstalled = ([IO.File]::Exists($storeScript)) -or ($exeScript -ne "" -and [IO.File]::Exists($exeScript))
+    $scriptInstalled = ([IO.File]::Exists($storeScript)) -or [IO.File]::Exists($storeScript + ".off") -or ($exeScript -ne "" -and ([IO.File]::Exists($exeScript) -or [IO.File]::Exists($exeScript + ".off")))
     $prereq = Get-ModPrerequisitesStatus $RebarExe
     $viseInstalled = [bool]$prereq.ViseInstalled
     # The AppData bridge can outlive an uninstall. Rich Presence is installed when
