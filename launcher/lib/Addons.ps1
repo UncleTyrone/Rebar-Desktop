@@ -413,7 +413,7 @@ function Get-OptiScalerLatestAsset {
 }
 
 function Get-OptiScalerPinnedAsset {
-    # The OptiScaler build the working Rebar/Vodka frame generation setup was made with (tpheremk/frame-generation-but-better):
+    # The OptiScaler build Rebar's DLSS and Streamline frame generation setup is made with:
     # OptiScaler v10 nightly 20261217. Pinned by SHA-256 (and size), so what is installed is exactly what that setup uses.
     [pscustomobject]@{
         Tag = "v10.0.0-pre1 (nightly 20261217)"

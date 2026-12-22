@@ -690,8 +690,9 @@ mod sampler {
         }
 
         /// Frames are made: by the layer, or by OptiScaler beside the
-        /// title (the layer's FSR frame generation at 2x feeding its XeFG,
-        /// up to 6x with MFG Unlocker as its plugin, or its own inputs).
+        /// title (the layer's DLSS frame generation at 2x as the request its
+        /// DLSS-G output multiplies, up to 6x with MFG Unlocker as its plugin,
+        /// or its XeFG behind the layer's FSR, or its own inputs).
         fn on(self) -> bool {
             self.each > 0 || self.xess.is_some() || !self.addon.is_empty()
         }
@@ -762,8 +763,8 @@ mod sampler {
                 let rate = (c1 - c0) as f64 / t1.duration_since(t0).as_secs_f64();
                 frame_generation(fg.backend(), rate * f64::from(fg.xess.unwrap_or(1)), title)
             });
-            // OptiScaler makes frames below the title's Present (its XeFG
-            // behind the layer's FSR at 2x, up to 6x with MFG Unlocker), where
+            // OptiScaler makes frames below the title's Present (its DLSS-G
+            // output multiplying the layer's DLSS at 2x, up to 6x with MFG Unlocker), where
             // the layer's own count stops at what it made itself: the swap
             // chain's present count shows every picture. With OptiScaler it
             // wins when it shows more than the layer counted (else the

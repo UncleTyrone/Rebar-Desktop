@@ -1175,13 +1175,13 @@
                         <TextBlock x:Name="FrameGenOptiText" FontSize="12.5" TextWrapping="Wrap" Text="-"/>
                         <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                           <Button x:Name="FrameGenOptiDownload" Content="Download OptiScaler" Style="{StaticResource Primary}" Padding="12,0" MinHeight="30" Height="30" Margin="0,0,8,0" VerticalAlignment="Center"
-                                  ToolTip="One click: downloads the OptiScaler build Rebar's setup uses from GitHub (checked against its SHA-256), installs it beside rebar.exe, sets up OptiScaler.ini (FSR frame generation in, XeFG out) and fetches what it needs"/>
+                                  ToolTip="One click: downloads the OptiScaler build Rebar's setup uses from GitHub (checked against its SHA-256), installs it beside rebar.exe, sets up OptiScaler.ini (DLSS and Streamline only, up to 6x), puts Streamline's files in OptiScaler\streamline\, installs MFG Unlocker as its plugin and sets Rebar to DLSS frame generation at 2x, which OptiScaler multiplies"/>
                           <Button x:Name="FrameGenOptiInstall" Content="Install from folder..." Padding="12,0" MinHeight="30" Height="30" VerticalAlignment="Center"
                                   ToolTip="Pick the folder an OptiScaler release unpacked to: its files are copied beside rebar.exe, OptiScaler.dll as dxgi.dll"/>
                           <ComboBox x:Name="FrameGenOptiMultiplier" MinHeight="36" Height="36" FontSize="12" MinWidth="90" Margin="8,0,0,0" VerticalAlignment="Center"
                                     ToolTip="Frame generation multiplier written to OptiScaler.ini: 1x is off, up to 6x. 5x and 6x load MFG Unlocker as an OptiScaler plugin."/>
                           <Button x:Name="FrameGenOptiSetup" Content="Configure OptiScaler" Style="{StaticResource Primary}" Padding="12,0" MinHeight="30" Height="30" Margin="8,0,0,0" VerticalAlignment="Center"
-                                  ToolTip="Write recommended OptiScaler settings for Rebar."/>
+                                  ToolTip="Write OptiScaler.ini for Rebar (DLSS and Streamline only, FGNvngxReplacement MFGUnlocker) and set Rebar to DLSS frame generation at 2x, which OptiScaler multiplies to the multiplier chosen."/>
                           <Button x:Name="FrameGenOptiRemove" Content="Remove" Padding="12,0" MinHeight="30" Height="30" Margin="8,0,0,0" VerticalAlignment="Center"
                                   ToolTip="Removes OptiScaler from rebar.exe's folder"/>
                         </StackPanel>

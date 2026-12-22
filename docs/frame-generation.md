@@ -44,7 +44,7 @@ it would find.
 
 OptiScaler is a separate project (GPL-3.0), for people who want its menu and extra options.
 
-**How it works.** OptiScaler uses DLSS and Streamline only (the one setup that does not flash black): `Dx12Upscaler = dlss`,
+**How it works.** OptiScaler uses DLSS and Streamline only: `Dx12Upscaler = dlss`,
 `FGInput = DLSSG`, `FGOutput = DLSSG`, `FGNvngxReplacement = MFGUnlocker` (the MFG Unlocker plugin's DLSS-G provider), `InterpolationCount` = multiplier minus 1 (2x is 1, 6x is 5), and
 its HUD fix off (`DisableHUDFix`); UI and HUD-less detection stay on (`DisableUI = false`, `DisableHudless = false`), because Rebar's DLSS frame generation tags both. `FGInput = DLSSG` follows the game's DLSS frame generation, so Rebar is set to **Frame generator DLSS** at **2x**: that is the request, and OptiScaler multiplies it to its own count. With Rebar's frame generation off nothing requests it and OptiScaler does nothing. 5x and 6x need the
 MFG Unlocker, which is built into OptiScaler here: it is loaded by OptiScaler as a plugin (`OptiScaler\plugins\MFGUnlocker.asi`,
@@ -54,7 +54,7 @@ install**. Rebar's own MFG Unlocker switch is turned off so it is not loaded twi
 
 **One click:** in **Options**, click **Download OptiScaler**. The launcher downloads the pinned OptiScaler build this setup
 was made with (v10.0.0-pre1, nightly 20261217; its SHA-256 is checked), installs it (below), writes the OptiScaler.ini
-lines, installs MFG Unlocker (v1.7.3, SHA-256 checked) as OptiScaler's plugin, sets Rebar to Frame generator DLSS at 2x (Upscaler DLSS) and puts Streamline's DLLs in `OptiScaler\streamline\`. Options > Runtimes lists OptiScaler and its MFG Unlocker plugin (with a Set up button that downloads the plugin on its own). The button reads **Update
+lines, installs MFG Unlocker (v1.7.3, SHA-256 checked) as OptiScaler's plugin, sets Rebar to Frame generator DLSS at 2x (Upscaler DLSS) and puts Streamline's DLLs in `OptiScaler\streamline\`. Options > Runtimes lists OptiScaler, its MFG Unlocker plugin and its Streamline files (each with a Set up button that downloads it on its own). The button reads **Update
 OptiScaler** once it is installed.
 
 To install a copy you downloaded yourself instead:
@@ -105,7 +105,7 @@ To install a copy you downloaded yourself instead:
 5. In the game, leave Frame generator on DLSS and Frame generation on 2x: the multiplier is OptiScaler's. Press **Insert**
    in the game to open OptiScaler's own menu.
 
-The OptiScaler row reports what it found. If it says OptiScaler makes frames from its own inputs, or
+The OptiScaler row reports what it found. If it says OptiScaler's frame generation is not on DLSS and Streamline, or
 that its frame generation is off in `OptiScaler.ini`, run **Configure OptiScaler** again.
 
 Configure OptiScaler turns on OptiScaler's own log (`OptiScaler.log` beside `rebar.exe`), which is the file to read when frame
@@ -113,7 +113,7 @@ generation does nothing. Without that setting OptiScaler writes no log at all.
 
 ### The F9 panel with OptiScaler
 
-The F9 panel shows the title's own frame rate and frame time as the headline (the graph is labelled "Real frame time": it counts only the frames the game renders), and a badge with the generator and the pictures shown, such as `OptiScaler 6x`, with the total picture rate (real plus generated). With OptiScaler beside `rebar.exe` its XeFG makes frames below the title's Present, so Rebar reads the swap chain's own present count (DXGI frame statistics) and shows the pictures from that: 2x to 4x with XeFG, and 5x and 6x with MFG Unlocker loaded as its plugin. When the swap chain shows no more pictures than Rebar's own FSR frame generation made (2x), the badge keeps the name `FSR`; when it shows more, it reads `OptiScaler`. This also works when Rebar's own frame generation is off and OptiScaler runs on its own inputs. A count that does not move, or one picture a frame, shows no badge.
+The F9 panel shows the title's own frame rate and frame time as the headline (the graph is labelled "Real frame time": it counts only the frames the game renders), and a badge with the generator and the pictures shown, such as `OptiScaler 6x`, with the total picture rate (real plus generated). With OptiScaler beside `rebar.exe` its DLSS frame generation makes frames below the title's Present, so Rebar reads the swap chain's own present count (DXGI frame statistics) and shows the pictures from that: 2x to 6x, with MFG Unlocker loaded as OptiScaler's plugin for 5x and 6x. When the swap chain shows no more pictures than Rebar's own frame generation made (2x), the badge keeps that generator's name (`DLSS`); when it shows more, it reads `OptiScaler`. A count that does not move, or one picture a frame, shows no badge.
 
 ## Trouble
 
@@ -123,5 +123,6 @@ The F9 panel shows the title's own frame rate and frame time as the headline (th
 - **Shimmering surfaces**: OptiScaler is overriding the DLSS preset. **Configure OptiScaler** puts
   `RenderPresetOverride = auto` back.
 - **Nothing changes in the game**: the add-ons are read at start. Close the game fully and start it again.
+- **OptiScaler frame generation never starts** (``OptiScaler.log`` and ``RTXMFG-*.log`` show no frame generation created): Rebar's own frame generation is off, so nothing asks OptiScaler's DLSS-G input for frames. Set **Frame generator** to DLSS and **Frame generation** to 2x (Configure OptiScaler does this).
 - **Remove**: deletes OptiScaler's proxy (only when it really is OptiScaler), its ini, Intel's XeSS
   files (with `OptiScaler\streamline\` and the plugin) and what the launcher copied in.
