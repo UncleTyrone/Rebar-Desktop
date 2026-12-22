@@ -752,7 +752,7 @@ function Update-RuntimeSdkStatus($App, [switch]$WithScript, [switch]$Cached) {
             $abtn.ToolTip = switch ([string]$item.Action) {
                 "optiscaler-download" { "Download the OptiScaler build Rebar's setup uses (with MFG Unlocker as its plugin, for up to 6x), check it and install it beside rebar.exe" }
                 "optiscaler-mfg" { "Download MFG Unlocker and put it in OptiScaler\plugins\ where OptiScaler loads it: 5x and 6x need nothing else" }
-                "optiscaler-nvidia" { "Put NVIDIA Streamline's libraries (sl.interposer.dll, sl.common.dll, sl.dlss.dll, sl.dlss_g.dll ...) and nvngx_dlss.dll / nvngx_dlssg.dll beside rebar.exe, where OptiScaler loads them" }
+                "optiscaler-nvidia" { "Put the Streamline DLLs OptiScaler loads (sl.interposer.dll, sl.common.dll, sl.dlss_g.dll, sl.reflex.dll, sl.pcl.dll) and nvngx_dlssg.dll in OptiScaler\streamline\ beside rebar.exe" }
                 default { "" }
             }
             [System.Windows.Controls.Grid]::SetColumn($abtn, 2)
@@ -1541,14 +1541,14 @@ function Complete-UiOptiScalerNvidia($App, $Result, [string]$ErrorText) {
 }
 
 function Invoke-UiOptiScalerNvidia($App) {
-    # The Runtimes panel's button for the Streamline and NVIDIA DLLs OptiScaler needs beside rebar.exe.
+    # The Runtimes panel's button for the Streamline DLLs OptiScaler loads from OptiScaler\streamline\.
     $dir = Get-UiRebarExeDir $App
     if ($dir -eq "") { Set-Status $App "Select a build on Play first before setting up Streamline for OptiScaler." "warn"; return }
     if ([bool]$App.OptiScalerNvidiaBusy) { Set-Status $App "Streamline and the NVIDIA DLLs are already being set up." "info"; return }
     $fetcher = Get-AppOverride $App "OptiScalerNvidiaFetch"
     if ($null -ne $fetcher) { Complete-UiOptiScalerNvidia $App (& $fetcher $dir) ""; return }
     $App.OptiScalerNvidiaBusy = $true
-    Set-Status $App "Putting Streamline and NVIDIA's DLSS files beside rebar.exe (a download of about 70 MB when Rebar does not have them yet)..." "info"
+    Set-Status $App "Putting Streamline's DLLs in OptiScaler\streamline\ (a download of about 70 MB when Rebar does not have them yet)..." "info"
     [void](Start-UiJob $App "optiscaler-nvidia" 'param($dir) Install-OptiScalerNvidiaFiles $dir' @($dir) "Complete-UiOptiScalerNvidia")
 }
 
@@ -1565,10 +1565,10 @@ function Update-UiOptiScalerPrerequisites($App, [string]$ExeDir, [int]$Multiplie
         Start-RuntimeFetch $App $fetch.ToArray()
         $warn.Add("Downloading $($fetch -join ', ') (Rebar's runtimes for this setup).")
     }
-    # Streamline and NVIDIA's DLSS files go beside rebar.exe with OptiScaler, whatever the multiplier.
+    # Streamline's DLLs go in OptiScaler\streamline\ with OptiScaler, whatever the multiplier.
     if (@(Get-OptiScalerNvidiaMissing $ExeDir).Count -gt 0 -and -not [bool]$App.OptiScalerNvidiaBusy) {
         $App.OptiScalerNvidiaBusy = $true
-        $warn.Add("Streamline and NVIDIA's DLSS files are being put beside rebar.exe (a download of about 70 MB when Rebar does not have them yet).")
+        $warn.Add("Streamline's DLLs are being put in OptiScaler\streamline\ (a download of about 70 MB when Rebar does not have them yet).")
         [void](Start-UiJob $App "optiscaler-nvidia" 'param($dir) Install-OptiScalerNvidiaFiles $dir' @($ExeDir) "Complete-UiOptiScalerNvidia")
     }
     if ($Multiplier -ge 2) {
@@ -1638,7 +1638,7 @@ function Invoke-UiOptiScalerRemove($App, $Control, $Info) {
     if ($dir -eq "") { return }
     if (-not (Test-UiAddonsChangeAllowed $App "remove OptiScaler")) { return }
     $answer = Show-RebarDialog -Title "Remove OptiScaler" -Kind "question" -Buttons @("Remove", "Cancel") `
-        -Message "Delete OptiScaler from $dir (its dxgi.dll, OptiScaler.ini, Intel's XeSS files and what the launcher copied in)? MFG Unlocker and Streamline stay."
+        -Message "Delete OptiScaler from $dir (its dxgi.dll, OptiScaler.ini, Intel's XeSS files, OptiScaler\ with its plugins and streamline\ folder, and what the launcher copied in)?"
     if ($answer -ne "Remove") { return }
     $gone = @(Remove-OptiScaler $dir)
     Update-FrameGenAddonsPanel $App

@@ -137,7 +137,7 @@ try {
     $script:nvHome = Join-Path $dlWork "rebar-home"; [void][IO.Directory]::CreateDirectory($script:nvHome)
     $script:origHome = $env:REBAR_LAUNCHER_HOME; $env:REBAR_LAUNCHER_HOME = $script:nvHome
     $script:nvFetches = 0
-    function Invoke-OptiScalerNvidiaFetch([string]$ExeDir) { $script:nvFetches++; foreach ($n in @(Get-OptiScalerNvidiaFiles)) { [IO.File]::WriteAllText((Join-Path $ExeDir $n), "nv $n") }; [pscustomobject]@{ Ok = $true; Message = "" } }
+    function Invoke-OptiScalerNvidiaFetch([string]$ExeDir, [string]$To) { $script:nvFetches++; foreach ($n in @(Get-OptiScalerNvidiaFiles) + @("sl.dlss.dll", "nvngx_dlss.dll")) { [IO.File]::WriteAllText((Join-Path $To $n), "nv $n") }; [pscustomobject]@{ Ok = $true; Message = "" } }
     $asset = Get-OptiScalerLatestAsset
     Assert-Equal "Optiscaler_9.9.9-final.zip" ([string]$asset.Name) "the stable archive with a digest is chosen, not the nightly"
     Assert-Equal "v9.9.9" ([string]$asset.Tag) "with the release tag"
@@ -147,20 +147,24 @@ try {
     Assert-True ([IO.File]::Exists((Join-Path $dlExe "dxgi.dll"))) "OptiScaler.dll becomes dxgi.dll"
     Assert-Equal "mfg plugin bytes" ([IO.File]::ReadAllText((Join-Path $dlExe "OptiScaler\plugins\MFGUnlocker.asi"))) "MFG Unlocker comes with OptiScaler, as its plugin: 5x and 6x need nothing else"
     Assert-True ($r.Message -match 'MFG Unlocker') "and the message says so"
-    Assert-Equal 1 $script:nvFetches "OptiScaler's install also fetched Streamline and the NVIDIA DLLs"
-    foreach ($n in "sl.interposer.dll", "sl.common.dll", "sl.dlss.dll", "sl.dlss_g.dll", "nvngx_dlss.dll", "nvngx_dlssg.dll") { Assert-True ([IO.File]::Exists((Join-Path $dlExe $n))) "$n is beside OptiScaler in the exe folder" }
-    Assert-True ($r.Message -match 'Streamline') "and the message says so"
+    Assert-Equal 1 $script:nvFetches "OptiScaler's install also fetched Streamline"
+    foreach ($n in "sl.interposer.dll", "sl.common.dll", "sl.dlss_g.dll", "sl.reflex.dll", "sl.pcl.dll", "nvngx_dlssg.dll") { Assert-True ([IO.File]::Exists((Join-Path $dlExe "OptiScaler\streamline\$n"))) "$n is in OptiScaler\streamline\" }
+    Assert-False ([IO.File]::Exists((Join-Path $dlExe "OptiScaler\streamline\sl.dlss.dll")) -or [IO.File]::Exists((Join-Path $dlExe "OptiScaler\streamline\nvngx_dlss.dll"))) "only what OptiScaler loads: not sl.dlss.dll or nvngx_dlss.dll"
+    Assert-False ([IO.File]::Exists((Join-Path $dlExe "sl.interposer.dll")) -or [IO.File]::Exists((Join-Path $dlExe "nvngx_dlssg.dll"))) "and nothing is put straight beside the exe"
+    Assert-True ($r.Message -match 'Streamline') "the message says so"
     Assert-Equal 0 @(Get-OptiScalerNvidiaMissing $dlExe).Count "nothing of them is missing"
-    Assert-True ((Install-OptiScalerNvidiaFiles $dlExe).Ok -and $script:nvFetches -eq 1) "files already there are not fetched again"
     Assert-True ((Get-OptiScalerNeedsText ([pscustomobject]@{ OptiScaler = "x"; Ini = [pscustomobject]@{ Output = "fsr"; Interpolation = "1" } }) $dlExe) -eq "") "with them the panel has nothing to add for them"
     $nvExe = Join-Path $dlWork "exe-nv"; [void][IO.Directory]::CreateDirectory($nvExe)
     Assert-True ((Get-OptiScalerNeedsText ([pscustomobject]@{ OptiScaler = "x"; Ini = [pscustomobject]@{ Output = "fsr"; Interpolation = "1" } }) $nvExe) -match "Streamline") "without them the panel says so"
     $dlssSrc = Join-Path $nvExe "dlss"; [void][IO.Directory]::CreateDirectory($dlssSrc)
-    foreach ($n in @(Get-OptiScalerNvidiaFiles) + @("nvngx_dlssnr.dll")) { [IO.File]::WriteAllText((Join-Path $dlssSrc $n), "own $n") }
+    foreach ($n in @(Get-OptiScalerNvidiaFiles) + @("sl.dlss.dll", "nvngx_dlss.dll")) { [IO.File]::WriteAllText((Join-Path $dlssSrc $n), "own $n") }
+    [IO.File]::WriteAllText((Join-Path $nvExe "sl.common.dll"), "own sl.common.dll"); [IO.File]::WriteAllText((Join-Path $nvExe "nvngx_dlss.dll"), "someone elses")
     $r2 = Install-OptiScalerNvidiaFiles $nvExe
     Assert-True ($r2.Ok -and $script:nvFetches -eq 1) "files Rebar already has in dlss\ are copied, not downloaded: $($r2.Message)"
-    Assert-Equal "own sl.interposer.dll" ([IO.File]::ReadAllText((Join-Path $nvExe "sl.interposer.dll"))) "the copy is the file from dlss\"
-    Assert-True ([IO.File]::Exists((Join-Path $nvExe "nvngx_dlssnr.dll"))) "neural rendering's nvngx_dlssnr.dll comes along when the PC has it"
+    Assert-Equal "own sl.interposer.dll" ([IO.File]::ReadAllText((Join-Path $nvExe "OptiScaler\streamline\sl.interposer.dll"))) "the copy is the file from dlss\"
+    Assert-False ([IO.File]::Exists((Join-Path $nvExe "OptiScaler\streamline\nvngx_dlss.dll")) -or [IO.File]::Exists((Join-Path $nvExe "OptiScaler\streamline\sl.dlss.dll"))) "the ones OptiScaler does not load stay out"
+    Assert-False ([IO.File]::Exists((Join-Path $nvExe "sl.common.dll"))) "a loose copy an earlier launcher put beside the exe (same bytes as Rebar's own) is taken away"
+    Assert-True ([IO.File]::Exists((Join-Path $nvExe "nvngx_dlss.dll"))) "while a different file of that name is left alone"
     Assert-True ((Install-OptiScalerMfgPlugin $dlExe).Ok -and [IO.File]::Exists((Get-OptiScalerMfgPluginPath $dlExe))) "the plugin can be set up on its own"
     Assert-True ((Install-OptiScalerMfgPlugin $dlExe).Message -match 'already') "and an installed plugin is left alone"
     Assert-True ((Get-OptiScalerNeedsText ([pscustomobject]@{ OptiScaler = "x"; Ini = [pscustomobject]@{ Output = "xefg"; Interpolation = "5" } }) $dlExe) -eq "") "with the plugin there is nothing to say"

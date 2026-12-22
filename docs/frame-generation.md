@@ -91,7 +91,7 @@ To install a copy you downloaded yourself instead:
    ```
 
    Configure OptiScaler also puts MFG Unlocker in `OptiScaler\plugins\` when it is not there, and sets `REBAR_FRAME_GENERATOR=fsr` and `REBAR_FRAME_GENERATION=2x`, and starts the download of
-   the FSR and XeSS runtimes when they are missing. Rebar does not need DLSS or Streamline for this setup, and OptiScaler needs no `streamline\` folder: the files this setup installs are OptiScaler, its `OptiScaler\` libraries (XeSS, FidelityFX, D3D12Core) and the MFG Unlocker plugin.
+   the FSR and XeSS runtimes when they are missing. Rebar itself does not need DLSS or Streamline for this setup. The files this setup installs are OptiScaler, its `OptiScaler\` libraries (XeSS, FidelityFX, D3D12Core), the MFG Unlocker plugin, and in `OptiScaler\streamline\` only the Streamline files OptiScaler loads (`sl.interposer.dll`, `sl.common.dll`, `sl.dlss_g.dll`, `sl.reflex.dll`, `sl.pcl.dll` and `nvngx_dlssg.dll`), copied from Rebar's own DLSS download or fetched from NVIDIA.
 5. In the game, leave Frame generator on FSR and Frame generation on 2x: the multiplier is OptiScaler's. Press **Insert**
    in the game to open OptiScaler's own menu.
 
@@ -114,4 +114,4 @@ The F9 panel shows the title's own frame rate and frame time as the headline (th
   `RenderPresetOverride = auto` back.
 - **Nothing changes in the game**: the add-ons are read at start. Close the game fully and start it again.
 - **Remove**: deletes OptiScaler's proxy (only when it really is OptiScaler), its ini, Intel's XeSS
-  files and what the launcher copied in. MFG Unlocker and Streamline stay.
+  files (with `OptiScaler\streamline\` and the plugin) and what the launcher copied in.

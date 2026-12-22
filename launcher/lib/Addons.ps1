@@ -356,7 +356,7 @@ function Remove-OptiScaler([string]$ExeDir) {
         if ($isDir -and [IO.Directory]::Exists($p)) { Remove-AddonPath $p; $removed.Add($n) }
         elseif (-not $isDir -and [IO.File]::Exists($p)) { Remove-AddonPath $p; $removed.Add($n) }
     }
-    # The Streamline / NVIDIA DLLs beside it stay: they are NVIDIA's files, not OptiScaler's, and other things may load them.
+    # OptiScaler\streamline\ goes with the OptiScaler\ folder (it is part of what OptiScaler loads).
     $plug = Get-OptiScalerMfgPluginPath $ExeDir
     if ([IO.File]::Exists($plug)) { Remove-AddonPath $plug; $removed.Add("OptiScaler\plugins\MFGUnlocker.asi") }
     if ([IO.File]::Exists($record)) { Remove-Item -LiteralPath $record -Force }
@@ -480,14 +480,18 @@ function Install-MfgPlugin([string]$ExeDir, [string]$MfgDll) {
 }
 
 function Get-OptiScalerNvidiaFiles {
-    # What OptiScaler is given beside rebar.exe next to its own files, as the Streamline SDK's bin\x64\ holds them: the Streamline
-    # core (sl.interposer.dll, sl.common.dll, sl.dlss.dll, sl.dlss_g.dll with the reflex and pcl plugins) and NVIDIA's DLSS and DLSS
-    # frame generation models. nvngx_dlssnr.dll (neural rendering) is copied too, but only when it is already on this PC.
-    @("sl.interposer.dll", "sl.common.dll", "sl.dlss.dll", "sl.dlss_g.dll", "sl.reflex.dll", "sl.pcl.dll", "nvngx_dlss.dll", "nvngx_dlssg.dll")
+    # What OptiScaler's DLSS-G output reads from OptiScaler\streamline\ (OptiScaler.ini: "dlssg - requires streamline dlls inside
+    # 'OptiScaler/streamline' folder + nvngx_dlssg.dll"): Streamline's core (sl.interposer.dll, sl.common.dll), its DLSS frame
+    # generation plugin (sl.dlss_g.dll) with the reflex and pcl plugins frame generation uses, and NVIDIA's DLSS frame generation
+    # model. Not sl.dlss.dll, nvngx_dlss.dll or nvngx_dlssnr.dll: OptiScaler does the upscaling itself.
+    @("sl.interposer.dll", "sl.common.dll", "sl.dlss_g.dll", "sl.reflex.dll", "sl.pcl.dll", "nvngx_dlssg.dll")
 }
 
+function Get-OptiScalerStreamlineDir([string]$ExeDir) { [IO.Path]::Combine($ExeDir, "OptiScaler\streamline") }
+
 function Get-OptiScalerNvidiaMissing([string]$ExeDir) {
-    @(Get-OptiScalerNvidiaFiles | Where-Object { -not [IO.File]::Exists([IO.Path]::Combine($ExeDir, $_)) })
+    $dir = Get-OptiScalerStreamlineDir $ExeDir
+    @(Get-OptiScalerNvidiaFiles | Where-Object { -not [IO.File]::Exists([IO.Path]::Combine($dir, $_)) })
 }
 
 function Get-OptiScalerNvidiaSourceDirs([string]$ExeDir) {
@@ -501,63 +505,83 @@ function Get-OptiScalerNvidiaSourceDirs([string]$ExeDir) {
     $dirs.ToArray()
 }
 
-function Invoke-OptiScalerNvidiaFetch([string]$ExeDir) {
-    # Downloads the Streamline SDK's files into the folder of rebar.exe with Rebar's own get-nvidia-dlss.ps1 (NVIDIA's GitHub
-    # release; every DLL is checked against its SHA-256 and NVIDIA's signature). Returns @{ Ok; Message }.
+function Invoke-OptiScalerNvidiaFetch([string]$ExeDir, [string]$To) {
+    # Downloads NVIDIA's Streamline SDK files into the folder $To with Rebar's own get-nvidia-dlss.ps1 (NVIDIA's GitHub release;
+    # every DLL is checked against its SHA-256 and NVIDIA's signature). It takes all eight of its DLLs: the caller keeps the ones
+    # OptiScaler needs. Returns @{ Ok; Message }.
     $runtimes = ""
     try { $runtimes = [string](Find-RuntimesScript) } catch { }
     $script = if ($runtimes -ne "") { [IO.Path]::Combine([IO.Path]::GetDirectoryName($runtimes), "get-nvidia-dlss.ps1") } else { "" }
-    if ($script -eq "" -or -not [IO.File]::Exists($script)) { return [pscustomobject]@{ Ok = $false; Message = "get-nvidia-dlss.ps1 was not found, so Streamline and the NVIDIA DLLs could not be downloaded." } }
+    if ($script -eq "" -or -not [IO.File]::Exists($script)) { return [pscustomobject]@{ Ok = $false; Message = "get-nvidia-dlss.ps1 was not found, so Streamline could not be downloaded." } }
     $log = [IO.Path]::Combine([IO.Path]::GetTempPath(), "rebar-nvidia-dl-" + [Guid]::NewGuid().ToString("N") + ".log")
     try {
-        $argText = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$script`" -ExeDir `"$ExeDir`" -To `"$ExeDir`" -Force"
+        $argText = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$script`" -ExeDir `"$ExeDir`" -To `"$To`" -Force"
         $p = Start-Process -FilePath "powershell.exe" -ArgumentList $argText -WindowStyle Hidden -PassThru -Wait -RedirectStandardOutput $log -RedirectStandardError ($log + ".err")
         $code = [int]$p.ExitCode
         if ($code -eq 0) { return [pscustomobject]@{ Ok = $true; Message = "" } }
         $tail = ""
         if ([IO.File]::Exists($log)) { $tail = (@(Get-Content -LiteralPath $log -Tail 3 -ErrorAction SilentlyContinue) -join " ").Trim() }
-        [pscustomobject]@{ Ok = $false; Message = "The Streamline / NVIDIA download ended with exit code $code. $tail".Trim() }
+        [pscustomobject]@{ Ok = $false; Message = "The Streamline download ended with exit code $code. $tail".Trim() }
     } catch {
-        [pscustomobject]@{ Ok = $false; Message = "Could not download Streamline and the NVIDIA DLLs: $($_.Exception.Message)" }
+        [pscustomobject]@{ Ok = $false; Message = "Could not download Streamline: $($_.Exception.Message)" }
     } finally {
         foreach ($f in @($log, ($log + ".err"))) { if ([IO.File]::Exists($f)) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } }
     }
 }
 
+function Remove-OptiScalerStrayNvidiaFiles([string]$ExeDir, [string[]]$SourceDirs) {
+    # An earlier launcher put these NVIDIA files straight beside rebar.exe. OptiScaler reads them from OptiScaler\streamline\, and
+    # loose Streamline DLLs beside the program are not wanted: a copy that is byte for byte one of Rebar's own is taken away.
+    foreach ($n in @("sl.interposer.dll", "sl.common.dll", "sl.dlss.dll", "sl.dlss_g.dll", "sl.reflex.dll", "sl.pcl.dll", "nvngx_dlss.dll", "nvngx_dlssg.dll", "nvngx_dlssnr.dll")) {
+        $loose = [IO.Path]::Combine($ExeDir, $n)
+        if (-not [IO.File]::Exists($loose)) { continue }
+        $hash = Get-RebarFileSha256 $loose
+        foreach ($d in @($SourceDirs)) {
+            $own = [IO.Path]::Combine([string]$d, $n)
+            if ([IO.File]::Exists($own) -and (Get-RebarFileSha256 $own) -eq $hash) { try { Remove-AddonPath $loose } catch { }; break }
+        }
+    }
+}
+
 function Install-OptiScalerNvidiaFiles([string]$ExeDir) {
-    # OptiScaler gets NVIDIA's Streamline and DLSS files straight beside it, in the folder of rebar.exe: the Streamline core
-    # libraries plus nvngx_dlss.dll and nvngx_dlssg.dll (and nvngx_dlssnr.dll when this PC has it). Taken from Rebar's dlss\ and
-    # streamline\ folders when they hold them, else downloaded from NVIDIA. Returns @{ Ok; Message }.
+    # OptiScaler's DLSS-G output gets the Streamline DLLs it loads (and nvngx_dlssg.dll) in OptiScaler\streamline\ beside
+    # rebar.exe: only those (Get-OptiScalerNvidiaFiles), not all of the SDK. Taken from Rebar's dlss\ and streamline\ folders when
+    # they hold them, else downloaded from NVIDIA. Returns @{ Ok; Message }.
     if ($ExeDir -eq "" -or -not [IO.Directory]::Exists($ExeDir)) { return [pscustomobject]@{ Ok = $false; Message = "No rebar.exe folder." } }
+    $dest = Get-OptiScalerStreamlineDir $ExeDir
+    $stage = ""
     try {
-        $missing = @(Get-OptiScalerNvidiaMissing $ExeDir)
-        $names = @(Get-OptiScalerNvidiaFiles) + @("nvngx_dlssnr.dll")
-        $nvPresent = New-Object System.Collections.Generic.List[string]
-        foreach ($d in @(Get-OptiScalerNvidiaSourceDirs $ExeDir)) {
-            if (-not [IO.Directory]::Exists($d)) { continue }
-            foreach ($n in $names) {
+        $sources = @(Get-OptiScalerNvidiaSourceDirs $ExeDir)
+        Remove-OptiScalerStrayNvidiaFiles $ExeDir $sources
+        $copied = 0
+        foreach ($n in @(Get-OptiScalerNvidiaMissing $ExeDir)) {
+            foreach ($d in $sources) {
                 $from = [IO.Path]::Combine($d, $n)
-                $to = [IO.Path]::Combine($ExeDir, $n)
-                if (-not [IO.File]::Exists($from)) { continue }
-                if ([IO.File]::Exists($to)) { continue }
-                Copy-AddonFile $from $to
-                $nvPresent.Add($n)
+                if ([IO.File]::Exists($from)) { Copy-AddonFile $from ([IO.Path]::Combine($dest, $n)); $copied++; break }
             }
         }
         $missing = @(Get-OptiScalerNvidiaMissing $ExeDir)
         if ($missing.Count -eq 0) {
-            $text = if ($nvPresent.Count -gt 0) { "Streamline and NVIDIA's DLSS files copied beside rebar.exe from Rebar's own folders ($($nvPresent.Count) files)." } else { "Streamline and NVIDIA's DLSS files are already beside rebar.exe." }
+            $text = if ($copied -gt 0) { "Streamline's DLLs and nvngx_dlssg.dll copied into OptiScaler\streamline\ from Rebar's own folders ($copied files)." } else { "OptiScaler\streamline\ already has Streamline's DLLs and nvngx_dlssg.dll." }
             return [pscustomobject]@{ Ok = $true; Message = $text }
         }
-        $r = Invoke-OptiScalerNvidiaFetch $ExeDir
+        $stage = [IO.Path]::Combine([IO.Path]::GetTempPath(), "rebar-nvidia-stage-" + [Guid]::NewGuid().ToString("N"))
+        [void][IO.Directory]::CreateDirectory($stage)
+        $r = Invoke-OptiScalerNvidiaFetch $ExeDir $stage
+        foreach ($n in $missing) {
+            $from = [IO.Path]::Combine($stage, $n)
+            if ([IO.File]::Exists($from)) { Copy-AddonFile $from ([IO.Path]::Combine($dest, $n)) }
+        }
         $missing = @(Get-OptiScalerNvidiaMissing $ExeDir)
         if ($missing.Count -gt 0) {
             $why = if ($r.Message -ne "") { $r.Message } else { "These were not there afterwards: $($missing -join ', ')." }
-            return [pscustomobject]@{ Ok = $false; Message = "Streamline and the NVIDIA DLLs are not beside rebar.exe yet. $why" }
+            return [pscustomobject]@{ Ok = $false; Message = "Streamline is not in OptiScaler\streamline\ yet. $why" }
         }
-        [pscustomobject]@{ Ok = $true; Message = "Streamline 2.14.16 and NVIDIA's DLSS files downloaded, checked and put beside rebar.exe ($(@(Get-OptiScalerNvidiaFiles).Count) DLLs)." }
+        [pscustomobject]@{ Ok = $true; Message = "Streamline 2.14.16 downloaded, checked and put in OptiScaler\streamline\ ($(@(Get-OptiScalerNvidiaFiles).Count) files: only what OptiScaler loads)." }
     } catch {
-        [pscustomobject]@{ Ok = $false; Message = "Could not put Streamline and the NVIDIA DLLs beside rebar.exe: $($_.Exception.Message)" }
+        [pscustomobject]@{ Ok = $false; Message = "Could not put Streamline in OptiScaler\streamline\: $($_.Exception.Message)" }
+    } finally {
+        if ($stage -ne "" -and [IO.Directory]::Exists($stage)) { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }
 
@@ -614,7 +638,7 @@ function Install-OptiScalerRelease([string]$ExeDir, $Asset = $null) {
 
 function Get-OptiScalerNeedsText($Found, [string]$ExeDir) {
     # What OptiScaler's own setup still lacks beside rebar.exe, for the panel's note ("" when nothing).
-    # MFG Unlocker's plugin on the XeFG output (it gives 5x and 6x), and the Streamline / NVIDIA DLLs beside rebar.exe.
+    # MFG Unlocker's plugin on the XeFG output (it gives 5x and 6x), and the Streamline DLLs in OptiScaler\streamline\.
     if ($null -eq $Found -or [string]$Found.OptiScaler -eq "" -or $null -eq $Found.Ini) { return "" }
     $needs = New-Object System.Collections.Generic.List[string]
     if ([string]$Found.Ini.Output -eq "xefg" -and -not [IO.File]::Exists((Get-OptiScalerMfgPluginPath $ExeDir))) {
@@ -622,7 +646,7 @@ function Get-OptiScalerNeedsText($Found, [string]$ExeDir) {
     }
     $nvMissing = @(Get-OptiScalerNvidiaMissing $ExeDir)
     if ($nvMissing.Count -gt 0) {
-        $needs.Add("Streamline and NVIDIA's DLSS files beside rebar.exe are missing ($($nvMissing -join ', ')): Configure OptiScaler downloads them.")
+        $needs.Add("Streamline's DLLs in OptiScaler\streamline\ are missing ($($nvMissing -join ', ')): Configure OptiScaler downloads them.")
     }
     $needs -join " "
 }
