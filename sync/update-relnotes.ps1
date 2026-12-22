@@ -37,6 +37,9 @@ function ConvertTo-RebarNoteText([string]$Text) {
     $t = $t -replace '\bvodka\b', 'Rebar'
     $t = $t -replace '\bLarp\b', 'Rebar'
     $t = $t -replace '\blarp\b', 'rebar'
+    # vodka's GitHub issue and pull request links point at a repository that is gone and, after the
+    # rename above, at one that never existed: keep the number and drop the link.
+    $t = $t -replace '\[(#\d+)\]\(https?://github\.com/skuza-oss/[^)\s]+\)', '$1'
     $t
 }
 

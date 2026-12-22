@@ -1692,7 +1692,7 @@ function Get-SwitchChoiceSpec {
             (& $c "0" "Off"), (& $c "10" "10 ms"), (& $c "20" "20 ms"), (& $c "40" "40 ms"))
         # Fixes
         REBAR_WEATHER_FIX = & $s "Experimental: fixes the game's stuck weather (expired weather holds, weather locks that scripts leave behind) and sets the season of the story chapter reached. Weather still changes slowly, on the game's own schedule. Game build 1.0.2.1 only; read at start. Also F10 and settings.ini (weather_fix); a value here wins." "off" @($off, $on)
-        REBAR_RAIN_FIX = & $s "Experimental: fixes rain streak rendering artifacts on build 1.0.2.1 (also rain_fix in settings.ini)." "off" @($off, $on)
+        REBAR_RAIN_FIX = & $s "Restores missing rain in free roam without changing mission weather (also rain_fix in settings.ini). On by default." "on" @($off, $on)
         REBAR_ALLOW_NO_RT = & $s "Starts the game on a card without DirectX ray tracing, which rebar otherwise refuses (exit code 78). Expect stalls or a crash in 3D scenes." "off" @($off, $on)
         REBAR_RT = & $s "Host ray tracing. Off keeps DXR bindings valid against an empty TLAS (broken lighting / bloom); only for GPUs without DXR." "hardware" @(
             (& $c "hardware" "Hardware"), (& $c "off" "Off" "0"))

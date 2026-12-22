@@ -159,9 +159,24 @@ The F10 unit tests set `REBAR_TEST_F10_CONTROLS_CHILD` to the parent test proces
 | `REBAR_WHEEL_RADIAL_PANELS` | `0`, `1` (also `off`/`false`/`no`/empty and `on`/`true`/`yes`; case and surrounding whitespace ignored; any other value turns it on with a warning) | `0` (off) | When on (or `wheel_radial_panels` in `controls.ini`, which accepts the same switch words), scrolling the mouse wheel while the radial wheel is open steps panels (`LB` / `RB`) instead of sending D-pad Left / Right (#5304). |
 | `REBAR_FIRST_PERSON` | `0`, `1` | `0` | The title's own first-person view (also the `F10` `first_person` row and `F7` in game). Game build 1.0.2.1 only. |
 | `REBAR_WEATHER_FIX` | `0`, `1` | `0` (off) | Experimental fix for the title's stuck weather (also the `F10` `weather_fix` row and `weather_fix` in `settings.ini`; the variable wins): clears expired weather holds, lets go of weather locks that scripts leave behind, and sets the season of the story chapter reached. Read once at start; one hook, placed only when every checked byte of the game's code is as expected. Game build 1.0.2.1 only; other builds are left untouched. `0` is the off switch. See [weather.md](weather.md). |
-| `REBAR_RAIN_FIX` | `0`, `1` | `0` (off) | Experimental fix for rain streak rendering artifacts on build 1.0.2.1 (also `rain_fix` in `settings.ini`). |
+| `REBAR_RAIN_FIX` | `0`, `1` | `1` (on, 0.9.0) | Restores missing rain in free roam without changing mission weather (also the F10 `rain_fix` row and `rain_fix` in `settings.ini`). `0`, `off` or `false` turns it off. |
 | `REBAR_PERF_OVERLAY` | `mini` or `small` (small panel); `1`, `medium` or any other value (medium panel); `0`, `off` or blank (no panel) | off | Shows the performance panel (frame rate/time and the layer's counters) from the start; `F9` toggles it in game. Case and surrounding spaces are ignored. Set and not blank, it fixes the `F10` menu's start panel row; blank, the row's saved choice is used. |
 | `REBAR_STRETCH` | any switch word | `0` (off) | `1` stretches the picture to the window instead of keeping its aspect with black letter/pillar-box bars on non-16:9 windows. |
+| `REBAR_FRAME_PACING` | `0`, `1` | `1` (on) | Smooth frame pacing (0.9.0): spaces frames evenly when the game runs below the frame-rate limit (CPU-bound) and resets after gaps over 250 ms. Yields to DLSS, FSR and XeSS frame generation. Also the F10 Smoothness and response row. |
+| `REBAR_FRAME_WAITABLE_TIMER` | `0`, `1` | `1` (on) | Waits for the next frame on a reusable high-resolution Windows timer instead of coarse sleeps. |
+| `REBAR_SWAPCHAIN_BUFFERS` | `2`, `3`, `4` | `3` | Back buffers of the game's own swap chain (triple buffering by default). |
+| `REBAR_COLOR_FILTER` | `0%` to `100%` | `0%` | Live yellow-cast reduction in linear light, SDR and HDR10 (also the F10 colour filter row). |
+| `REBAR_NO_LETTERBOX` | `0`, `1` | `0` (off) | Removes the cinematic letterbox bars in cutscenes and the idle camera. |
+| `REBAR_DSTORAGE_ZLIB_ROTATE` | `0`, `1` | on above 16 GiB of RAM | When the zlib cache is on, evicts the least recently used 256 MiB segments at the cap. Off by default on 16 GiB or less. |
+| `REBAR_DSTORAGE_TOPOLOGY_V2` | `0`, `1` | `0` (off) | Opt in to RAM-aware DirectStorage worker counts. |
+| `REBAR_TEXEVENTS_DEFER_BLOCKED` | `0`, `1` | `1` | Defers a blocked texture read per address so unrelated textures keep landing while driving. |
+| `REBAR_TRANSIENT_KEEP_ON_STREAM` | `0`, `1` | `1` | Keeps valid transient descriptor tables across streaming updates. |
+| `REBAR_STAND_PREFETCH` | `0`, `1` | `1` | Prefetches staged descriptor entries and memo sets. |
+| `REBAR_DESCRIPTOR_COARSE_STRIPES` | `0`, `1` | `1` | Groups descriptor sequence counters and sampler copies. |
+| `REBAR_SUBRENDER_DEFER_WAKE` | `0`, `1` | `1` | Worker wakeups wait until the queue lock is released. `0` disables. |
+| `REBAR_SUBRENDER_SKIP_YIELD` | `0`, `1` | `0` (off) | Skips the recording task yield (opt-in). |
+| `REBAR_THIN_EARLY_LARGE` | `0`, `1` | `1` | Prioritises large speculative recordings. |
+| `REBAR_THIN_TAIL_BOOST` | `0`, `1` | `1` | Boosts a single timed-out submission owner across 5 ms stalls. |
 
 ### Audio
 | Variable | Values | Default | Description |
