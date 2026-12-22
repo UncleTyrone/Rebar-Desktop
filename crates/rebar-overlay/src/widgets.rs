@@ -18,57 +18,20 @@ fn centered(canvas: &mut Canvas, rect: Rect, label: &str, style: TextStyle, colo
     canvas.text(Point::new(x, y), &label, style, colour);
 }
 
-/// The REBAR mark, a rounded square `size` wide.
-pub fn logo(canvas: &mut Canvas, theme: &Theme, at: Point, size: f32) {
-    // Keep the two closed paths in the original SVG's coordinates.
-    enum Edge {
-        Line(i16, i16),
-        Quad(i16, i16, i16, i16),
+/// The REBAR wordmark, as the launcher shows it (`assets/make-logo.py`):
+/// straight RGBA8, the same in every theme.
+const LOGO_COLUMNS: usize = 350;
+const LOGO_ROWS: usize = 112;
+static LOGO: &[u8] = include_bytes!("../assets/rebar-logo.rgba");
+
+/// Draws the wordmark `height` tall at `at`, and returns how wide it is.
+pub fn logo(canvas: &mut Canvas, at: Point, height: f32) -> f32 {
+    if !(height.is_finite() && height > 0.0) {
+        return 0.0;
     }
-    use Edge::{Line, Quad};
-    const SQUARE: &[Edge] = &[
-        Line(588, 630), Quad(588, 545, 673, 545), Line(863, 545), Quad(948, 545, 948, 630),
-        Line(948, 823), Quad(948, 908, 863, 908), Line(673, 908), Quad(588, 908, 588, 823),
-    ];
-    const GLYPH: &[Edge] = &[
-        Line(622, 644), Quad(615, 621, 636, 621), Line(690, 621), Quad(708, 621, 715, 640),
-        Line(766, 780), Line(825, 655), Quad(852, 585, 916, 612), Quad(929, 619, 922, 632),
-        Quad(858, 618, 835, 671), Quad(882, 637, 907, 666), Quad(868, 655, 814, 716),
-        Quad(865, 681, 893, 696), Quad(853, 696, 798, 766), Quad(830, 734, 875, 732),
-        Line(818, 841), Quad(807, 861, 790, 861), Line(749, 861), Quad(721, 861, 708, 831),
-    ];
-    const STEPS: usize = 8;
-    if !size.is_finite() || size <= 0.0 {
-        return;
-    }
-    // viewBox="588 545 360 363", centred in a square viewport.
-    let scale = size / 363.0;
-    let point = |x, y| Point::new(at.x + (f32::from(x) - 586.5) * scale, at.y + (f32::from(y) - 545.0) * scale);
-    let mut points = Vec::with_capacity(GLYPH.len() * STEPS);
-    for (path, colour) in [(SQUARE, theme.accent), (GLYPH, theme.on_accent)] {
-        points.clear();
-        let mut start = at;
-        for edge in path {
-            match *edge {
-                Line(x, y) => {
-                    start = point(x, y);
-                    points.push(start);
-                }
-                Quad(cx, cy, x, y) => {
-                    let control = point(cx, cy);
-                    let end = point(x, y);
-                    for i in 1..=STEPS {
-                        let t = i as f32 / STEPS as f32;
-                        let u = 1.0 - t;
-                        let quad = |a, b, c| u * u * a + 2.0 * u * t * b + t * t * c;
-                        points.push(Point::new(quad(start.x, control.x, end.x), quad(start.y, control.y, end.y)));
-                    }
-                    start = end;
-                }
-            }
-        }
-        canvas.polygon(&points, colour);
-    }
+    let width = height * LOGO_COLUMNS as f32 / LOGO_ROWS as f32;
+    canvas.bitmap(at, width, height, LOGO, LOGO_COLUMNS, LOGO_ROWS);
+    width
 }
 
 const CAP_STYLE: TextStyle = TextStyle::new(Face::SemiBold, 12.0);

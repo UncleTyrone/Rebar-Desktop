@@ -129,6 +129,11 @@ for key in REBAR_FSR_PATH REBAR_DLSS_PATH REBAR_DLSS_INT8_DIR REBAR_STREAMLINE_D
 done
 export VKD3D_CONFIG=${VKD3D_CONFIG-pipeline_library_app_cache}
 if [[ $runner == proton ]]; then
+    # MFG-Unlocker under Proton needs nvcuda exposed so Streamline's DLSS-G
+    # wrapper can be patched (#3059). Respect an explicit override (including 0).
+    if [[ -n ${REBAR_MFG_UNLOCKER:-} && ${REBAR_MFG_UNLOCKER} != 0 && ! -v PROTON_NVIDIA_NVCUDA ]]; then
+        export PROTON_NVIDIA_NVCUDA=1
+    fi
     export STEAM_COMPAT_INSTALL_PATH=${STEAM_COMPAT_INSTALL_PATH:-$bin}
     expose_paths "$bin" "$shaders" "$data" "$cache" "$WINEPREFIX" "${extra_paths[@]}"
     if [[ -n $game_dir ]]; then expose_paths "$game_dir"; fi
@@ -143,6 +148,7 @@ if ((print_env)); then
     printf 'Runner=%s\nWINEPREFIX=%s\nREBAR_DATA_DIR=%s\nREBAR_CACHE_DIR=%s\nREBAR_SHADER_REPLACE=%s\n' \
         "$runner" "$WINEPREFIX" "$REBAR_DATA_DIR" "$REBAR_CACHE_DIR" "$REBAR_SHADER_REPLACE"
     if [[ $runner == proton ]]; then printf 'PROTONPATH=%s\n' "$PROTONPATH"; fi
+    if [[ -n ${PROTON_NVIDIA_NVCUDA:-} ]]; then printf 'PROTON_NVIDIA_NVCUDA=%s\n' "$PROTON_NVIDIA_NVCUDA"; fi
     if [[ -n ${REBAR_LOG_FILE:-} ]]; then printf 'REBAR_LOG_FILE=%s\n' "$REBAR_LOG_FILE"; fi
     if [[ -n ${REBAR_FSR_PATH:-} ]]; then printf 'REBAR_FSR_PATH=%s\n' "$REBAR_FSR_PATH"; fi
     printf '%q ' "${cmd[@]}"

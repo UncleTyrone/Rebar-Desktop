@@ -294,6 +294,44 @@ impl Canvas {
         }
     }
 
+    /// Straight RGBA8 `pixels` (`columns` by `rows`) drawn into the
+    /// `width` by `height` design units at `at`. Each pixel averages the
+    /// source pixels it covers, weighted by their alpha.
+    pub fn bitmap(&mut self, at: Point, width: f32, height: f32, pixels: &[u8], columns: usize, rows: usize) {
+        let (w, h) = ((width * self.scale).round(), (height * self.scale).round());
+        if !(w >= 1.0 && h >= 1.0 && w < 16384.0 && h < 16384.0) || pixels.len() != columns * rows * 4 {
+            return;
+        }
+        let (left, top) = ((at.x * self.scale).round() as i32, (at.y * self.scale).round() as i32);
+        let (step_x, step_y) = (columns as f32 / w, rows as f32 / h);
+        // How much of source cell `i` lies in the span `from..to`.
+        let overlap = |i: usize, from: f32, to: f32| (to.min(i as f32 + 1.0) - from.max(i as f32)).max(0.0);
+        for y in 0..h as i32 {
+            let (y0, y1) = (y as f32 * step_y, (y + 1) as f32 * step_y);
+            for x in 0..w as i32 {
+                let (x0, x1) = (x as f32 * step_x, (x + 1) as f32 * step_x);
+                let (mut total, mut covered, mut sum) = (0.0f32, 0.0f32, [0.0f32; 3]);
+                for sy in y0 as usize..(y1.ceil() as usize).min(rows) {
+                    let wy = overlap(sy, y0, y1);
+                    for sx in x0 as usize..(x1.ceil() as usize).min(columns) {
+                        let weight = wy * overlap(sx, x0, x1);
+                        let p = &pixels[(sy * columns + sx) * 4..][..4];
+                        let alpha = f32::from(p[3]) / 255.0 * weight;
+                        total += weight;
+                        covered += alpha;
+                        for (s, c) in sum.iter_mut().zip(p) {
+                            *s += f32::from(*c) * alpha;
+                        }
+                    }
+                }
+                if covered > 0.0 && total > 0.0 {
+                    let rgb = Rgb(sum.map(|s| (s / covered).round().clamp(0.0, 255.0) as u8));
+                    self.blend(left + x, top + y, rgb, (covered / total).min(1.0));
+                }
+            }
+        }
+    }
+
     /// A filled shape, even-odd, its edges smoothed.
     pub fn polygon(&mut self, points: &[Point], colour: Rgb) {
         if points.len() < 3 {
