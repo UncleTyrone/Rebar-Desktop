@@ -123,16 +123,21 @@ To watch the opening videos, turn off skip intro (`-skipToIIS`) on Play before s
 <a name="in-game-settings-and-performance"></a>
 ### In-game settings and performance
 
-- **F9** cycles through the compact overlay, the full overlay and off. Both show the running Rebar version, FPS and frame time. The full view plots the last 120 frames and marks hitches with a dot and their duration.
+- **F9** is the default performance overlay key. It cycles through the compact overlay, the full overlay and off. Both show the running Rebar version, FPS and frame time. The full view plots the last 120 frames and marks hitches with a dot and their duration.
 - **F10** opens **Graphics**, **Display**, **Controls**, **Key bindings** and **Advanced**. Click a tab, scroll the list and drag sliders, or use Tab and the arrow keys. On a controller, use the shoulder buttons and D-pad. The info panel shows when each change takes effect. Set the resolution in the launcher before starting the game.
 - To restore one setting, choose **Reset to default**, press Delete or use X on a controller. An orange dot marks a saved value that differs from the default.
 
-Find these under **F10 > Display > Overlays**. Game Settings in the launcher offers the same choices.
+**Rain fix** is on by default on game version 1.0.2.1. It restores missing rain in free roam and leaves mission and cutscene weather alone. Turn it off under **Game Settings > Fixes** in the launcher or set `REBAR_RAIN_FIX=0` for direct launches. **F10 > Graphics > Effects > Rain fix** overrides that choice immediately. Reset it to default to follow the launcher or environment again.
 
-- **Performance overlay size** scales F9 from 75% to 200% (default 100%). The panel shrinks to fit. `REBAR_PANEL_SCALE` overrides the saved size.
-- **Performance overlay position** moves F9 to any corner. The default is top left. Set `REBAR_PANEL_POSITION` to `top-left`, `top-right`, `bottom-left` or `bottom-right` to override `panel_position`.
+**Smooth frame pacing** keeps frames evenly spaced when the game runs below the frame rate limit. It is on by default and may add a little input delay. Change it under **F10 > Graphics > Smoothness and response** or in **Game Settings > Display** in the launcher. Direct `rebar.exe` launches also accept `REBAR_FRAME_PACING=0`, which overrides `frame_pacing` in `settings.ini`. On Windows, the launcher clears this variable.
+
+Find these under **F10 > Display > Overlays**. The launcher also offers the overlay key, size and alerts in **Game Settings**.
+
+- **Performance overlay key** changes the shortcut immediately. Choose **Off** to disable the shortcut while keeping the launch setting independent. The overlay takes priority over other shortcuts on the same key, including the **F11** alert control. **F10** stays reserved for settings. In `settings.ini`, set `panel_key = f12` or `panel_key = off` under `[picture]`. For direct launches, `REBAR_PANEL_KEY` overrides this setting.
+- **Performance overlay size** scales the panel from 75% to 200% (default 100%). Enable **Performance overlay** in the launcher to see the size control there. The panel shrinks to fit. `REBAR_PANEL_SCALE` overrides the saved size.
+- **Performance overlay position** moves the panel to any corner. The default is top left. Set `REBAR_PANEL_POSITION` to `top-left`, `top-right`, `bottom-left` or `bottom-right` to override `panel_position`.
 - **Settings menu size** scales F10 from 75% to 115% (default 100%). `REBAR_MENU_SCALE` overrides `menu_scale`.
-- **Overlay opacity** sets the background of F9, F10 and notices from 40% to 100% (default 80%). `REBAR_OVERLAY_OPACITY` overrides `overlay_opacity`. Both percentage overrides accept `85`, `85%` or `0.85`. F10 saves these choices in `settings.ini`.
+- **Overlay opacity** sets the background of the performance overlay, settings menu and notices from 40% to 100% (default 80%). `REBAR_OVERLAY_OPACITY` overrides `overlay_opacity`. Both percentage overrides accept `85`, `85%` or `0.85`. F10 saves these choices in `settings.ini`.
 - Open **F10 > Display > Performance alerts** to change the default **Auto** mode. Press **F11** during a warning to dismiss alerts until you restart the game. **Always** shows what limits FPS at the top of the screen. In this mode, **F11** hides or shows the bar. Choose **Off** to stop alerts.
 
 ### First-person camera
@@ -189,7 +194,7 @@ Game Default (TAAU) uses the game's own upscaler. At 1920×1080 it renders at 12
 
 For Series S DLAA, select an output resolution up to 2560×1440, then choose DLSS and Native / DLAA. Auto works if it selects DLSS. Native mode is experimental on Series S and falls back to Quality if the memory checks fail.
 
-With DLSS, FSR or XeSS, Auto selects Quality on Series S and Performance on Series X. Scaled render sizes round to whole 16-pixel tiles to keep reflection buffers aligned: at 1920×1080, Quality renders at 1280×720 and Performance renders at 960×544 on either profile (1920×1088 for Series X Performance at 3840×2160). DLAA uses the exact output resolution. The launcher shows the expected input size beside each mode. Press F9 to see the game's actual render and output sizes. The separate DLSS model preset changes how DLSS processes the image.
+With DLSS, FSR or XeSS, Auto selects Quality on Series S and Performance on Series X. Scaled render sizes round to whole 16-pixel tiles to keep reflection buffers aligned: at 1920×1080, Quality renders at 1280×720 and Performance renders at 960×544 on either profile (1920×1088 for Series X Performance at 3840×2160). DLAA uses the exact output resolution. The launcher shows the expected input size beside each mode. Open the performance overlay to see the game's actual render and output sizes. The separate DLSS model preset changes how DLSS processes the image.
 
 **XeSS frame generation** requires **Intel XeSS** from **Build & Tools > Runtimes**. Set **Frame generation** to **2x**, then select **XeSS** under **Frame generator** on NVIDIA or AMD. Restart the game. You can keep DLSS as your upscaler. This selects Intel's swap chain and skips MFG Unlocker. It does not load a separate XeSS engine from an external SM86 pack.
 
@@ -215,6 +220,12 @@ For command-line use, `REBAR_MODS_DIR` adds a search folder and `REBAR_NO_MODS=1
 
 Turn on **Ultrawide** under **Game Settings > Display** (or set `REBAR_ULTRAWIDE=1`) to play at your monitor's own resolution: 21:9, 32:9 or any other shape, with the HUD and menus laid out for it and the loading art fitted. It is [VI-Ultrawide](https://github.com/outcome/VI-Ultrawide) by **outcome**, built into `rebar.exe` (no `dxgi.dll` needed). Its options (a fixed `res_x`/`res_y` instead of the monitor's, `fov_scale`, `hud_scale`, `disable_upscaling`, ...) are in `ultrawide\uw-options.ini` beside `rebar.exe`, created on the first start with it on. Off by default; 16:9 players need nothing.
 
+**Resolution list.** **Game Settings > Display > Resolution** offers 24 verified output sizes. The 21:9, 32:9, 16:10, 3:2 and 4:3 sizes carry their aspect ratio in the label, so you can find your monitor's shape at a glance.
+
+An explicit **Resolution** (or `REBAR_RESOLUTION`, for example `3440x1440`) takes precedence over `uw-options.ini`. Rebar applies the required aspect and UI fixes automatically using [VI-Ultrawide](https://github.com/outcome/VI-Ultrawide) by **outcome**, built into `rebar.exe` without a separate `dxgi.dll`.
+
+For native display sizing and custom FOV or HUD settings, leave **Resolution** on the game's own size and turn on **Ultrawide** (or set `REBAR_ULTRAWIDE=1` without an explicit resolution). The first launch with this option enabled creates `ultrawide\uw-options.ini` beside `rebar.exe`. Set `res_x` and `res_y` there to override the detected size, or adjust `fov_scale`, `hud_scale` and `disable_upscaling`. The option is off by default.
+
 **Ultrawide and 16:10 monitors:** choose **3440×1440** or a 16:10 size under **Resolution**, or set `REBAR_RESOLUTION` to a preset such as `3440x1440`. These presets use VI-Ultrawide's resolution, aspect ratio and UI fixes automatically, even with the Ultrawide toggle off. They ignore `uw-options.ini`. With **Auto** resolution and Ultrawide on, Rebar keeps the display's native resolution. To return to a standard mode, turn off Ultrawide and choose Default or a 16:9 resolution.
 
 ### Mouse and keyboard
@@ -234,9 +245,36 @@ Keep your current controller scheme. With the default keyboard bindings, use **S
 
 Use the top row of number keys. Release the number to keep that pressure, then release **U** or **O** to let go of the trigger. You can hold both triggers at different levels. For example, to steady engine RPM, hold **Alt + O**, tap **9** or **0** until the gauge is in range, then keep holding **Alt + O**. Existing key assignments take priority. In detected two-trigger minigames, the mouse buttons also raise pressure gradually while held and lower it on release.
 
+**Slow walk:** Walk is unbound by default. Add `Walk = LAlt` to `bindings.ini` (or bind **Slow Walk** in the launcher's keybindings editor) and hold **Left Alt** while moving on foot. Set `WalkScale` to a fraction (0.1-1.0) or percentage (10%-100%) of full stick travel. The default is 0.3. Values outside the range are clamped. Vehicles, menus, minigames and the radio keep normal movement. With this example and the default `RightStickMouse = Alt`, use **Right Alt** for mouse stick control and partial triggers.
+
 With **Keyboard vehicle controls** on, pilots use **W/S** for throttle, **Shift/Ctrl** for pitch, **Q/E** for yaw and **G** for landing gear. Throttle follows the forward and back bindings. Choose two non-conflicting pitch keys under **F10 > Key bindings > Aircraft** or **Vehicles and aircraft** to keep those keys on throttle. If either direction has no usable key, forward and back control pitch instead.
 
+For a classic PC flight layout, enable **Aircraft bumper yaw** under **F10 > Controls > Aircraft**. Edit the active `bindings.ini`, use **F10 > Key bindings > Aircraft**, or open the vehicle and aircraft keys in the launcher's keybindings editor:
+
+```ini
+AircraftYawLeft = A
+AircraftYawRight = D
+AircraftPitchForward = Num8
+AircraftPitchBack = Num5
+AircraftRollLeft = Num4
+AircraftRollRight = Num6
+AircraftFire = Space
+AircraftGear = G
+```
+
+Yaw, pitch and landing gear bindings apply even when **Aircraft bumper yaw** is off. The switch enables separate roll and fire bindings, the tenkeyless option and controller remapping. Save the file to reload valid changes during play. `Num4` means the numeric keypad, while `4` means the top number row; enable Num Lock for the keypad. Throttle continues to follow `MoveUp` / `MoveDown` (W/S by default), so changing those shared bindings also changes movement and ground-vehicle controls.
+
+`AircraftRollLeft`, `AircraftRollRight` and `AircraftFire` are unbound by default in the launcher. Roll directions accept multiple keys; `AircraftFire` accepts one key. Clear the bindings to keep the original shared roll axis and fire mapping.
+
+Set both roll directions to usable, non-conflicting keys to replace the shared left/right movement axis **only while piloting**. A/D can then supply yaw without also banking. `AircraftFire` sends aircraft weapon fire independently of the yaw keys. On foot, in ground vehicles, as a passenger and in menus, the ordinary bindings remain active. Quick Navigation keeps its menu buttons, and manual right-stick / forced on-foot modes keep their existing behavior.
+
+With **NativeActions** enabled on supported retail build 1.0.2.1, yaw uses dedicated native flight inputs once both directions are connected. Holding the yaw key then no longer sends the virtual X/B buttons shared with phone actions; the explicit cancel binding still works. Until those routes are available, or with native actions disabled, yaw keeps the virtual-pad fallback and can still overlap phone actions.
+
+Leaving the optional roll/fire bindings unassigned preserves the shared roll axis and fire fallback. An incomplete or conflicting roll pair falls back to the shared movement axis. Existing files and the default layout are not rewritten. Keyboard driving must be enabled; some aircraft do not have weapons or retractable landing gear.
+
 **Other shortcuts:** `F5` temporarily use on-foot controls · `F6` lock or unlock the cursor · `F7` switch views · `F8` cycle vehicle camera auto-center · `[` / `]` adjust aim sensitivity · `Alt+Enter` toggle borderless fullscreen.
+
+**Classic PC flight layout on controllers:** enable **Aircraft bumper yaw** in **F10 > Controls** or the launcher's keybindings editor. It is off by default. With **Extra PC keys** enabled and both native yaw routes connected on supported build 1.0.2.1, Xbox **LB/RB** or DualSense **L1/R1** turn the nose. Hold **X** or **Square** for the weapon wheel, and release to close it. **A** or **Cross** fires and confirms. **B** or **Circle** keeps its usual cancel action. Drone races keep the default controls. For a keyboard without a number pad, also enable **Aircraft tenkeyless** to use the keyboard look keys for pitch and roll.
 
 ### Photo mode export
 
@@ -248,6 +286,7 @@ Find these settings under **Game Settings** in the launcher and **F10 > Graphics
 
 - **Motion blur** (`motion_blur`) blurs camera and object movement.
 - **Depth of field** (`depth_of_field` / `REBAR_DEPTH_OF_FIELD=0`) keeps everything in focus when off.
+- **Colour filter** (`color_filter` in `[picture]`) reduces the yellow cast in the rendered picture. **F10 > Graphics > Effects** and the launcher offer 0% (default, unchanged), 25%, 50%, 75% and 100% (strongest correction). `REBAR_COLOR_FILTER=0..100` overrides the saved choice. Changes take effect live without rebuilding game shaders. The filter also affects UI drawn into the scene. Separately drawn UI stays unchanged.
 - **Vignette** (`vignette` / `REBAR_VIGNETTE=0`) darkens the corners. Turning it off rebuilds about 13 shaders at the next launch.
 - **Aim and speed vignette** (`aim_vignette` / `REBAR_AIM_VIGNETTE=0`) darkens the corners and changes exposure while aiming or driving fast. Requires version 1.0.2.1.
 - **Dark screen edges** (`dark_edges` / `REBAR_DARK_EDGES=0`) darkens the borders. Turn it back on if you see blocky edges.
@@ -314,6 +353,7 @@ Optional environment variables for troubleshooting are listed below. Restart the
 | Variable | Effect |
 | --- | --- |
 | `REBAR_HITCH_MS=100` | Log frames of 100 ms or longer. Set to `0` to disable these reports. |
+| `REBAR_LOG_HITCH_DETAIL=1` | Add a `submission detail for long frame` line to each hitch report. The three parts of `prep_ms` cover initial uploads and write tracking (`prep_setup_ms`), list refreshes and snapshots (`prep_refresh_ms`), then remaining uploads and finalization (`prep_send_ms`). `submit_lock_ms` measures acquiring the submission lock. `async_submit_ms` covers CPU work after preparation through the asynchronous queue call. `sync_submit_ms` and `relay_wait_ms` separate synchronous CPU time from relay waits. The top relay reason ranks accumulated time. Work can overlap and cross frame boundaries. |
 | `REBAR_HOST_RAM_FLOOR_MB=768` | Skip new optional GPU copies when free system memory drops below 768 MiB. Off by default. Host copies may take more memory and run slower. |
 | `REBAR_THIN_PRIORITY=normal` | Restore the previous translator thread priority and Windows power policy. |
 | `REBAR_THIN_PRIORITY=normal-unthrottled` | Keep translator threads at normal priority while requesting the same Windows power policy as the default demand mode. Use this to test priority inheritance separately from power throttling. |
@@ -321,11 +361,15 @@ Optional environment variables for troubleshooting are listed below. Restart the
 | `REBAR_BG_ECORES=0` | Disable background efficiency-core placement on hybrid CPUs. |
 | `REBAR_ADAPTIVE_MIP_LIMITS=1` | Experimental. Allow up to four times as many texture requests per frame after two slow frames. Keeps the game's page budget and returns to normal under RAM or VRAM pressure. Off by default. |
 | `REBAR_IN_WORLD_PIPELINE_WORKERS=2` | Limit pipeline workers after startup to two, capped by the startup worker count. |
+| `REBAR_D3D12_BG_MODE=no-work` | For NVIDIA crash #1176 on Windows with Developer Mode already enabled, set this before starting the launcher. After startup pipelines drain, look for `D3D12 background processing mode applied` in the log. This stops new D3D12 background shader recompiles and may reduce performance. Remove the variable and restart the launcher to undo it. |
 | `REBAR_LAZY_PIPELINES=1` | Skip replay of the full pipeline list. Compute, bake, cull and previously used graphics pipelines still load at startup. Leave Lazy Pipeline Compilation off for the smoothest first visit to a scene. |
 | `REBAR_PIPELINE_BANNER=startup` | Show compilation progress only during startup. The hide option still takes precedence. |
 | `REBAR_KEEP_GRAPHICS_PIPELINES=base` | Keep extra base pipelines in RAM. `all` adds quad variants. Both can increase startup time and memory use. Extra retention stops below 4 GiB of physical or commit headroom. Leave unset for selective preloading. |
 | `REBAR_RR_PREWARM_SR=0` | Skip early creation of the fallback upscaler on high-memory GPUs. |
-| `REBAR_DLSS_KEEP_SR=1` | Keep Super Resolution resident alongside Ray Reconstruction on all GPUs. By default, GPUs under 10 GiB DXGI budget (or with under 1 GiB headroom) release idle Super Resolution after 3 s of clean Ray Reconstruction to avoid duplicate VRAM use, with a 15 s backoff if the game alternates rapidly. Set `=0` to always release on any GPU. |
+| `REBAR_ANISO_16=0` | Use the game's own anisotropic filtering instead of 16x, which is on by default. Some pipelines are prepared again at the next start after a change. Same as **16x anisotropic filtering** in F10 and the launcher. While set, the variable wins, but the Windows launcher clears it. |
+| `REBAR_FULL_REFLECTIONS=1` | Trace reflections at full detail at every quality level, as the game's own Ultra level does. Off by default. Costs some FPS. Does not rebuild shaders. Same as **Full-detail reflections** in F10 and the launcher. While set, the variable wins, but the Windows launcher clears it. |
+| `REBAR_SECONDARY_MIP_BIAS=soft` | Softer textures with upscaling, for less shimmer on fine patterns such as metal grating and fabric. The default, `sharp`, uses the sharpness the game sets for its upscaler. `off` ignores it, which looks blurrier. Does not rebuild shaders. Same as **Texture sharpness** in F10 and the launcher. While set, the variable wins, but the Windows launcher clears it. |
+| `REBAR_DLSS_KEEP_SR=1` | Keep Super Resolution resident alongside Ray Reconstruction on all GPUs. By default, idle Super Resolution is released after 3 s of clean Ray Reconstruction to avoid duplicate VRAM use, with a bounded 60 s to 10 min hold backoff if the game alternates rapidly (shortened under severe VRAM pressure). Set `=0` to always release on any GPU. |
 
 <a name="which-reflex-setting-applies"></a>
 ### Which Reflex setting applies
@@ -460,5 +504,5 @@ Licensed under **GPL-3.0-or-later**. Third-party source retains its upstream not
 - **Universal MFG-Unlocker** (`dashdogy/MFG-Unlocker`), downloaded on demand with pinned SHA-256 verification by the launcher and `scripts/get/get-runtimes.ps1`, unlocks native Streamline DLSS Frame Generation on RTX 20/30/40 GPUs. [dashdogy/MFG-Unlocker](https://github.com/dashdogy/MFG-Unlocker).
 - **OceanDrive**, by SpaYco and contributors (GPL-3.0), provided async depth-tested geometry / depth-only / shadow / quad-mask PSO compilation, slow PSO stall diagnostics, Series S native TAAU upscaler fallback, and automatic NVIDIA shader-heap profile setup. [OceanDrive](https://oceanport.site/SpaYco/OceanDrive).
 - **Upstream `larpcity/larp`** contributors (GPL-3.0-or-later) provided dozens of ported CPU/GPU/DXR/shader/correctness improvements integrated across vodka `v0.3.0`–`v0.4.0`. [larpcity/larp](https://github.com/larpcity/larp).
-- **GIMZZY** (`GimzzyLarpSrcV3.0.0`, GPL-3.0-or-later) provided the audio crackling fix suite, RAM/VRAM leak and settle-hitch cures, GPU overlap/RT improvements (`sendprep`, `placeline`, `cullfirst`, `REBAR_RT_FAST_TRACE`), and `rebar-shader` passes (`meshexact`, `interphigh`, `f16native`).
-- **DropItLikeItsHot** (`RicerBoy/DropItLikeItsHot`, GPL-3.0-or-later), **MiniXS** (`Androtim/MiniXS`, GPL-3.0-or-later), and **Boxon** (`CaullenOmdahl/Boxon`, GPL-3.0-or-later) provided `REBAR_FILLED_LEVELS`, the `descriptor::remake` / `with_host_or_pending` fixes, 64-way address-striped `watch.rs` + 4 KiB dirty tracking + 2 MiB `cold_skip` + hybrid `frame.rs` spin-sleep + dynamic MMCSS `"Games"` worker boost.
+- **GIMZZY** (`GimzzyLarpSrcV3.0.0`, GPL-3.0-or-later) provided the audio crackling fix suite, RAM/VRAM leak and settle-hitch cures, GPU overlap/RT improvements (`sendprep`, `placeline`, `REBAR_RT_FAST_TRACE`), and `rebar-shader` passes (`meshexact`, `interphigh`, `f16native`).
+- **DropItLikeItsHot** (`RicerBoy/DropItLikeItsHot`, GPL-3.0-or-later), **MiniXS** (`Androtim/MiniXS`, GPL-3.0-or-later), and **Boxon** (`CaullenOmdahl/Boxon`, GPL-3.0-or-later) provided `REBAR_FILLED_LEVELS`, `DILIH_CULL_FIRST` (`cullwatch`, ported as `cullfirst` / `REBAR_CULL_FIRST` to wait for depth-pyramid and culling pipelines), the `descriptor::remake` / `with_host_or_pending` fixes, 64-way address-striped `watch.rs` + 4 KiB dirty tracking + 2 MiB `cold_skip` + hybrid `frame.rs` spin-sleep + dynamic MMCSS `"Games"` worker boost.

@@ -9,6 +9,7 @@ function Get-VodkaBindingActions {
         [pscustomobject]@{ Key = "MoveLeft";             Group = "Movement"; Default = "A";               Label = "Move Left" }
         [pscustomobject]@{ Key = "MoveRight";            Group = "Movement"; Default = "D";               Label = "Move Right" }
         [pscustomobject]@{ Key = "Sprint";               Group = "Movement"; Default = "none";            Label = "Dedicated Auto-Sprint" }
+        [pscustomobject]@{ Key = "Walk";                 Group = "Movement"; Default = "none";            Label = "Slow Walk (hold)" }
         [pscustomobject]@{ Key = "RT";                   Group = "Combat";   Default = "Mouse1";          Label = "Fire / Accelerate (RT)" }
         [pscustomobject]@{ Key = "LT";                   Group = "Combat";   Default = "Mouse2";          Label = "Aim / Brake (LT)" }
         [pscustomobject]@{ Key = "A";                    Group = "Actions";  Default = "Shift, Enter";    Label = "Sprint / Confirm (A)" }
@@ -59,6 +60,7 @@ function Get-DefaultVodkaBindings {
         NativeActions     = "1"
         AircraftBumperYaw = "0"
         AircraftTenkeyless = "0"
+        WalkScale         = "0.3"
         WheelWeaponSwitch = "1"
         SprintMode        = "tap"
         RightStickMouse   = "Alt"
@@ -237,6 +239,7 @@ function Show-BindingsEditorDialog($App) {
         [pscustomobject]@{ Key = "NativeActions"; Label = "Extra PC keys" },
         [pscustomobject]@{ Key = "AircraftBumperYaw"; Label = "Aircraft roll and fire keys (1 = on)" },
         [pscustomobject]@{ Key = "AircraftTenkeyless"; Label = "Aircraft look keys for tenkeyless boards (1 = on)" },
+        [pscustomobject]@{ Key = "WalkScale"; Label = "Slow walk speed (0.1-1.0 or 10%-100%)" },
         [pscustomobject]@{ Key = "AutoPadLayout"; Label = "Match controller layout" },
         [pscustomobject]@{ Key = "KeyboardDriving"; Label = "Keyboard vehicle controls" },
         [pscustomobject]@{ Key = "VehicleAutoCenter"; Label = "Vehicle camera auto-center" },
