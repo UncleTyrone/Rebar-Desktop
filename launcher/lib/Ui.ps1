@@ -1414,7 +1414,7 @@ function Update-FrameGenAddonsPanel($App) {
         }
     }
     $want = Get-FrameGenMultiplierFromIni $found.Ini 6
-    if ($want -lt 1) { $want = 2 }
+    if ($want -lt 1) { $want = 6 }
     foreach ($item in @($e.FrameGenOptiMultiplier.Items)) { if ([int]$item.Tag -eq $want) { $e.FrameGenOptiMultiplier.SelectedItem = $item } }
     if ($null -eq $e.FrameGenOptiMultiplier.SelectedItem) { $e.FrameGenOptiMultiplier.SelectedIndex = 0 }
     $haveDir = $dir -ne ""
