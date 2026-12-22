@@ -598,8 +598,12 @@ try {
         $threw = ""
         $app.FrameGenAddons = [pscustomobject]@{ ExeDir = $optiTmp; OptiScaler = (Join-Path $optiTmp "dxgi.dll"); Ini = $null; Route = "off"; Mfg = ""; Other = @() }
         Set-SwitchValue $app.Settings "REBAR_FRAME_GENERATION" "2x"; Set-SwitchValue $app.Settings "REBAR_FRAME_GENERATOR" "fsr"
+        Load-GameSettingsIntoUi $app
+        if ($app.GameF1Controls.ContainsKey("REBAR_FRAME_GENERATION")) { Assert-Equal "2x" (Get-GameSettingValue $app.GameF1Controls["REBAR_FRAME_GENERATION"]) "the row starts on 2x" }
+        $app.FrameGenAddons = [pscustomobject]@{ ExeDir = $optiTmp; OptiScaler = (Join-Path $optiTmp "dxgi.dll"); Ini = $null; Route = "off"; Mfg = ""; Other = @() }
         try { Invoke-UiOptiScalerSetup $app $null $null } catch { $threw = $_.Exception.Message }
         Assert-Equal "" $threw "Configure OptiScaler at ${m}x does not throw ($threw)"
+        if ($app.GameF1Controls.ContainsKey("REBAR_FRAME_GENERATION")) { Assert-True ((Get-GameSettingValue $app.GameF1Controls["REBAR_FRAME_GENERATION"]) -in @("", "off")) "the Frame generation row on the page shows off at once (${m}x), without leaving the page" }
         Assert-True ((Get-SwitchValue $app.Settings "REBAR_FRAME_GENERATION") -eq "off" -and (Get-SwitchValue $app.Settings "REBAR_FRAME_GENERATOR") -eq "") "Configure OptiScaler at ${m}x sets Rebar's own frame generation to off"
     }
 } finally { $app.FrameGenAddons = $savedAddons; Remove-Item -LiteralPath $optiTmp -Recurse -Force -ErrorAction SilentlyContinue }

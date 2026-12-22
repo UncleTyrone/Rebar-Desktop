@@ -1507,6 +1507,14 @@ function Set-UiOptiScalerRebarSettings($App) {
         if ((Get-SwitchValue $App.Settings "REBAR_MFG_UNLOCKER") -ne "") { Set-SwitchValue $App.Settings "REBAR_MFG_UNLOCKER" "" }
         Save-AppSettings $App
         try { Set-SwitchGrid $App } catch { }
+        # The Frame gen page's rows (Frame generation, Frame generator) show the new values at once, not only after leaving the page and coming back.
+        try {
+            if ($null -ne $App.GameF1Controls -and $App.GameF1Controls.Count -gt 0) {
+                $App.Loading = $true
+                try { Load-GameSettingEntries $App @("REBAR_FRAME_GENERATION", "REBAR_FRAME_GENERATOR", "REBAR_MFG_UNLOCKER") (Get-RecommendedTable $App.Settings) } finally { $App.Loading = $false }
+                try { Update-VisibleGameSettingPills $App -Animate } catch { }
+            }
+        } catch { }
         try { Update-PlayDerived $App } catch { }
     } catch { }
 }
