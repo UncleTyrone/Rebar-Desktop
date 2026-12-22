@@ -8040,7 +8040,7 @@ function Update-UpdatePanel($App) {
         $suffix = if ($latestTag -ne "") { " / $latestTag" } else { "" }
         $App.El.UpdateLatest.Text = "Up to date (latest $($info.LatestVersion)$suffix)."
     }
-    $notes = [string]$info.Notes
+    $notes = Get-RebarUpdateNotesText $info ([string]$App.AppRoot)
     if ($notes.Length -gt 280) { $notes = $notes.Substring(0, 280).Trim() + "..." }
     $App.El.UpdateNotes.Text = $notes
     Update-UiOutdatedBanner $App

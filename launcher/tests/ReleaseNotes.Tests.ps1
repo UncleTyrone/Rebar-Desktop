@@ -35,3 +35,38 @@ Assert-True ($bundled.Count -ge 1) "at least one bundled release note exists"
 $current = "v" + (Get-RebarVersion)
 Assert-Equal $current $bundled[0].Version "bundled What's New starts with the current Rebar version"
 Assert-True ([IO.File]::Exists([IO.Path]::Combine($appRoot, "relnotes", "$current.md"))) "relnotes\$current.md exists for this build"
+
+$overview = @"
+![Rebar](https://raw.githubusercontent.com/UncleTyrone/Rebar-Desktop/refs/heads/main/docs/images/readme/hero.png)
+
+Rebar runs the game on Windows from your own files.
+
+## Launcher
+- **Play** picks the build and game folder.
+"@
+$overviewParsed = ConvertFrom-ReleaseNoteMarkdown "v0.9.0" $overview
+Assert-Equal "Rebar runs the game on Windows from your own files." $overviewParsed.Summary "image markdown is not the What's New summary"
+Assert-Equal "Play picks the build and game folder." $overviewParsed.Items[0].Text "bold markers are stripped from a GitHub bullet"
+Assert-False ($overviewParsed.Summary -match 'raw\.githubusercontent') "summary has no image URL"
+
+$packed = [pscustomobject]@{
+    Version = "v0.9.0"; Series = "v0.9"; PublishedAt = ""; Summary = "Packed summary."
+    IsAvailable = $false; Items = @(); Raw = "packed"
+}
+$remoteRelease = [pscustomobject]@{
+    tag_name = "Rebar-v0.9.0"; published_at = "2026-12-22T22:27:41Z"; body = $overview
+}
+$mergedSame = @(Merge-ReleaseNotes @($packed) @($remoteRelease) "0.9.0")
+Assert-Equal 1 $mergedSame.Count "same version stays one card"
+Assert-Equal "Packed summary." $mergedSame[0].Summary "What's New keeps the notes packed with this build"
+
+$newer = [pscustomobject]@{
+    tag_name = "Rebar-v0.9.1"; published_at = "2026-12-23T00:00:00Z"
+    body = "![Rebar](https://example.com/hero.png)`n`nA newer release summary.`n`n## New`n- One change"
+}
+$mergedNewer = @(Merge-ReleaseNotes @($packed) @($newer) "0.9.0")
+Assert-Equal "v0.9.1" $mergedNewer[0].Version "a newer GitHub release still appears"
+Assert-Equal "A newer release summary." $mergedNewer[0].Summary "newer release summary skips the image line"
+
+$updateInfo = [pscustomobject]@{ LatestVersion = "0.9.0"; Notes = $overview }
+Assert-Equal "Smooth frame pacing, streaming improvements, live DLSS 5 controls and lighting fixes" (Get-RebarUpdateNotesText $updateInfo $appRoot) "Updates shows the packed 0.9.0 summary"

@@ -30,6 +30,23 @@ function Resolve-ReleaseItemKind([string]$Heading, [string]$Text) {
     [pscustomobject]@{ Kind = $kind; Area = $area; Text = $Text.Trim() }
 }
 
+function Test-ReleaseNoteSkipLine([string]$Line) {
+    # Image markdown, HTML images, and bare image URLs are for the GitHub page. The launcher shows text.
+    if ($Line -match '^!\[[^\]]*\]\([^)]+\)\s*$') { return $true }
+    if ($Line -match '^<img\b') { return $true }
+    if ($Line -match '^<p\b[^>]*>\s*<img\b') { return $true }
+    if ($Line -match '^https?://\S+\.(png|jpe?g|gif|webp)(\?\S*)?$') { return $true }
+    $false
+}
+
+function ConvertTo-ReleaseNotePlain([string]$Text) {
+    $t = [string]$Text
+    $t = [regex]::Replace($t, '!\[([^\]]*)\]\([^)]+\)', '$1')
+    $t = [regex]::Replace($t, '\[([^\]]+)\]\([^)]+\)', '$1')
+    $t = $t -replace '\*\*', '' -replace '__', '' -replace '`', ''
+    $t.Trim()
+}
+
 function ConvertFrom-ReleaseNoteMarkdown([string]$Version, [string]$Markdown, [string]$PublishedAt = "", [bool]$IsAvailable = $false) {
     $items = New-Object System.Collections.Generic.List[object]
     $heading = "Highlights"
@@ -37,16 +54,18 @@ function ConvertFrom-ReleaseNoteMarkdown([string]$Version, [string]$Markdown, [s
     foreach ($raw in @(([string]$Markdown) -split "`r?`n")) {
         $line = $raw.Trim()
         if ($line -eq "") { continue }
+        if (Test-ReleaseNoteSkipLine $line) { continue }
         if ($line -match '^#{1,3}\s+(.+)$') {
             $h = $Matches[1].Trim()
             if ($h -notmatch '^v?\d+\.\d+' -and $h -notmatch '^Rebar') { $heading = $h }
             continue
         }
         if ($line -match '^[-*]\s+(.+)$') {
-            $parsed = Resolve-ReleaseItemKind $heading $Matches[1].Trim()
+            $parsed = Resolve-ReleaseItemKind $heading (ConvertTo-ReleaseNotePlain $Matches[1])
             $items.Add($parsed)
         } elseif ($summary -eq "" -and -not $line.StartsWith("#")) {
-            $summary = $line
+            $plain = ConvertTo-ReleaseNotePlain $line
+            if ($plain -ne "") { $summary = $plain }
         }
     }
     $sv = ConvertTo-RebarSemVer $Version
@@ -80,26 +99,53 @@ function Get-BundledReleaseNotes([string]$AppRoot) {
 }
 
 function Merge-ReleaseNotes($Bundled, $RemoteReleases, [string]$CurrentVersion = "") {
+    # Notes packed with this build stay on What's New. A GitHub release body can be a short
+    # overview with pictures; it fills in only a version this build does not already ship.
     $byVer = [ordered]@{}
     $curSv = ConvertTo-RebarSemVer $CurrentVersion
+    foreach ($b in @($Bundled)) {
+        if ($null -eq $b) { continue }
+        $byVer[[string]$b.Version] = $b
+    }
     foreach ($r in @($RemoteReleases)) {
         if ($null -eq $r) { continue }
         $tag = [string]$r.tag_name
         if (-not (Test-RebarReleaseTag $tag)) { continue }
         $ver = "v" + (ConvertFrom-RebarReleaseTag $tag)
+        if ($byVer.Contains($ver)) { continue }
         $rSv = ConvertTo-RebarSemVer $ver
         $avail = ($null -ne $curSv -and $null -ne $rSv -and (Compare-RebarSemVer $rSv $curSv) -gt 0)
         $pub = if ($null -ne $r.PSObject.Properties["published_at"]) { ([string]$r.published_at).Substring(0, [Math]::Min(10, ([string]$r.published_at).Length)) } else { "" }
         $byVer[$ver] = ConvertFrom-ReleaseNoteMarkdown $ver ([string]$r.body) $pub $avail
     }
-    foreach ($b in @($Bundled)) {
-        if ($null -eq $b) { continue }
-        if (-not $byVer.Contains([string]$b.Version)) { $byVer[[string]$b.Version] = $b }
-    }
     @($byVer.Values | Sort-Object -Property {
         $sv = ConvertTo-RebarSemVer ([string]$_.Version)
         if ($null -ne $sv) { ($sv.Major * 1000000) + ($sv.Minor * 1000) + $sv.Patch } else { 0 }
     } -Descending)
+}
+
+function Get-RebarUpdateNotesText($Info, [string]$AppRoot = "") {
+    # Settings > Updates shows one plain summary. Prefer the notes packed with this build.
+    $latest = ""
+    if ($null -ne $Info -and $null -ne $Info.PSObject.Properties["LatestVersion"]) {
+        $latest = ([string]$Info.LatestVersion).Trim()
+    }
+    if ($latest -ne "" -and $AppRoot -ne "") {
+        $name = if ($latest.StartsWith("v")) { $latest } else { "v$latest" }
+        $path = [IO.Path]::Combine($AppRoot, "relnotes", "$name.md")
+        if ([IO.File]::Exists($path)) {
+            try {
+                $md = [IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8)
+                $packed = ConvertFrom-ReleaseNoteMarkdown $name $md
+                if ([string]$packed.Summary -ne "") { return [string]$packed.Summary }
+            } catch { }
+        }
+    }
+    if ($null -eq $Info) { return "" }
+    $ver = if ($latest -ne "") { $latest } else { "0.0.0" }
+    $remote = ConvertFrom-ReleaseNoteMarkdown $ver ([string]$Info.Notes)
+    if ([string]$remote.Summary -ne "") { return [string]$remote.Summary }
+    ""
 }
 
 function Get-FilteredReleaseItems($Note, [string]$Kind = "All") {
