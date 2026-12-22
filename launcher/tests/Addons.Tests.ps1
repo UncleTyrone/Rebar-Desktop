@@ -150,7 +150,8 @@ try {
     Assert-Equal 1 $script:nvFetches "OptiScaler's install also fetched Streamline"
     foreach ($n in "sl.interposer.dll", "sl.common.dll", "sl.dlss_g.dll", "sl.reflex.dll", "sl.pcl.dll", "nvngx_dlssg.dll") { Assert-True ([IO.File]::Exists((Join-Path $dlExe "OptiScaler\streamline\$n"))) "$n is in OptiScaler\streamline\" }
     Assert-False ([IO.File]::Exists((Join-Path $dlExe "OptiScaler\streamline\sl.dlss.dll")) -or [IO.File]::Exists((Join-Path $dlExe "OptiScaler\streamline\nvngx_dlss.dll"))) "only what OptiScaler loads: not sl.dlss.dll or nvngx_dlss.dll"
-    Assert-False ([IO.File]::Exists((Join-Path $dlExe "sl.interposer.dll")) -or [IO.File]::Exists((Join-Path $dlExe "nvngx_dlssg.dll"))) "and nothing is put straight beside the exe"
+    Assert-False ([IO.File]::Exists((Join-Path $dlExe "sl.interposer.dll")) -or [IO.File]::Exists((Join-Path $dlExe "nvngx_dlssg.dll"))) "and no Streamline file is put straight beside the exe"
+    Assert-True ([IO.File]::Exists((Join-Path $dlExe "nvngx_dlss.dll"))) "nvngx_dlss.dll is beside rebar.exe, where OptiScaler looks for it (else it detects no DLSS and no DLSS-capable GPU)"
     Assert-True ($r.Message -match 'Streamline') "the message says so"
     Assert-Equal 0 @(Get-OptiScalerNvidiaMissing $dlExe).Count "nothing of them is missing"
     Assert-True ((Get-OptiScalerNeedsText ([pscustomobject]@{ OptiScaler = "x"; Ini = [pscustomobject]@{ Output = "fsr"; Interpolation = "1" } }) $dlExe) -eq "") "with them the panel has nothing to add for them"
@@ -159,12 +160,17 @@ try {
     $dlssSrc = Join-Path $nvExe "dlss"; [void][IO.Directory]::CreateDirectory($dlssSrc)
     foreach ($n in @(Get-OptiScalerNvidiaFiles) + @("sl.dlss.dll", "nvngx_dlss.dll")) { [IO.File]::WriteAllText((Join-Path $dlssSrc $n), "own $n") }
     [IO.File]::WriteAllText((Join-Path $nvExe "sl.common.dll"), "own sl.common.dll"); [IO.File]::WriteAllText((Join-Path $nvExe "nvngx_dlss.dll"), "someone elses")
+    [IO.File]::WriteAllText((Join-Path $dlssSrc "nvngx_dlssd.dll"), "own nvngx_dlssd.dll")
+    Remove-Item -LiteralPath (Join-Path $nvExe "nvngx_dlss.dll") -Force
     $r2 = Install-OptiScalerNvidiaFiles $nvExe
     Assert-True ($r2.Ok -and $script:nvFetches -eq 1) "files Rebar already has in dlss\ are copied, not downloaded: $($r2.Message)"
     Assert-Equal "own sl.interposer.dll" ([IO.File]::ReadAllText((Join-Path $nvExe "OptiScaler\streamline\sl.interposer.dll"))) "the copy is the file from dlss\"
     Assert-False ([IO.File]::Exists((Join-Path $nvExe "OptiScaler\streamline\nvngx_dlss.dll")) -or [IO.File]::Exists((Join-Path $nvExe "OptiScaler\streamline\sl.dlss.dll"))) "the ones OptiScaler does not load stay out"
     Assert-False ([IO.File]::Exists((Join-Path $nvExe "sl.common.dll"))) "a loose copy an earlier launcher put beside the exe (same bytes as Rebar's own) is taken away"
-    Assert-True ([IO.File]::Exists((Join-Path $nvExe "nvngx_dlss.dll"))) "while a different file of that name is left alone"
+    Assert-Equal "own nvngx_dlss.dll" ([IO.File]::ReadAllText((Join-Path $nvExe "nvngx_dlss.dll"))) "nvngx_dlss.dll comes beside the exe from Rebar's dlss\"
+    Assert-Equal "own nvngx_dlssd.dll" ([IO.File]::ReadAllText((Join-Path $nvExe "nvngx_dlssd.dll"))) "and nvngx_dlssd.dll (ray reconstruction) with it when Rebar has it"
+    $iniPath = Join-Path $nvExe "OptiScaler.ini"; [void](Set-OptiScalerForRebar $iniPath 4)
+    Assert-True ((Get-Content -LiteralPath $iniPath -Raw) -match ("(?m)^NvngxDlssPath\s*=\s*" + [regex]::Escape((Join-Path $nvExe "nvngx_dlss.dll")))) "OptiScaler.ini names that nvngx_dlss.dll outright"
     Assert-True ((Install-OptiScalerMfgPlugin $dlExe).Ok -and [IO.File]::Exists((Get-OptiScalerMfgPluginPath $dlExe))) "the plugin can be set up on its own"
     Assert-True ((Install-OptiScalerMfgPlugin $dlExe).Message -match 'already') "and an installed plugin is left alone"
     Assert-True ((Get-OptiScalerNeedsText ([pscustomobject]@{ OptiScaler = "x"; Ini = [pscustomobject]@{ Output = "xefg"; Interpolation = "5" } }) $dlExe) -eq "") "with the plugin there is nothing to say"

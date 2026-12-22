@@ -752,7 +752,7 @@ function Update-RuntimeSdkStatus($App, [switch]$WithScript, [switch]$Cached) {
             $abtn.ToolTip = switch ([string]$item.Action) {
                 "optiscaler-download" { "Download the OptiScaler build Rebar's setup uses (with MFG Unlocker as its plugin, for up to 6x), check it and install it beside rebar.exe" }
                 "optiscaler-mfg" { "Download MFG Unlocker and put it in OptiScaler\plugins\ where OptiScaler loads it: 5x and 6x need nothing else" }
-                "optiscaler-nvidia" { "Put the Streamline DLLs OptiScaler loads (sl.interposer.dll, sl.common.dll, sl.dlss_g.dll, sl.reflex.dll, sl.pcl.dll) and nvngx_dlssg.dll in OptiScaler\streamline\ beside rebar.exe" }
+                "optiscaler-nvidia" { "Put the Streamline DLLs OptiScaler loads (sl.interposer.dll, sl.common.dll, sl.dlss_g.dll, sl.reflex.dll, sl.pcl.dll) and nvngx_dlssg.dll in OptiScaler\streamline\, and nvngx_dlss.dll beside rebar.exe so OptiScaler detects DLSS" }
                 default { "" }
             }
             [System.Windows.Controls.Grid]::SetColumn($abtn, 2)

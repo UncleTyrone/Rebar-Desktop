@@ -827,11 +827,11 @@ function Get-RuntimeSdkStatus {
     # @(if ...): an if-expression hands back one string, or nothing, where the array held one name or none (no .Count under strict mode).
     $nvMissing = @(if ($exeDir -ne "") { Get-OptiScalerNvidiaMissing $exeDir } else { Get-OptiScalerNvidiaFiles })
     $nvHere = $exeDir -ne "" -and $nvMissing.Count -eq 0
-    $items.Add([pscustomobject]@{ Id = "optiscaler-nvidia"; Label = "Streamline DLLs for OptiScaler (OptiScaler\streamline\)"; Needed = "optional"; Addon = $true; Present = $nvHere
+    $items.Add([pscustomobject]@{ Id = "optiscaler-nvidia"; Label = "Streamline and NVIDIA DLLs for OptiScaler (OptiScaler\streamline\, nvngx_dlss.dll)"; Needed = "optional"; Addon = $true; Present = $nvHere
         Where = $(if ($nvHere) { Get-OptiScalerStreamlineDir $exeDir } else { $null }); Source = $(if ($nvHere) { "beside rebar.exe" } else { "" }); AutoEnv = $null
         Action = "optiscaler-nvidia"; ActionLabel = "Set up"
-        Cost = "OptiScaler's DLSS frame generation output loads Streamline (sl.interposer.dll, sl.common.dll, sl.dlss_g.dll, sl.reflex.dll, sl.pcl.dll) and nvngx_dlssg.dll from OptiScaler\streamline\: without them that output does not load."
-        Note = $(if ($nvHere) { "found: all $(@(Get-OptiScalerNvidiaFiles).Count) files in $(Get-OptiScalerStreamlineDir $exeDir)" } else { "missing in OptiScaler\streamline\: $($nvMissing -join ', '). Download OptiScaler installs them; Set up copies them from Rebar's dlss\ folder or downloads them from NVIDIA (about 70 MB, checked against SHA-256 and NVIDIA's signature)." }) })
+        Cost = "OptiScaler's DLSS frame generation output loads Streamline (sl.interposer.dll, sl.common.dll, sl.dlss_g.dll, sl.reflex.dll, sl.pcl.dll) and nvngx_dlssg.dll from OptiScaler\streamline\, and looks for nvngx_dlss.dll beside rebar.exe: without it OptiScaler reports no DLSS and no DLSS-capable GPU even on an RTX card."
+        Note = $(if ($nvHere) { "found: all $(@(Get-OptiScalerNvidiaFiles).Count) files in $(Get-OptiScalerStreamlineDir $exeDir) and beside rebar.exe" } else { "missing: $($nvMissing -join ', ') (OptiScaler\streamline\, and nvngx_dlss.dll beside rebar.exe). Download OptiScaler installs them; Set up copies them from Rebar's dlss\ folder or downloads them from NVIDIA (about 70 MB, checked against SHA-256 and NVIDIA's signature)." }) })
     $all = $items.ToArray()
     [pscustomobject]@{
         Home = $exeDir
