@@ -172,7 +172,15 @@ function Get-VramFit($Settings, $IniValues = $null, $Facts = $null) {
     if ($nvidia -and $enabled -and $nrOn) {
         $nrScale = & $getIni "neural_rendering_scale"
         $nr = if ($nrScale -in @("25%", "50%", "75%")) { [int]($nrScale.TrimEnd("%")) / 100.0 } else { 1.0 }
-        $nrCost = [double]$m.neural_base + (ConvertTo-VramRound ([double]$m.neural_rate * ($out / ([double]$m.output_pixels / 1e6)) * $nr * $nr))
+        $work = $pixels * $nr * $nr
+        # More than one pass needs more than 8 GB; a card with 8 GB runs one pass whatever is saved.
+        $passes = 1
+        if ($vramGb -gt 8) {
+            $passText = & $getIni "neural_rendering_passes"
+            if ($passText -eq "2x") { $passes = 2 } elseif ($passText -eq "3x") { $passes = 3 }
+        }
+        $ping = if ($passes -gt 1) { [Math]::Ceiling($work * 4 / 1MB) } else { 0 }
+        $nrCost = $passes * ([double]$m.neural_base + (ConvertTo-VramRound ([double]$m.neural_rate * ($work / [double]$m.output_pixels)))) + $ping
         & $add "nr" "DLSS 5 NR" $nrCost "#F59E0B"
     }
     $fgMult = Get-FrameGenerationMultiplier (& $get "REBAR_FRAME_GENERATION")
@@ -260,6 +268,11 @@ function Get-VramTrimPlan($Settings, $IniValues = $null, $Facts = $null) {
     if ($cur.Verdict -ne "fits" -and $simGrid.Contains("REBAR_RR") -and ($simGrid["REBAR_RR"] -in @("1", "on", "true", "yes"))) {
         $simGrid["REBAR_RR"] = "0"; $switchChanges["REBAR_RR"] = "0"
         $steps.Add("Turn off DLSS Ray Reconstruction")
+    }
+    $cur = & $measureSim
+    if ($cur.Verdict -ne "fits" -and $simIni.ContainsKey("frame_warp") -and ($simIni["frame_warp"] -in @("1", "on", "true", "yes"))) {
+        $simIni["frame_warp"] = "off"; $iniChanges["frame_warp"] = "off"
+        $steps.Add("Turn off Reflex 2 Frame Warp")
     }
     $cur = & $measureSim
     if ($cur.Verdict -ne "fits" -and ($simConsole -eq "series-x" -or $simConsole -eq "ps5-pro")) {

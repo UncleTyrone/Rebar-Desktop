@@ -1,11 +1,11 @@
 # Rebar Vodka Sync (`sync/`)
 
-Rebar is a fork of [`skuza-oss/vodka`](https://github.com/skuza-oss/vodka), mechanically renamed to **Rebar** with Rebar's own launcher, build tooling, and Rebar's engine patches (`sync\patches`) layered cleanly on top.
+Rebar is built on the [vodka](https://git.gtahub.st/github/skuza-oss--vodka) engine (Rebar is its own repository, not a fork), mechanically renamed to **Rebar** with Rebar's own launcher, build tooling, and Rebar's engine patches (`sync\patches`) layered cleanly on top.
 
 ## How it works
 
-1. `sync\take-vodka.ps1` pulls fresh commits from `skuza-oss/vodka` into `D:\GTA 6\sources\vodka` and fetches `upstream` into `src\rebar`.
-2. In a temporary worktree under `%TEMP%`, it checks out the previous renamed upstream commit and runs `git merge -s ours --no-commit <vodka-sha>`, recording vodka's real commit SHA as an ancestor so GitHub always shows **0 commits behind `skuza-oss/vodka:main`**.
+1. `sync\take-vodka.ps1` pulls fresh commits from the vodka mirror (`https://git.gtahub.st/github/skuza-oss--vodka`) into `D:\GTA 6\sources\vodka` and fetches `upstream` into `src\rebar`.
+2. In a temporary worktree under `%TEMP%`, it checks out the previous renamed upstream commit and runs `git merge -s ours --no-commit <vodka-sha>`, recording vodka's real commit SHA as an ancestor so `git rev-list --left-right --count upstream/main...main` always prints **0** on the left.
 3. `sync\vodka-sync.py` extracts `<vodka-sha>` via `git archive`, drops vodka-only colliding directories (`launcher/`, `scripts/`, `.github/`, `.agents/`, `evals/`, `README.md`, `CHANGELOG.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `AGENTS.md`) except the engine data files `launcher/src/theme.css` and `launcher/src/vram-model.json` and the engine evidence helpers in `scripts/evidence/`, applies every `sync\patches\*.patch` (in vodka's own names, before the rename), and mechanically renames `larp` and `vodka` to `rebar`.
 4. `take-vodka.ps1` merges the renamed commit into `main`, automatically repins `crates\rebar-gpu\tests\v072_cache_compat.rs` if renamed Rust source text shifted a BLAKE3 pin, runs `sync\update-relnotes.ps1` so launcher What's New has a note for the new version and `launcher\relnotes\CHANGELOG.txt` matches those notes, and verifies `git rev-list --left-right --count upstream/main...main` is `0` on the left.
 
@@ -18,7 +18,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File sync\take-vodka.ps1
 # Preview without changing main
 powershell -NoProfile -ExecutionPolicy Bypass -File sync\take-vodka.ps1 -DryRun
 
-# Sync from already-pulled sources\vodka without pulling GitHub first
+# Sync from already-pulled sources\vodka without pulling the mirror first
 powershell -NoProfile -ExecutionPolicy Bypass -File sync\take-vodka.ps1 -NoPull
 ```
 
@@ -32,6 +32,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File sync\take-vodka.ps1 -NoPull
   - `0004-upscaler-mode-names.patch`: the F10 menu reads the launcher's upscaler mode names (`native`, `quality`, ...) in `REBAR_UPSCALER_SCALE`.
   - `0005-resolution-names.patch`: the game reads resolution names (`1440p`, `4k`, ...) in `REBAR_RESOLUTION`.
   - `0006-frame-generation-up-to-6x.patch`: DLSS frame generation goes up to 6x, stepping down to what the card and driver take; XeSS keeps 4x and FSR 2x.
+  - `0007-dlss-enabler-and-f9-counts.patch`: the DLSS Enabler frame generation row (1x-6x, `nvngx.ini`), OptiScaler 1x-6x, the F9 panel's add-on frame counts from the swap chain, and `docs/frame-generation.md`.
 
 ## Changing a vodka file
 

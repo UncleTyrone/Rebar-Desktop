@@ -1386,11 +1386,19 @@ function Get-SwitchChoiceSpec {
         REBAR_RESOLUTION = & $s "The size the game renders its window and picture at. Lower sizes use less video memory. With Ultrawide on and this left at the game's own, Play uses the primary display's native size." "the game's own" @(
             (& $c "2160p" "3840x2160 (4K)" "4k"), (& $c "1440p" "2560x1440"), (& $c "1080p" "1920x1080"), (& $c "936p" "1664x936"), (& $c "720p" "1280x720"),
             (& $c "3440x1440" "3440x1440"), (& $c "3840x2400" "3840x2400"), (& $c "2560x1600" "2560x1600"), (& $c "1920x1200" "1920x1200"),
-            (& $c "1680x1050" "1680x1050"), (& $c "1280x800" "1280x800"))
+            (& $c "1680x1050" "1680x1050"), (& $c "1280x800" "1280x800"),
+            (& $c "5120x2160" "5120x2160 (21:9)"), (& $c "5120x1440" "5120x1440 (32:9)"), (& $c "3840x1600" "3840x1600 (21:9)"), (& $c "3840x1080" "3840x1080 (32:9)"), (& $c "2880x1920" "2880x1920 (3:2)"),
+            (& $c "2880x1800" "2880x1800 (16:10)"), (& $c "2560x1080" "2560x1080 (21:9)"), (& $c "2160x1440" "2160x1440 (3:2)"), (& $c "1600x1200" "1600x1200 (4:3)"), (& $c "1600x900" "1600x900"),
+            (& $c "1440x1080" "1440x1080 (4:3)"), (& $c "1440x900" "1440x900 (16:10)"), (& $c "1280x960" "1280x960 (4:3)"))
         REBAR_DISPLAY_MODE = & $s "Windowed, or a borderless window that covers the whole monitor. There is no separate exclusive full screen: it is the same as borderless." "windowed" @(
             (& $c "windowed" "Windowed"), (& $c "borderless" "Borderless full screen" "fullscreen,exclusive,borderless-fullscreen"))
         REBAR_FRAME_RATE = & $s "The most frames a second the game renders. Frame generation multiplies it: 60 with 3x shows 180." "the game's own (30)" @(
             (& $c "20" "20"), (& $c "30" "30"), (& $c "40" "40"), (& $c "60" "60"), (& $c "90" "90"), (& $c "120" "120"), (& $c "144" "144"), (& $c "165" "165"), (& $c "240" "240"), (& $c "1000" "Unlimited" "" "No cap: as many frames as the PC renders (sent as 1000)."))
+        REBAR_FRAME_PACING = & $s "Keeps frames evenly spaced when the game runs below the frame-rate limit (CPU-bound). May add a little input delay. Frame generation, Reflex and the native cap are handled for you." "on" @(
+            (& $c "0" "Off" "off,false,no"), (& $c "1" "On" "on,true,yes"))
+        REBAR_SWAPCHAIN_BUFFERS = & $s "Back buffers the game's own swap chain uses. 3 (triple buffering) is the default and smooths presents; 2 saves a little memory, 4 adds depth." "3" @(
+            (& $c "2" "2"), (& $c "3" "3 (default)"), (& $c "4" "4"))
+        REBAR_NO_LETTERBOX = & $s "Removes the black bars at the top and bottom of cutscenes and the idle camera." "off" @($off, $on)
         REBAR_HDR = & $s "HDR10 output. Needs HDR turned on in Windows." "off" @($off, $on)
         REBAR_HDR_PAPER_WHITE = & $s "How bright the HUD and the menus are on an HDR10 output, in nits. F10 changes it while playing." "150" @(
             (& $c "80" "80"), (& $c "100" "100"), (& $c "120" "120"), (& $c "150" "150"), (& $c "203" "203"), (& $c "250" "250"), (& $c "300" "300"), (& $c "400" "400"), (& $c "500" "500"))
@@ -1470,6 +1478,31 @@ function Get-SwitchChoiceSpec {
         # Picture
         REBAR_TEXTURE_DETAIL = & $s "Streamed texture detail. One or two levels lower saves video memory on a card that runs out." "full" @(
             (& $c "0" "Full" "full"), (& $c "1" "One level lower" "1 level down"), (& $c "2" "Two levels lower" "2 levels down"))
+        REBAR_COLOR_FILTER = & $s "Reduces the yellow cast in the picture, live. 0% leaves the picture unchanged; 100% is the strongest correction." "0%" @(
+            (& $c "0%" "0% (off)"), (& $c "25%" "25%"), (& $c "50%" "50%"), (& $c "75%" "75%"), (& $c "100%" "100%"))
+        REBAR_FRAME_WAITABLE_TIMER = & $s "Waits for the next frame on a reusable high-resolution Windows timer instead of coarse sleeps. Turn it off only to compare." "on" @(
+            (& $c "0" "Off" "off,false,no"), (& $c "1" "On" "on,true,yes"))
+        REBAR_DRIVER_CACHE_WARM = & $s "Reads the NVIDIA driver's shader cache into memory at start. Auto skips it when free memory is short and the cache is not already mapped." "auto" @(
+            (& $c "auto" "Auto"), (& $c "0" "Off" "off,false,no"), (& $c "1" "On" "on,true,yes"))
+        REBAR_DSTORAGE_ZLIB_ROTATE = & $s "Keeps DirectStorage's decompressed zlib cache within its size limit by dropping the least recently used 256 MiB segments. Off by default on PCs with 16 GB of memory or less." "automatic" @(
+            (& $c "0" "Off" "off,false,no"), (& $c "1" "On" "on,true,yes"))
+        REBAR_DSTORAGE_TOPOLOGY_V2 = & $s "Picks DirectStorage worker counts from the PC's memory and cores (13 to 16 threads at most). Opt in." "off" @($off, $on)
+        REBAR_TEXEVENTS_DEFER_BLOCKED = & $s "Texture reads settle one address at a time: unrelated textures keep landing while one waits (helps while driving)." "on" @(
+            (& $c "0" "Off" "off,false,no"), (& $c "1" "On" "on,true,yes"))
+        REBAR_TRANSIENT_KEEP_ON_STREAM = & $s "Keeps valid descriptor tables across texture streaming updates." "on" @(
+            (& $c "0" "Off" "off,false,no"), (& $c "1" "On" "on,true,yes"))
+        REBAR_STAND_PREFETCH = & $s "Prefetches staged descriptor entries before they are needed." "on" @(
+            (& $c "0" "Off" "off,false,no"), (& $c "1" "On" "on,true,yes"))
+        REBAR_DESCRIPTOR_COARSE_STRIPES = & $s "Groups descriptor sequence counters and sampler copies in larger stripes." "on" @(
+            (& $c "0" "Off" "off,false,no"), (& $c "1" "On" "on,true,yes"))
+        REBAR_THIN_EARLY_LARGE = & $s "Records the biggest pipelines first while the shaders are still being prepared." "on" @(
+            (& $c "0" "Off" "off,false,no"), (& $c "1" "On" "on,true,yes"))
+        REBAR_THIN_TAIL_BOOST = & $s "Boosts a single timed-out recording owner across 5 ms stalls." "on" @(
+            (& $c "0" "Off" "off,false,no"), (& $c "1" "On" "on,true,yes"))
+        REBAR_SUBRENDER_DEFER_WAKE = & $s "Recording workers wake only once the queue lock is released. Off wakes them at once." "on" @(
+            (& $c "0" "Off" "off,false,no"), (& $c "1" "On" "on,true,yes"))
+        REBAR_SUBRENDER_SKIP_YIELD = & $s "Skips the recording task's yield. Opt in, for testing." "off" @($off, $on)
+        REBAR_MODS_DIR_ONLY = & $s "Loads mods only from the mods folder, with none of the game's own mod folders. For clean benchmark runs." "off" @($off, $on)
         REBAR_HUD_PLACEMENT = & $s "Experimental: where the radar sits on an ultrawide screen." "centered" @(
             (& $c "centered" "Centered"), (& $c "screen edges" "Screen edges"))
         REBAR_HUD_SCALE = & $s "Experimental: the radar's size." "100%" @(
@@ -1800,6 +1833,7 @@ function Get-SwitchRowNames {
         REBAR_DEPTH_OF_FIELD = "Depth of field"; REBAR_VIGNETTE = "Vignette (switch)"; REBAR_AIM_VIGNETTE = "Aim vignette"
         REBAR_DARK_EDGES = "Dark edges"; REBAR_HEAT_HAZE = "Heat haze"; REBAR_OVERLAY_THEME = "Overlay theme"
         REBAR_PANEL_POSITION = "Overlay position"; REBAR_MENU_SCALE = "Settings menu size"; REBAR_OVERLAY_OPACITY = "Overlay opacity"
+        REBAR_FRAME_PACING = "Smooth frame pacing"; REBAR_COLOR_FILTER = "Colour filter"
         REBAR_SHADER_REPLACE = "Shader replacements"
         "--card-budget" = "VRAM limit"; "--stream-budget" = "Texture streaming budget"
         REBAR_TITLE_DENOISERS = "Title denoisers"
@@ -1821,7 +1855,10 @@ function Get-PortedSwitchKeys {
         "REBAR_AUDIO_ASYNC", "REBAR_AUDIO_PRIORITY", "REBAR_AUDIO_BUFFER_MS", "REBAR_XMA_HOLD_MS", "REBAR_XMA_REFILL", "REBAR_XMA_PRIORITY",
         "REBAR_LAZY_PIPELINES", "REBAR_WAIT_PIPELINES", "REBAR_RT", "REBAR_RT_FAST_TRACE",
         "REBAR_SUBRENDER_WORKERS", "REBAR_OWNED_PACK_ULTIMATE", "REBAR_OWNED_PACK_VICE_CITY",
-        "REBAR_PANEL_POSITION", "REBAR_MENU_SCALE", "REBAR_OVERLAY_OPACITY",
+        "REBAR_PANEL_POSITION", "REBAR_MENU_SCALE", "REBAR_OVERLAY_OPACITY", "REBAR_FRAME_PACING", "REBAR_COLOR_FILTER",
+        "REBAR_NO_LETTERBOX", "REBAR_SWAPCHAIN_BUFFERS", "REBAR_FRAME_WAITABLE_TIMER", "REBAR_DRIVER_CACHE_WARM", "REBAR_DSTORAGE_ZLIB_ROTATE", "REBAR_DSTORAGE_TOPOLOGY_V2",
+        "REBAR_TEXEVENTS_DEFER_BLOCKED", "REBAR_TRANSIENT_KEEP_ON_STREAM", "REBAR_STAND_PREFETCH", "REBAR_DESCRIPTOR_COARSE_STRIPES", "REBAR_THIN_EARLY_LARGE",
+        "REBAR_THIN_TAIL_BOOST", "REBAR_SUBRENDER_DEFER_WAKE", "REBAR_SUBRENDER_SKIP_YIELD", "REBAR_MODS_DIR_ONLY",
         "REBAR_SHADER_REPLACE"
     )
 }
@@ -1951,14 +1988,14 @@ function Get-GameGroups {
     # order they are shown. A documented switch named in no category goes to "other", last.
     @(
         [pscustomobject]@{ id = "display"; title = "Display"; blurb = "Output size, window, frame-rate cap, HDR, ultrawide and brightness."; keys = @(
-                "REBAR_RESOLUTION", "REBAR_DISPLAY_MODE", "REBAR_ULTRAWIDE", "REBAR_FRAME_RATE", "REBAR_HDR", "REBAR_HDR_PAPER_WHITE", "REBAR_HDR_MAX_NITS",
+                "REBAR_RESOLUTION", "REBAR_DISPLAY_MODE", "REBAR_ULTRAWIDE", "REBAR_FRAME_RATE", "REBAR_FRAME_PACING", "REBAR_SWAPCHAIN_BUFFERS", "REBAR_NO_LETTERBOX", "REBAR_HDR", "REBAR_HDR_PAPER_WHITE", "REBAR_HDR_MAX_NITS",
                 "ini:hdr_peak_brightness", "ini:hdr_black_level", "ini:hdr_brightness", "ini:gamma",
                 "REBAR_EXPOSURE", "REBAR_EXPOSURE_WAIT",
                 "REBAR_NO_TEARING", "REBAR_STRETCH", "REBAR_BORDERLESS_STRETCH", "REBAR_BORDERLESS_COMPOSED", "REBAR_BORDERLESS_EXACT", "REBAR_DARK_TITLE",
                 "REBAR_EVEN_PACING",
                 "REBAR_VSYNC", "ini:sync_interval") },
         [pscustomobject]@{ id = "upscaling"; title = "Upscaling"; always = $true; blurb = "DLSS 5 Neural Rendering, NVIDIA DLSS, AMD FSR 3/4, Intel XeSS 3.0.2, Ray Reconstruction, sharpening, INT8 and mip bias."; keys = @(
-                "REBAR_UPSCALER", "REBAR_UPSCALER_SCALE", "ini:neural_rendering", "ini:neural_rendering_scale",
+                "REBAR_UPSCALER", "REBAR_UPSCALER_SCALE", "ini:neural_rendering", "ini:neural_rendering_scale", "ini:neural_rendering_passes", "ini:neural_rendering_style", "ini:neural_rendering_strength", "ini:neural_rendering_detail", "ini:neural_rendering_local_tone", "ini:neural_rendering_skin_detail", "ini:neural_rendering_auto_mask", "ini:neural_rendering_preset",
                 "REBAR_SHARPENING", "REBAR_SHARPENER", "REBAR_RR", "REBAR_RR_PRESET", "REBAR_DLSS_PRESET",
                 "ini:scaling_mode", "ini:taa",
                 "REBAR_DLSS_INT8", "REBAR_DLSS_INT8_FG", "REBAR_DLSS_INT8_DIR", "REBAR_MIP_BIAS", "REBAR_FSR_AUTO_EXPOSURE", "REBAR_FSR_PRE_EXPOSURE", "REBAR_TITLE_DENOISERS",
@@ -1970,11 +2007,11 @@ function Get-GameGroups {
                 "REBAR_FG_HUDLESS", "REBAR_SL_BUFFERS", "REBAR_FG_PACE_MADE", "REBAR_STREAMLINE_VERIFY", "REBAR_SLFG_NO_CAMERA", "REBAR_FG_MIDFRAME", "REBAR_FSR_FG_VERSION",
                 "REBAR_ANTILAG2", "REBAR_FSR_PROXY", "REBAR_FSR_PROXY_UI") },
         [pscustomobject]@{ id = "picture"; title = "Picture"; blurb = "Texture detail, draw distance, crowd & traffic density, HUD, first-person, postFX and overlay."; keys = @(
-                "REBAR_TEXTURE_DETAIL", "REBAR_DRAW_SCALE", "REBAR_CROWD_DENSITY", "REBAR_TRAFFIC_DENSITY", "REBAR_HUD_PLACEMENT", "REBAR_HUD_SCALE", "REBAR_FIRST_PERSON",
+                "REBAR_TEXTURE_DETAIL", "ini:texture_sharpness", "ini:anisotropic_filtering", "ini:full_reflections", "REBAR_DRAW_SCALE", "REBAR_CROWD_DENSITY", "REBAR_TRAFFIC_DENSITY", "REBAR_HUD_PLACEMENT", "REBAR_HUD_SCALE", "REBAR_FIRST_PERSON",
                 "ini:first_person_fov",
                 "REBAR_DEPTH_OF_FIELD", "ini:motion_blur", "ini:motion_blur_scale", "ini:motion_blur_limit",
-                "REBAR_VIGNETTE", "REBAR_AIM_VIGNETTE", "REBAR_DARK_EDGES", "REBAR_HEAT_HAZE", "REBAR_OVERLAY_THEME",
-                "REBAR_PANEL_SCALE", "REBAR_PANEL_POSITION", "REBAR_MENU_SCALE", "REBAR_OVERLAY_OPACITY", "ini:perf_alerts") },
+                "REBAR_COLOR_FILTER", "REBAR_VIGNETTE", "REBAR_AIM_VIGNETTE", "REBAR_DARK_EDGES", "REBAR_HEAT_HAZE", "REBAR_OVERLAY_THEME",
+                "REBAR_PANEL_SCALE", "ini:panel_key", "REBAR_PANEL_POSITION", "REBAR_MENU_SCALE", "REBAR_OVERLAY_OPACITY", "ini:perf_alerts") },
         [pscustomobject]@{ id = "controls"; title = "Controls"; blurb = "Keyboard and mouse or a pad, button prompts, mouse feel and driving, and the DualSense: adaptive triggers, haptics, light bar and touchpad."; keys = @(
                 "REBAR_CONTROLS", "REBAR_DUALSENSE", "REBAR_MNK", "REBAR_MNK_BINDINGS", "REBAR_PROMPTS", "REBAR_MOUSE_SENS", "REBAR_ADS_SENS", "REBAR_MOUSE_INVERT_Y", "REBAR_MOUSE_CAMERA", "REBAR_MOUSE_RAW_THREAD", "REBAR_TURN_LIMIT", "REBAR_WALK_SCALE",
                 "REBAR_LMB_MELEE", "REBAR_WHEEL_SCROLL_INVERT", "REBAR_WHEEL_RADIAL_PANELS", "REBAR_MAP_MOUSE", "REBAR_MAP_DRAG_SENS", "REBAR_KEYBOARD_DRIVING", "REBAR_VEHICLE_AUTO_CENTER", "REBAR_STICK_DRAG_RANGE",
@@ -1983,17 +2020,17 @@ function Get-GameGroups {
                 "REBAR_DS_SDL", "REBAR_SMOOTH_STEERING", "REBAR_HIDE_PAD_CURSOR",
                 "ini:left_stick_sensitivity", "ini:left_stick_curve", "ini:right_stick_sensitivity", "ini:right_stick_curve") },
         [pscustomobject]@{ id = "startup"; title = "Startup"; blurb = "Intro and videos, language, store add-ons you own, mods and trainer."; keys = @(
-                "REBAR_SKIP_INTRO", "REBAR_SKIP_BINK", "REBAR_LANGUAGE", "REBAR_OWNED_PACK_ULTIMATE", "REBAR_OWNED_PACK_VICE_CITY", "REBAR_NO_MODS", "REBAR_TRAINER",
+                "REBAR_SKIP_INTRO", "REBAR_SKIP_BINK", "REBAR_LANGUAGE", "REBAR_OWNED_PACK_ULTIMATE", "REBAR_OWNED_PACK_VICE_CITY", "REBAR_NO_MODS", "REBAR_MODS_DIR_ONLY", "REBAR_TRAINER",
                 "REBAR_GAME_LANGUAGE") },
         [pscustomobject]@{ id = "shaders"; title = "Shaders"; always = $true; blurb = "The NVIDIA driver's shader heap for rebar.exe (set in the driver once, with administrator rights; too small and runs end with 0x887A0005), then how shaders are compiled and kept."; keys = @(
                 "REBAR_PRELOAD_THREADS", "REBAR_PIPELINE_HOLD_PRIORITY", "REBAR_PIPELINE_BLOBS", "REBAR_WARM_MANIFEST", "REBAR_QUAD_PREWARM",
                 "REBAR_KEEP_DRAWN_PIPELINES", "REBAR_KEEP_GRAPHICS_PIPELINES", "REBAR_NVIDIA_SHADOW_REPLACE", "REBAR_PIPELINE_WAIT_MS", "REBAR_QUAD_VARIANT_WAIT",
                 "REBAR_PIPELINE_BLOBS_MEMORY_MB", "REBAR_LAZY_PIPELINES", "REBAR_WAIT_PIPELINES", "REBAR_CATALOG_MMAP",
-                "REBAR_COMPILER_GUARD", "REBAR_WARM_BAD", "REBAR_SHED_DXIL", "REBAR_PRELOAD_NO_DEPTH", "REBAR_PIPELINE_BANNER", "REBAR_HIDE_PIPELINE_BANNER",
+                "REBAR_DRIVER_CACHE_WARM", "REBAR_THIN_EARLY_LARGE", "REBAR_COMPILER_GUARD", "REBAR_WARM_BAD", "REBAR_SHED_DXIL", "REBAR_PRELOAD_NO_DEPTH", "REBAR_PIPELINE_BANNER", "REBAR_HIDE_PIPELINE_BANNER",
                 "REBAR_SHADER_REPLACE") },
         [pscustomobject]@{ id = "performance"; title = "Performance"; blurb = "World loading, memory (the game's sound kept in memory too), streaming, waits and copy optimisations."; keys = @(
                 "REBAR_KEEP_WORLD_LOAD", "REBAR_AUDIO_LOCK", "REBAR_TITLE_MEMORY", "REBAR_RESIDENCY_PRIORITY", "REBAR_RESIDENCY_ALIAS_POOL", "REBAR_OPT_FENCE_WAIT", "REBAR_PATCH_WAITS", "REBAR_PACK_COPIES", "REBAR_ASYNC_COMPUTE",
-                "REBAR_SUBRENDER_WORKERS", "--card-budget", "--stream-budget", "REBAR_DSTORAGE_WORKERS", "REBAR_DSTORAGE_STAGING_MB", "REBAR_DSTORAGE_CACHE_GB", "REBAR_KEPT_MIPS_MB", "REBAR_HOST_RAM_FLOOR_MB", "REBAR_OWNERLESS_VIEWS",
+                "REBAR_SUBRENDER_WORKERS", "REBAR_SUBRENDER_DEFER_WAKE", "REBAR_SUBRENDER_SKIP_YIELD", "REBAR_THIN_TAIL_BOOST", "REBAR_FRAME_WAITABLE_TIMER", "--card-budget", "--stream-budget", "REBAR_DSTORAGE_WORKERS", "REBAR_DSTORAGE_ZLIB_ROTATE", "REBAR_DSTORAGE_TOPOLOGY_V2", "REBAR_TEXEVENTS_DEFER_BLOCKED", "REBAR_TRANSIENT_KEEP_ON_STREAM", "REBAR_STAND_PREFETCH", "REBAR_DESCRIPTOR_COARSE_STRIPES", "REBAR_DSTORAGE_STAGING_MB", "REBAR_DSTORAGE_CACHE_GB", "REBAR_KEPT_MIPS_MB", "REBAR_HOST_RAM_FLOOR_MB", "REBAR_OWNERLESS_VIEWS",
                 "REBAR_ALIAS_SHARE", "REBAR_BURY_LAG", "REBAR_CARD_WAIT", "REBAR_COALESCE_SENDS", "REBAR_COLD_SKIP", "REBAR_CULL_FIRST", "REBAR_DIRTY_4K", "REBAR_DRIVER_CACHE_TRIM", "REBAR_FILLED_LEVELS",
                 "REBAR_HEAP_COALESCE", "REBAR_HEAP_SCATTER", "REBAR_LIGHT_REFRESH", "REBAR_PLACE_MOVE", "REBAR_PRIORITY_BOOST", "REBAR_SEND_AS_PREPARED", "REBAR_SEND_AS_PREPARED_PARTS",
                 "REBAR_SWEEP", "REBAR_VIEW_SHAPES", "REBAR_VIEW_STRIPES",
@@ -2129,6 +2166,18 @@ function Get-IniSettingPage([string]$Key, [string]$Section) {
     switch ($Key) {
         "neural_rendering" { return "upscaling" }
         "neural_rendering_scale" { return "upscaling" }
+        "neural_rendering_passes" { return "upscaling" }
+        "neural_rendering_style" { return "upscaling" }
+        "neural_rendering_strength" { return "upscaling" }
+        "neural_rendering_detail" { return "upscaling" }
+        "neural_rendering_local_tone" { return "upscaling" }
+        "neural_rendering_skin_detail" { return "upscaling" }
+        "neural_rendering_auto_mask" { return "upscaling" }
+        "neural_rendering_preset" { return "upscaling" }
+        "texture_sharpness" { return "picture" }
+        "anisotropic_filtering" { return "picture" }
+        "full_reflections" { return "picture" }
+        "panel_key" { return "picture" }
         "scaling_mode" { return "upscaling" }
         "taa" { return "upscaling" }
         "frame_warp" { return "frame-generation" }

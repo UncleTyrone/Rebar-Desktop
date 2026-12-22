@@ -8,7 +8,7 @@ and auto-repin v072_cache_compat.rs source hashes.
 Vodka ref to sync (default: upstream/main). When Ref is not upstream/main, -NoPull is implied.
 
 .PARAMETER VodkaSource
-Local clone of skuza-oss/vodka to pull fresh first (default: D:\GTA 6\sources\vodka).
+Local clone of the vodka mirror (https://git.gtahub.st/github/skuza-oss--vodka) to pull fresh first (default: D:\GTA 6\sources\vodka).
 
 .PARAMETER NoPull
 Skip pulling origin/main inside VodkaSource (still fetches upstream into this repo).

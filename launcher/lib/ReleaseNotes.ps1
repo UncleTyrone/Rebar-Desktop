@@ -1,4 +1,4 @@
-# lib/ReleaseNotes.ps1: Release Notes timeline parser, bundled + GitHub UncleTyrone/rebar-main
+# lib/ReleaseNotes.ps1: Release Notes timeline parser, bundled + GitHub UncleTyrone/Rebar-Desktop
 # reader, and outdated-version banner check (ported from AmericasLauncher ReleaseNotes & LauncherAge).
 # Pure PowerShell 5.1, ASCII only.
 

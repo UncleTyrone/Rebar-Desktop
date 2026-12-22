@@ -29,6 +29,9 @@ function Get-VodkaBindingActions {
         [pscustomobject]@{ Key = "VehicleAim";           Group = "Vehicle";  Default = "Mouse2";          Label = "Vehicle Aim" }
         [pscustomobject]@{ Key = "AircraftYawLeft";      Group = "Vehicle";  Default = "Q";               Label = "Aircraft Yaw Left" }
         [pscustomobject]@{ Key = "AircraftYawRight";     Group = "Vehicle";  Default = "E";               Label = "Aircraft Yaw Right" }
+        [pscustomobject]@{ Key = "AircraftRollLeft";     Group = "Vehicle";  Default = "none";            Label = "Aircraft Roll Left" }
+        [pscustomobject]@{ Key = "AircraftRollRight";    Group = "Vehicle";  Default = "none";            Label = "Aircraft Roll Right" }
+        [pscustomobject]@{ Key = "AircraftFire";         Group = "Vehicle";  Default = "none";            Label = "Aircraft Fire Override" }
         [pscustomobject]@{ Key = "AircraftPitchForward"; Group = "Vehicle";  Default = "Shift";           Label = "Aircraft Pitch Forward" }
         [pscustomobject]@{ Key = "AircraftPitchBack";    Group = "Vehicle";  Default = "Ctrl";            Label = "Aircraft Pitch Back" }
         [pscustomobject]@{ Key = "AircraftGear";         Group = "Vehicle";  Default = "G";               Label = "Aircraft Landing Gear" }
@@ -54,6 +57,8 @@ function Get-DefaultVodkaBindings {
         KeyboardDriving   = "1"
         VehicleAutoCenter = "auto"
         NativeActions     = "1"
+        AircraftBumperYaw = "0"
+        AircraftTenkeyless = "0"
         WheelWeaponSwitch = "1"
         SprintMode        = "tap"
         RightStickMouse   = "Alt"
@@ -78,6 +83,8 @@ function Read-VodkaBindingsIni([string]$Path) {
         $v = $t.Substring($eq + 1).Trim()
         if ($k -ieq "MouseSensitivity") { $k = "AimSensitivity" }
         if ($k -ieq "vehicle_auto_center") { $k = "VehicleAutoCenter" }
+        if ($k -ieq "AircraftPitchDown") { $k = "AircraftPitchForward" }
+        if ($k -ieq "AircraftPitchUp") { $k = "AircraftPitchBack" }
         $matched = $null
         foreach ($ek in @($map.Keys)) {
             if ($ek.Equals($k, [StringComparison]::OrdinalIgnoreCase)) { $matched = $ek; break }
@@ -228,6 +235,8 @@ function Show-BindingsEditorDialog($App) {
         [pscustomobject]@{ Key = "WheelWeaponSwitch"; Label = "Scroll wheel switches weapons" },
         [pscustomobject]@{ Key = "Prompts"; Label = "Button icons" },
         [pscustomobject]@{ Key = "NativeActions"; Label = "Extra PC keys" },
+        [pscustomobject]@{ Key = "AircraftBumperYaw"; Label = "Aircraft roll and fire keys (1 = on)" },
+        [pscustomobject]@{ Key = "AircraftTenkeyless"; Label = "Aircraft look keys for tenkeyless boards (1 = on)" },
         [pscustomobject]@{ Key = "AutoPadLayout"; Label = "Match controller layout" },
         [pscustomobject]@{ Key = "KeyboardDriving"; Label = "Keyboard vehicle controls" },
         [pscustomobject]@{ Key = "VehicleAutoCenter"; Label = "Vehicle camera auto-center" },

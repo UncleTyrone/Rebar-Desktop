@@ -2,23 +2,23 @@
 
 <div align="center">
 
-[![Latest Release](https://img.shields.io/github/v/release/UncleTyrone/rebar-main?include_prereleases&filter=Rebar-*&label=latest%20Rebar)](https://github.com/UncleTyrone/rebar-main/releases)
-[![Upstream: skuza-oss/vodka](https://img.shields.io/badge/upstream-skuza--oss%2Fvodka-blue)](https://github.com/skuza-oss/vodka)
+[![Latest Release](https://img.shields.io/github/v/release/UncleTyrone/Rebar-Desktop?include_prereleases&filter=Rebar-*&label=latest%20Rebar)](https://github.com/UncleTyrone/Rebar-Desktop/releases)
+[![Engine: vodka 0.9.0](https://img.shields.io/badge/engine-vodka%200.9.0-blue)](https://git.gtahub.st/github/skuza-oss--vodka)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 
-**[💬 Join Rebar on Fluxer](https://fluxer.gg/ujtj7ikc)** · **[⬇️ Latest release](https://github.com/UncleTyrone/rebar-main/releases)** · **[🐞 Report a bug](https://github.com/UncleTyrone/rebar-main/issues)**
+**[💬 Join Rebar on Fluxer](https://fluxer.gg/ujtj7ikc)** · **[⬇️ Latest release](https://github.com/UncleTyrone/Rebar-Desktop/releases)** · **[🐞 Report a bug](https://github.com/UncleTyrone/Rebar-Desktop/issues)**
 
 </div>
 
-**Rebar** is a fork of [**vodka**](https://github.com/skuza-oss/vodka) (`v0.8.1`) that runs an Xbox Series title natively on Windows from files the user supplies. It maps the title into a host process, binds its console imports, and translates its RDNA2 shaders to PC DXIL. It carries vodka's entire performance-tuned engine with Rebar's six small engine patches layered on top (unlimited frame rate, the overlay logo and theme, the upscaler mode and resolution names, and frame generation up to 6x) and bundles Rebar's own single-file WPF launcher. The focus is pushing rendered frame rates, VRAM stability, and effortless PC setup.
+**Rebar** is an independent project built on the [**vodka**](https://git.gtahub.st/github/skuza-oss--vodka) engine (`v0.9.0`). It runs an Xbox Series title natively on Windows from files the user supplies. It maps the title into a host process, binds its console imports, and translates its RDNA2 shaders to PC DXIL. It carries vodka's entire performance-tuned engine with Rebar's small engine patches layered on top (unlimited frame rate, the overlay logo and theme, the upscaler mode and resolution names, frame generation up to 6x, and the DLSS Enabler and F9 frame counts) and bundles Rebar's own single-file WPF launcher. The focus is pushing rendered frame rates, VRAM stability, and effortless PC setup.
 
 **This repository and its release zip contain no original game files, game code, game assets, saves, caches, or proprietary SDK binaries.** Supply your own copy of the Xbox Series title. Rebar is independent of the game's developer and publisher. The layer uses replacement HLSL written by hand or adapted from the layer's own shader translation output.
 
 ## Community & support
 
 - Chat, help and news: [Rebar on Fluxer](https://fluxer.gg/ujtj7ikc)
-- Questions: [GitHub Discussions](https://github.com/UncleTyrone/rebar-main/discussions). Bug reports: [GitHub Issues](https://github.com/UncleTyrone/rebar-main/issues). The launcher's **What's New** page lists what changed in each release.
-- The engine is [vodka](https://github.com/skuza-oss/vodka) by **skuza**. You can support the engine's author on [Ko-fi](https://ko-fi.com/skuza).
+- Questions: [GitHub Discussions](https://github.com/UncleTyrone/Rebar-Desktop/discussions). Bug reports: [GitHub Issues](https://github.com/UncleTyrone/Rebar-Desktop/issues). The launcher's **What's New** page lists what changed in each release.
+- The engine is [vodka](https://git.gtahub.st/github/skuza-oss--vodka) by **skuza**. You can support the engine's author on [Ko-fi](https://ko-fi.com/skuza).
 
 ## Requirements
 
@@ -33,13 +33,13 @@
 <a name="releases"></a><a name="one-file-rebarexe"></a>
 <p align="center"><img src="docs/images/readme/banner-release.png?v=3" alt="Releases" width="100%"></p>
 
-A Rebar release is a zip named like the build, for example **`rebar-0.8.1-release.zip`**, written to `packages\`. The zip contains one folder, `rebar-0.8.1-release`, and that folder holds `INSTALL.bat`, `rebar.exe`, and a plain `README.txt` with the changelog. The normal build stays in `builds\rebar-0.8.1-release\` with the same three files. Run `INSTALL.bat` from inside the release folder to copy that build into `C:\Rebar\builds\rebar-0.8.1-release` and, if you answer Yes in the Windows popup, add a desktop shortcut named **Rebar**. A shortcut that is already on the desktop is updated to the new build, and the popup tells you so. The in-launcher updater asks the same way. Double-click the shortcut or `rebar.exe`: the launcher opens, and it gets everything else the game needs.
+A Rebar release is a zip named like the build, for example **`rebar-0.9.0-release.zip`**, written to `packages\`. The zip contains one folder, `rebar-0.9.0-release`, and that folder holds `INSTALL.bat`, `rebar.exe`, and a plain `README.txt` with the changelog. The normal build stays in `builds\rebar-0.9.0-release\` with the same three files. Run `INSTALL.bat` from inside the release folder to copy that build into `C:\Rebar\builds\rebar-0.9.0-release` and, if you answer Yes in the Windows popup, add a desktop shortcut named **Rebar**. A shortcut that is already on the desktop is updated to the new build, and the popup tells you so. The in-launcher updater asks the same way. Double-click the shortcut or `rebar.exe`: the launcher opens, and it gets everything else the game needs.
 
-**GitHub tag scheme.** Product releases are tagged **`Rebar-v` + vodka's version** (for example `Rebar-v0.8.1`). The launcher checks `Rebar-v*` releases on start and prefers the matching `rebar-*-release.zip` asset. Plain `v*` tags on this repo mirror upstream `skuza-oss/vodka` history, not product downloads. The GTAHub mirror gets branches and tags on every push, and a release only on a release push: a pushed `Rebar-v*` tag creates the mirror release, and publishing the GitHub release copies its notes and assets.
+**GitHub tag scheme.** Product releases are tagged **`Rebar-v` + vodka's version** (for example `Rebar-v0.9.0`). The launcher checks `Rebar-v*` releases on start and prefers the matching `rebar-*-release.zip` asset. Only `Rebar-v*` tags are product downloads. The GTAHub mirror gets branches and tags on every push, and a release only on a release push: a pushed `Rebar-v*` tag creates the mirror release, and publishing the GitHub release copies its notes and assets.
 
 | What | Where |
 |---|---|
-| **Release tag** | `Rebar-v` + version (e.g. `Rebar-v0.8.1`). |
+| **Release tag** | `Rebar-v` + version (e.g. `Rebar-v0.9.0`). |
 | **In the release** | `rebar-<version>-release.zip` containing `rebar-<version>-release\` with `INSTALL.bat`, `rebar.exe`, and `README.txt`. The same folder is the normal build. |
 | **Packed inside `rebar.exe`** | The WPF launcher, the compiled replacement shaders, the reference launch profiles and switch catalog (matching vodka's defaults), and the runtime download scripts (`scripts/get/`). |
 | **Unpacked at first start** | The launcher into `%LOCALAPPDATA%\rebar\launcher`, the shaders into `%LOCALAPPDATA%\rebar\shader-replace\`. Nothing is written beside `rebar.exe` for this. |
@@ -82,7 +82,7 @@ The launcher pages:
 | **Logs** | Run history, live run stats (time, memory, FPS), logs and save-backups folders, screenshots, and redacted log archive export. |
 | **Photos** | Browse in-game phone photos and Photo Mode screenshots, export them as PNG, and delete the selected one after you confirm. |
 | **What's New** | The release notes for each version, filterable by New, Improved and Fixed. |
-| **Settings** | **Check for updates** and **Install update** (`Rebar-v*` zips on `UncleTyrone/rebar-main`), folder paths, remembered window size, automatic runtime installs, shader replacement folder, Discord Rich Presence, memory guard, raw `REBAR_*` switch overrides, and machine locks. |
+| **Settings** | **Check for updates** and **Install update** (`Rebar-v*` zips on `UncleTyrone/Rebar-Desktop`), folder paths, remembered window size, automatic runtime installs, shader replacement folder, Discord Rich Presence, memory guard, raw `REBAR_*` switch overrides, and machine locks. |
 
 `rebar.exe <command>` (`run`, `prepare-shaders`, `config`, `nv-profile`, `translate`, `inspect`, `census`, `shader-info`, `lib-exports`, `shader-manifest`) also works directly from a terminal: see [`docs/environment-variables.md`](docs/environment-variables.md).
 
@@ -97,8 +97,8 @@ The launcher pages:
 | **[In-Game Settings & Features](#in-game-settings-and-performance)** | F9/F10, overlays, HDR, upscaling, frame generation, mods, ultrawide, mouse and keyboard, photo mode, effects |
 | **[Performance](#performance)** | Benchmarks of the vodka engine Rebar runs, offline shader prewarming, long-frame diagnosis |
 | **[Fast Self-Diagnosis](#fast-self-diagnosis-most-common-issues)** | The most common exit codes and fixes |
-| **[What's Added in Rebar](#whats-added-in-rebar)** | Vodka `v0.8.1` engine backend + Rebar launcher + Rebar's engine patches |
-| **[The Sync Program](#the-sync-program)** | How `sync\take-vodka.ps1` tracks `skuza-oss/vodka` with 0 commits behind upstream |
+| **[What's Added in Rebar](#whats-added-in-rebar)** | Vodka `v0.9.0` engine backend + Rebar launcher + Rebar's engine patches |
+| **[The Sync Program](#the-sync-program)** | How `sync\take-vodka.ps1` takes each new vodka engine release into Rebar |
 | **[CLI & Environment Variables Reference](docs/environment-variables.md)** | `rebar.exe` commands and vodka's `REBAR_*` environment switches |
 | **[Frame Warp (Reflex 2)](docs/frame-warp.md)** | Async reprojection / Frame Warp details and toggles |
 | **[CPU Replay](docs/cpu-replay.md)** & **[GPU Replay](docs/gpu-replay.md)** | Offline replay & visual regression guides ([visual-regression.md](docs/visual-regression.md)) |
@@ -109,7 +109,7 @@ The launcher pages:
 
 **You need:** Windows 10 or 11 x64, a CPU with AVX2 (x86-64-v3), a GPU with DirectX 12 ray tracing 1.1, mesh shaders and barycentrics, 16 GB+ RAM, 20 GB free on the cache drive, and your own copy of the game.
 
-1. **Download `rebar-<version>-release.zip`** from the newest [**`Rebar-v*` release**](https://github.com/UncleTyrone/rebar-main/releases), unpack it, and run **`INSTALL.bat`** inside the release folder.
+1. **Download `rebar-<version>-release.zip`** from the newest [**`Rebar-v*` release**](https://github.com/UncleTyrone/Rebar-Desktop/releases), unpack it, and run **`INSTALL.bat`** inside the release folder.
 2. **Double-click the Rebar shortcut.** The WPF launcher opens.
 3. **On Play, set your game folder** (**Browse...**: the unpacked folder containing `game_scarlett_master.exe` and the `.rpf` files). Console defaults to **Series S** (matching vodka; switch to **Series X** on 16 GB+ VRAM cards if desired).
 4. **Open PC Setup.** Fix any yellow or red checks (**Apply all fixes**). On NVIDIA, run the shader heap fix (`rebar.exe nv-profile`, elevated once). On laptops / dual-GPU PCs, set `rebar.exe` to **High Performance** GPU.
@@ -355,9 +355,10 @@ Scheduling, pipeline retention and long-frame diagnostics incorporate work from 
 <a name="whats-added-in-rebar"></a>
 <p align="center"><img src="docs/images/readme/banner-added.png?v=3" alt="What's Added in Rebar" width="100%"></p>
 
-Rebar runs **pure vodka (`v0.8.1`)** as its engine backend (zero dual-upstream merge compromises), plus Rebar's own launcher, packaging, and six small engine patches:
+Rebar runs **vodka (`v0.9.0`)** as its engine backend (zero dual-upstream merge compromises), plus Rebar's own launcher, packaging, and seven small engine patches:
 
-### Vodka `v0.8.1` engine backend (unmodified except the patches below)
+### Vodka `v0.9.0` engine backend (unmodified except the patches below)
+- **v0.9.0 engine:** smooth frame pacing (adaptive, on by default) with the high-resolution frame timer and triple-buffered swap chains, Reflex auto-sleep changes, DirectStorage zlib cache limits and streaming fixes for driving, live DLSS 5 Neural Rendering tuning (style, strength, detail, local tone, skin detail, auto mask, preset, up to 3 passes), texture sharpness, 16x anisotropic filtering, full-detail reflections, a colour filter, a configurable overlay key, the new aspect ratios and sizes, and the lighting and shader fixes in its changelog.
 - **v0.8.0 / v0.8.1 engine:** CPU and VRAM work, AMD RDNA 4 ray-query guards, RCAS/CAS/NIS sharpening, redesigned F9/F10 overlays, the calibrated `vram-model.json` advisor, and the 0.8.1 Auto+Ultrawide native-resolution fix. Rebar keeps the engine files `launcher/src/theme.css`, `launcher/src/vram-model.json` and `scripts/evidence/` that vodka 0.8 compiles or tests against.
 - **GPU, VRAM & PGO Wave 1-3 performance:** isolated 16 MiB Geometry tile heaps and 32 MiB small-card heaps, 4 MiB producer-segregated copy slabs, batched texture descriptor remakes with private SRV dedup, L1 StagedMemo & FlatBundleCache, ordered mixed barrier coalescing, async-compute overlap, lock-free MIPS deferral, zero-`vzeroupper` safecopy, SplitMix64 texture-reader sharding, and opt-in `pgo-flush` support.
 - **Shaders & cache:** 5-profile checked translation digest tables (25,904 programs across NVIDIA / AMD / RDNA2 / RDNA4 / Wine), unified `TranslatorPolicy` + `EffectiveSettings`, per-profile output-digest keying, offline/lazy PSO crash journal, Wave32 lane mask, native AMD glass rule, water lighting replacement, and release fat-LTO `x86-64-v3` builds.
@@ -372,6 +373,7 @@ Every Rebar change to a vodka file is a numbered patch that the sync applies to 
 - **`0004-upscaler-mode-names.patch`:** the F10 menu reads the launcher's upscaler mode names (`native`, `quality`, ...) as well as scales.
 - **`0005-resolution-names.patch`:** the game reads the resolution names the launcher sends (`1440p`, `4k`, ...), so 1440p no longer boots as 4K.
 - **`0006-frame-generation-up-to-6x.patch`:** DLSS frame generation goes up to 6x (five generated pictures to each of the title's frames), stepping down to what the card and driver take. XeSS keeps 4x and FSR 2x.
+- **`0007-dlss-enabler-and-f9-counts.patch`:** the DLSS Enabler frame generation row (1x-6x through nvngx.ini), OptiScaler 1x-6x, and an F9 panel that counts the add-on's frames from the swap chain.
 
 Vodka's `REBAR_FRAME_RATE` already accepts `1..=1000`. Patch `0001` spans three files (`frame.rs`, `dlssfg.rs`, `host.rs`):
 - **Frame generation 1000/s output ceiling (`frame.rs`):** lengthens the base frame interval only when `base_fps * (1 + generated)` would exceed `OUTPUT_CEILING_FPS = 1000`, preventing 2000-4000 FPS menu runaways under uncapped frame generation.
@@ -390,14 +392,14 @@ Vodka's `REBAR_FRAME_RATE` already accepts `1..=1000`. Patch `0001` spans three 
 <a name="the-sync-program"></a>
 <p align="center"><img src="docs/images/readme/banner-sync.png?v=3" alt="The Sync Program" width="100%"></p>
 
-Upstream engine updates from [`skuza-oss/vodka`](https://github.com/skuza-oss/vodka) enter Rebar in one command:
+New vodka engine releases, taken from the [vodka mirror](https://git.gtahub.st/github/skuza-oss--vodka), enter Rebar in one command:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File sync\take-vodka.ps1
 ```
 
-- **Pulls fresh vodka** into `D:\GTA 6\sources\vodka` and fetches `upstream` into `src\rebar`.
-- **0 commits behind upstream:** builds each renamed commit in a temp worktree after `git merge -s ours --no-commit <vodka-sha>` so `skuza-oss/vodka`'s real commit SHA is always a direct ancestor of `main` (`git rev-list --left-right --count upstream/main...main` prints `0` on the left).
+- **Pulls fresh vodka** from the mirror into `D:\GTA 6\sources\vodka` and fetches `upstream` (that local clone) into `src\rebar`.
+- **Always up to date with vodka:** builds each renamed commit in a temp worktree after `git merge -s ours --no-commit <vodka-sha>` so vodka's real commit SHA is always a direct ancestor of `main` (`git rev-list --left-right --count upstream/main...main` prints `0` on the left).
 - **Mechanical rename only:** `sync\vodka-sync.py` drops colliding vodka-only directories (`launcher/`, `scripts/`, `.github/`, `.agents/`, `evals/`, `README.md`, `CHANGELOG.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `AGENTS.md`) except `launcher/src/theme.css`, `launcher/src/vram-model.json` and `scripts/evidence/`, applies the engine patches in `sync\patches` (every Rebar change to a vodka file lives there; `python sync\engine-patch.py --check` lists any that does not), and renames `larp` + `vodka` to `rebar` with zero scrub overhead.
 - **Auto-repins `v072_cache_compat.rs`:** updates renamed Rust source BLAKE3 pins automatically after merge so `cargo test` stays green on every sync.
 - **Keeps What's New current:** `sync\update-relnotes.ps1` writes launcher release notes for each new version and regenerates `launcher\relnotes\CHANGELOG.txt`, the plain changelog that ships in each package `README.txt`.
@@ -415,7 +417,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build\build.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File launcher\Rebar.ps1 -SelfTest
 ```
 
-`scripts\build\build.ps1` builds and packages in one run: `builds\rebar-0.8.1-release\rebar.exe` (single file with launcher, reference files, fetch scripts, and compiled replacement shaders embedded) and `packages\rebar-0.8.1-release.zip`. `launcher\Rebar.ps1 -SelfTest` runs the launcher's own test suite and does not need game files.
+`scripts\build\build.ps1` builds and packages in one run: `builds\rebar-0.9.0-release\rebar.exe` (single file with launcher, reference files, fetch scripts, and compiled replacement shaders embedded) and `packages\rebar-0.9.0-release.zip`. `launcher\Rebar.ps1 -SelfTest` runs the launcher's own test suite and does not need game files.
 
 The launcher gallery is rendered from the launcher itself, headless, with folder paths and hardware blurred and each picture at its own gradient phase. To refresh it after a UI change (needs Python with Pillow):
 
@@ -435,7 +437,7 @@ A launch from the repository root in PowerShell (matching vodka's defaults):
 <a name="credits-contributors--license"></a>
 <p align="center"><img src="docs/images/readme/banner-credits.png?v=3" alt="Credits, Contributors & License" width="100%"></p>
 
-Rebar is built directly on [**vodka**](https://github.com/skuza-oss/vodka) by **SKUZA (`@skuza-oss`)** and all vodka and upstream Xbox Series compatibility-layer contributors (including **Marvisak**, **ivall**, **ZiZc3**, **outcome**, **dashdogy**, **SpaYco**, **RicerBoy**, **Androtim**, **CaullenOmdahl**, and the wider community).
+Rebar is built directly on [**vodka**](https://git.gtahub.st/github/skuza-oss--vodka) by **SKUZA (`@skuza-oss`)** and all vodka and upstream Xbox Series compatibility-layer contributors (including **Marvisak**, **ivall**, **ZiZc3**, **outcome**, **dashdogy**, **SpaYco**, **RicerBoy**, **Androtim**, **CaullenOmdahl**, and the wider community).
 
 Licensed under **GPL-3.0-or-later**. Third-party source retains its upstream notices. Publish each binary release alongside equivalent access to the complete corresponding source for that exact build at no additional charge, including its build scripts, shader sources, and launcher sources. See [LICENSE](LICENSE) and [GPLv3 section 6](https://www.gnu.org/licenses/gpl-3.0.html#section6).
 

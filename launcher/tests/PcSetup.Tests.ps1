@@ -192,7 +192,7 @@ $badZip = [IO.Path]::Combine($zipRoot, "bad.zip")
 $badThrew = $false
 try { [void](Get-RebarReleaseZipLayout $badZip) } catch { $badThrew = $true }
 Assert-True $badThrew "a zip without the release folder is refused"
-Assert-True ((Get-RebarUpdateRepo) -ceq "UncleTyrone/rebar-main") "updates only query UncleTyrone/rebar-main"
+Assert-True ((Get-RebarUpdateRepo) -ceq "UncleTyrone/Rebar-Desktop") "updates only query UncleTyrone/Rebar-Desktop"
 Assert-True ((Get-RebarUpdateUserAgent) -match '^Rebar-Launcher/') "user-agent starts with Rebar-Launcher"
 Assert-equal "Rebar-" (Get-RebarReleaseTagPrefix) "product tags use the Rebar- prefix"
 $links = @(Get-RebarCommunityLinks)

@@ -1,4 +1,4 @@
-# Mirror UncleTyrone/rebar-main on every push.
+# Mirror UncleTyrone/Rebar-Desktop on every push.
 # Secret: GTAHUB_TOKEN (Forgejo token with repository read/write). MIRROR2_TOKEN is accepted as a fallback.
 # Without a token the jobs say so and do nothing.
 # The GTAHub repository currently holds a different history, so main and tags are force-pushed.
@@ -27,8 +27,8 @@ permissions:
   contents: read
 
 env:
-  MIRROR_URL: https://git.gtahub.st/UncleTyrone/rebar-main.git
-  MIRROR_API: https://git.gtahub.st/api/v1/repos/UncleTyrone/rebar-main
+  MIRROR_URL: https://git.gtahub.st/UncleTyrone/Rebar-Desktop.git
+  MIRROR_API: https://git.gtahub.st/api/v1/repos/UncleTyrone/Rebar-Desktop
 
 jobs:
   mirror-git:
@@ -38,7 +38,7 @@ jobs:
     concurrency:
       group: mirror-git
       cancel-in-progress: false
-    if: github.repository == 'UncleTyrone/rebar-main'
+    if: github.repository == 'UncleTyrone/Rebar-Desktop'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -73,7 +73,7 @@ jobs:
       cancel-in-progress: false
     needs: mirror-git
     if: >-
-      github.repository == 'UncleTyrone/rebar-main' &&
+      github.repository == 'UncleTyrone/Rebar-Desktop' &&
       (github.event_name == 'release' || inputs.tag != '' ||
       (github.ref_type == 'tag' && startsWith(github.ref_name, 'Rebar-v')))
     runs-on: ubuntu-latest
@@ -130,7 +130,7 @@ jobs:
             REL_ID=$(curl -sS -H "$AUTH" "${API}/tags/${TAG}" | jq -r '.id // empty' 2>/dev/null || true)
           fi
           if [ -z "$REL_ID" ]; then
-            echo "::error::Could not create or find release $TAG at git.gtahub.st/UncleTyrone/rebar-main (HTTP ${CODE}); the token needs write access to the repository and Releases must be on"
+            echo "::error::Could not create or find release $TAG at git.gtahub.st/UncleTyrone/Rebar-Desktop (HTTP ${CODE}); the token needs write access to the repository and Releases must be on"
             exit 1
           fi
 
