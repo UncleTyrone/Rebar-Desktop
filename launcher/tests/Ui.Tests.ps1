@@ -593,12 +593,14 @@ $savedAddons = $app.FrameGenAddons
 try {
     [IO.File]::WriteAllText((Join-Path $optiTmp "OptiScaler.ini"), "[FrameGen]`r`nEnabled=auto`r`n")
     [void][IO.Directory]::CreateDirectory((Join-Path $optiTmp "OptiScaler\plugins")); [IO.File]::WriteAllText((Join-Path $optiTmp "OptiScaler\plugins\MFGUnlocker.asi"), "x")
-    $app.FrameGenAddons = [pscustomobject]@{ ExeDir = $optiTmp; OptiScaler = (Join-Path $optiTmp "dxgi.dll"); Ini = $null; Route = "off"; Mfg = ""; Other = @() }
     foreach ($m in 1, 2, 6) {
         foreach ($item in @($e.FrameGenOptiMultiplier.Items)) { if ([int]$item.Tag -eq $m) { $e.FrameGenOptiMultiplier.SelectedItem = $item } }
         $threw = ""
+        $app.FrameGenAddons = [pscustomobject]@{ ExeDir = $optiTmp; OptiScaler = (Join-Path $optiTmp "dxgi.dll"); Ini = $null; Route = "off"; Mfg = ""; Other = @() }
+        Set-SwitchValue $app.Settings "REBAR_FRAME_GENERATION" "2x"; Set-SwitchValue $app.Settings "REBAR_FRAME_GENERATOR" "fsr"
         try { Invoke-UiOptiScalerSetup $app $null $null } catch { $threw = $_.Exception.Message }
         Assert-Equal "" $threw "Configure OptiScaler at ${m}x does not throw ($threw)"
+        Assert-True ((Get-SwitchValue $app.Settings "REBAR_FRAME_GENERATION") -eq "off" -and (Get-SwitchValue $app.Settings "REBAR_FRAME_GENERATOR") -eq "") "Configure OptiScaler at ${m}x sets Rebar's own frame generation to off"
     }
 } finally { $app.FrameGenAddons = $savedAddons; Remove-Item -LiteralPath $optiTmp -Recurse -Force -ErrorAction SilentlyContinue }
 Set-GameF1PageVisible $app "upscaling"

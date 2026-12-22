@@ -1490,6 +1490,7 @@ function Invoke-UiOptiScalerInstall($App, $Control, $Info) {
     if ($source -eq "") { return }
     $r = Install-OptiScaler $source $dir
     if (-not $r.Ok) { [void](Show-RebarDialog -Title "OptiScaler not installed" -Kind "warn" -Buttons @("OK") -Message $r.Message); Update-FrameGenAddonsPanel $App; return }
+    Set-UiOptiScalerRebarSettings $App
     Update-FrameGenAddonsPanel $App
     $answer = Show-RebarDialog -Title "OptiScaler installed" -Kind "question" -Buttons @("Set up OptiScaler.ini", "Later") `
         -Message "$($r.Message)`r`n`r`nSet up its OptiScaler.ini for rebar now (DLSS and Streamline only, $([string]$App.El.FrameGenOptiMultiplier.SelectedItem.Content), with Rebar's own frame generation off)? Configure downloads the Streamline files and the MFG Unlocker plugin it needs."
@@ -1572,7 +1573,6 @@ function Update-UiOptiScalerPrerequisites($App, [string]$ExeDir, [int]$Multiplie
         [void](Start-UiJob $App "optiscaler-nvidia" 'param($dir) Install-OptiScalerNvidiaFiles $dir' @($ExeDir) "Complete-UiOptiScalerNvidia")
     }
     if ($Multiplier -ge 2) {
-        Set-UiOptiScalerRebarSettings $App
         # MFG Unlocker is part of OptiScaler here (5x and 6x need nothing else): fetched as its plugin when it is not there yet.
         if (-not [IO.File]::Exists((Get-OptiScalerMfgPluginPath $ExeDir)) -and -not [bool]$App.OptiScalerMfgBusy) {
             $App.OptiScalerMfgBusy = $true
@@ -1606,6 +1606,7 @@ function Complete-UiOptiScalerDownload($App, $Result, [string]$ErrorText) {
         [void](Show-RebarDialog -Title "OptiScaler not installed" -Kind "warn" -Buttons @("OK") -Message $why)
         return
     }
+    Set-UiOptiScalerRebarSettings $App
     Update-FrameGenAddonsPanel $App
     Update-RuntimeSdkStatus $App
     Invoke-UiOptiScalerSetup $App $null $null ([string]$Result.Message)
@@ -1620,6 +1621,8 @@ function Invoke-UiOptiScalerSetup($App, $Control, $Info, [string]$Lead = "") {
     $ini = [IO.Path]::Combine([string]$found.ExeDir, "OptiScaler.ini")
     try { [void](Set-OptiScalerForRebar $ini $mult) }
     catch { Set-Status $App "Could not write ${ini}: $($_.Exception.Message)" "bad"; return }
+    # Rebar's own frame generation is off whatever the multiplier: the frames (if any) are OptiScaler's.
+    Set-UiOptiScalerRebarSettings $App
     $warns = @(if ($mult -gt 1) { Update-UiOptiScalerPrerequisites $App ([string]$found.ExeDir) $mult })
     Update-RuntimeSdkStatus $App
     Update-FrameGenAddonsPanel $App
