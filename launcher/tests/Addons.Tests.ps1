@@ -41,14 +41,17 @@ $iniPath = [IO.Path]::Combine($exeDir, "OptiScaler.ini")
 [IO.File]::WriteAllText($iniPath, "; made-up pack file`r`n[DLSS]`r`nRenderPresetOverride = true`r`nRenderPresetForAll = 1`r`n[Menu]`r`nScale = 1.0`r`n")
 $new = Set-OptiScalerForRebar $iniPath 2
 $back = Read-OptiScalerIniText ([IO.File]::ReadAllText($iniPath))
-Assert-True ($back.Input -eq "fsrfg" -and $back.Output -eq "xefg" -and $back.Enabled -eq "true" -and $back.Interpolation -eq "1") "the ini is set up for rebar: FSR frame generation in, XeFG out, one generated frame at 2x"
+Assert-True ($back.Input -eq "dlssg" -and $back.Output -eq "dlssg" -and $back.Upscaler -eq "dlss" -and $back.Enabled -eq "true" -and $back.Interpolation -eq "1") "the ini is set up for rebar: DLSS-G in and out on DLSS, one generated frame at 2x"
+Assert-Equal "streamline" (Get-OptiScalerRoute $back) "which is the DLSS and Streamline route"
+Assert-Equal "None" ((Get-OptiScalerRouteLines 2 | Where-Object { $_[1] -eq "FGNvngxReplacement" })[2]) "no nvngx replacement"
 Assert-Equal "5" (Read-OptiScalerIniText "[FrameGen]`nFGOutput=xefg`n[XeFG]`nInterpolationCount=5").Interpolation "XeFG's interpolation count is read"
-Assert-Equal "false" ((Get-XefgRouteLines 4 | Where-Object { $_[1] -eq "Dxgi" })[2]) "OptiScaler does not pose as an NVIDIA card"
-Assert-Equal "true" ((Get-XefgRouteLines 4 | Where-Object { $_[1] -eq "LoadAsiPlugins" })[2]) "it loads plugins (MFG Unlocker)"
-Assert-Equal "3" ((Get-XefgRouteLines 4 | Where-Object { $_[1] -eq "InterpolationCount" })[2]) "4x is three generated frames"
-Assert-Equal 1 @(Get-XefgRouteLines 1).Count "1x is one line: Enabled=false"
-foreach ($k in "DisableUI", "DisableHudless") { Assert-Equal "true" ((Get-XefgRouteLines 2 | Where-Object { $_[1] -eq $k })[2]) "$k is on: rebar gives OptiScaler no UI or HUD-less image, so its detection must not run" }
-Assert-Equal "false" ((Get-XefgRouteLines 2 | Where-Object { $_[1] -eq "UIComposition" })[2]) "XeFG does not compose a UI of its own"
+Assert-Equal "false" ((Get-OptiScalerRouteLines 4 | Where-Object { $_[1] -eq "Dxgi" })[2]) "OptiScaler does not pose as an NVIDIA card"
+Assert-Equal "true" ((Get-OptiScalerRouteLines 4 | Where-Object { $_[1] -eq "LoadAsiPlugins" })[2]) "it loads plugins (MFG Unlocker)"
+Assert-Equal "3,3" (@(Get-OptiScalerRouteLines 4 | Where-Object { $_[1] -eq "InterpolationCount" } | ForEach-Object { $_[2] }) -join ",") "4x is three generated frames, for XeFG and DLSSG"
+Assert-Equal 1 @(Get-OptiScalerRouteLines 1).Count "1x is one line: Enabled=false"
+foreach ($k in "DisableUI", "DisableHudless") { Assert-Equal "true" ((Get-OptiScalerRouteLines 2 | Where-Object { $_[1] -eq $k })[2]) "$k is on: rebar gives OptiScaler no UI or HUD-less image, so its detection must not run" }
+Assert-Equal "true" ((Get-OptiScalerRouteLines 2 | Where-Object { $_[1] -eq "DisableHUDFix" })[2]) "and its HUD fix is off"
+Assert-Equal 0 @(Get-OptiScalerRouteLines 6 | Where-Object { $_[2] -match "^(fsrfg|xefg)$" }).Count "nothing on the route is FSR or XeFG"
 $mfgDir = Join-Path ([IO.Path]::GetTempPath()) ("rebar-mfg-" + [Guid]::NewGuid().ToString("N")); [void][IO.Directory]::CreateDirectory($mfgDir)
 try {
     Assert-Equal "" (Install-MfgPlugin $mfgDir "") "no MFG Unlocker DLL: nothing copied"
@@ -226,13 +229,13 @@ try {
     Assert-False ([IO.File]::Exists($free)) "a free file is simply deleted"
 } finally { Remove-Item -LiteralPath $rmDir -Recurse -Force -ErrorAction SilentlyContinue }
 
-# OptiScaler.ini at each multiplier: 1x is off, 2x to 6x are XeFG counts of 1 to 5.
+# OptiScaler.ini at each multiplier: 1x is off, 2x to 6x are DLSS-G counts of 1 to 5.
 $mxDir = Join-Path ([IO.Path]::GetTempPath()) ("rebar-mx-" + [Guid]::NewGuid().ToString("N")); [void][IO.Directory]::CreateDirectory($mxDir)
 try {
     $ini = Join-Path $mxDir "OptiScaler.ini"
     [IO.File]::WriteAllText($ini, "[Upscalers]`r`nDx12Upscaler=auto`r`n[FrameGen]`r`nEnabled=auto`r`nFGInput=auto`r`nFGOutput=auto`r`n[XeFG]`r`nInterpolationCount=auto`r`n")
     $t = Set-OptiScalerForRebar $ini 6
-    Assert-True ($t -match '(?m)^FGInput = fsrfg' -and $t -match '(?m)^FGOutput = xefg' -and $t -match '(?m)^InterpolationCount = 5') "6x: FSR frame generation in, XeFG out, count 5"
+    Assert-True ($t -match '(?m)^FGInput = DLSSG' -and $t -match '(?m)^FGOutput = DLSSG' -and $t -match '(?m)^Dx12Upscaler = dlss' -and $t -match '(?m)^InterpolationCount = 5') "6x: DLSS-G in and out on DLSS, count 5"
     Assert-Equal 6 (Get-FrameGenMultiplierFromIni (Read-OptiScalerIniText $t) 6) "6x is read back as 6x"
     $t = Set-OptiScalerForRebar $ini 3
     Assert-True ($t -match '(?m)^InterpolationCount = 2') "3x: count 2"

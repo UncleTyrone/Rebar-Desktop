@@ -122,7 +122,10 @@ function Get-FrameGenAddonsText($Found) {
             $v = if ([string]$Found.OptiScalerVersion -ne "") { " $($Found.OptiScalerVersion)" } else { "" }
             $where = [IO.Path]::GetFileName([string]$Found.OptiScaler)
             $what = switch ([string]$Found.Route) {
-                "streamline" { "answers for DLSS frame generation (FGInput=$($Found.Ini.Input), FGOutput=$($Found.Ini.Output)): rebar picks its Streamline backend" }
+                "streamline" {
+                    $n = if ([string]$Found.Ini.Interpolation -match '^\d+$') { [int]$Found.Ini.Interpolation + 1 } else { 2 }
+                    "frame generation ${n}x on DLSS and Streamline (FGInput=$($Found.Ini.Input), FGOutput=$($Found.Ini.Output); MFG Unlocker loads as its plugin for 5x and 6x); rebar's own frame generation stays off"
+                }
                 "own" {
                     if ([string]$Found.Ini.Input -eq "fsrfg" -and [string]$Found.Ini.Output -eq "xefg") {
                         $n = if ([string]$Found.Ini.Interpolation -match '^\d+$') { [int]$Found.Ini.Interpolation + 1 } else { 2 }
@@ -172,25 +175,23 @@ function Set-IniKeyText([string]$Text, [string]$Section, [string]$Key, [string]$
     ($lines -join $nl) + $nl
 }
 
-function Get-XefgRouteLines([int]$Multiplier, [string]$Process = "rebar.exe") {
-    # The setup that works with Rebar (and Vodka): Rebar's own FSR frame generation (2x) is the INPUT (OptiScaler takes its
-    # FSR FG inputs, FGInput=fsrfg) and OptiScaler's XeFG makes the frames (FGOutput=xefg, XeFG InterpolationCount =
-    # multiplier - 1: 2x = 1 ... 4x = 3, and 5x/6x = 4/5 with MFG Unlocker loaded as an OptiScaler plugin). 1x is off.
+function Get-OptiScalerRouteLines([int]$Multiplier, [string]$Process = "rebar.exe") {
+    # The setup that does not flicker: OptiScaler on DLSS and Streamline only (Dx12Upscaler=dlss, FGInput=DLSSG, FGOutput=DLSSG,
+    # no nvngx replacement), the Streamline DLLs in OptiScaler\streamline\, MFG Unlocker loaded as its plugin (the DLSS-G provider
+    # for 5x and 6x), InterpolationCount = multiplier - 1 (2x = 1 ... 6x = 5). Rebar's own frame generation is off. 1x is off.
     if ($Multiplier -le 1) { return , @("FrameGen", "Enabled", "false") }
     $m = [Math]::Min([Math]::Max($Multiplier, 2), 6)
     @(
         , @("FrameGen", "Enabled", "true")
-        , @("FrameGen", "FGInput", "fsrfg")
-        , @("FrameGen", "FGOutput", "xefg")
+        , @("Upscalers", "Dx12Upscaler", "dlss")
+        , @("FrameGen", "FGInput", "DLSSG")
+        , @("FrameGen", "FGOutput", "DLSSG")
+        , @("FrameGen", "FGNvngxReplacement", "None")
         , @("XeFG", "InterpolationCount", ($m - 1))
-        , @("XeFG", "DynamicMFG", "false")
-        # Rebar's FSR frame generation hands OptiScaler no HUD-less picture and no UI texture: the frame it takes is the whole picture, so
-        # OptiScaler must not look for a UI or a HUD-less image of its own (its detection took the whole frame for UI and flickered black).
+        , @("DLSSG", "InterpolationCount", ($m - 1))
+        # OptiScaler must not look for a UI or a HUD-less image of its own: its detection took the whole frame for UI and flickered black.
         , @("FrameGen", "DisableUI", "true")
         , @("FrameGen", "DisableHudless", "true")
-        , @("FrameGen", "DrawUIOverFG", "false")
-        , @("XeFG", "UIComposition", "false")
-        , @("OptiFG", "HUDFix", "false")
         , @("OptiFG", "DisableHUDFix", "true")
         , @("Spoofing", "Dxgi", "false")
         , @("Plugins", "LoadAsiPlugins", "true")
@@ -203,7 +204,7 @@ function Get-XefgRouteLines([int]$Multiplier, [string]$Process = "rebar.exe") {
 function Get-FrameGenIniLines([int]$Multiplier) {
     # The lines for the multiplier shown in the panel: 1x is frame generation off
     # (Enabled=false, the rest of the file stays); 2x to 6x are the XeFG route.
-    Get-XefgRouteLines $Multiplier
+    Get-OptiScalerRouteLines $Multiplier
 }
 
 function Get-FrameGenMultiplierFromIni($Ini, [int]$Max = 6) {
@@ -656,7 +657,7 @@ function Get-OptiScalerNeedsText($Found, [string]$ExeDir) {
     # MFG Unlocker's plugin on the XeFG output (it gives 5x and 6x), and the Streamline DLLs in OptiScaler\streamline\.
     if ($null -eq $Found -or [string]$Found.OptiScaler -eq "" -or $null -eq $Found.Ini) { return "" }
     $needs = New-Object System.Collections.Generic.List[string]
-    if ([string]$Found.Ini.Output -eq "xefg" -and -not [IO.File]::Exists((Get-OptiScalerMfgPluginPath $ExeDir))) {
+    if (([string]$Found.Ini.Output -eq "xefg" -or [string]$Found.Ini.Output -eq "dlssg") -and -not [IO.File]::Exists((Get-OptiScalerMfgPluginPath $ExeDir))) {
         $needs.Add("OptiScaler's MFG Unlocker plugin (OptiScaler\plugins\MFGUnlocker.asi, which gives 5x and 6x) is missing: Configure OptiScaler downloads it.")
     }
     $nvMissing = @(Get-OptiScalerNvidiaMissing $ExeDir)

@@ -1432,8 +1432,8 @@ function Update-FrameGenAddonsPanel($App) {
     $notes = New-Object System.Collections.Generic.List[string]
     if (-not $haveDir) { $notes.Add("Select a build on Play to manage frame generation add-ons.") }
     if ([string]$text.Other -ne "") { $notes.Add($text.Other) }
-    if ($haveOpti -and [string]$found.Route -eq "own" -and [string]$found.Ini.Input -eq "fsrfg" -and [string]$found.Ini.Output -eq "xefg") { $notes.Add("In F10 leave Frame generator FSR and Frame generation 2x: the multiplier (up to 6x, MFG Unlocker included) is OptiScaler's. Press Insert in-game to open OptiScaler.") }
-    if ($haveOpti -and [string]$found.Route -eq "streamline") { $notes.Add("In F10: Upscaler DLSS, Frame generator DLSS, Frame generation 2x, Reflex on. Press Insert in-game to open OptiScaler.") }
+
+    if ($haveOpti -and [string]$found.Route -eq "streamline") { $notes.Add("In F10 leave Frame generation off: the frames (up to 6x, MFG Unlocker included) are OptiScaler's. Press Insert in-game to open OptiScaler.") }
     if ($haveOpti) { $needs = Get-OptiScalerNeedsText $found ([string]$found.ExeDir); if ($needs -ne "") { $notes.Add($needs) } }
     if ($haveOpti -and $null -ne $found.Ini -and [bool]$found.Ini.PresetOverride) { $notes.Add("OptiScaler is overriding the DLSS preset, which can cause surface shimmer. Click Configure OptiScaler to restore automatic selection.") }
     $e.FrameGenAddonsNote.Text = ($notes -join " ")
@@ -1492,17 +1492,17 @@ function Invoke-UiOptiScalerInstall($App, $Control, $Info) {
     if (-not $r.Ok) { [void](Show-RebarDialog -Title "OptiScaler not installed" -Kind "warn" -Buttons @("OK") -Message $r.Message); Update-FrameGenAddonsPanel $App; return }
     Update-FrameGenAddonsPanel $App
     $answer = Show-RebarDialog -Title "OptiScaler installed" -Kind "question" -Buttons @("Set up OptiScaler.ini", "Later") `
-        -Message "$($r.Message)`r`n`r`nSet up its OptiScaler.ini for rebar now (FSR frame generation in, XeFG out, $([string]$App.El.FrameGenOptiMultiplier.SelectedItem.Content))? Rebar's FSR and XeSS runtimes are needed too; Configure downloads them."
+        -Message "$($r.Message)`r`n`r`nSet up its OptiScaler.ini for rebar now (DLSS and Streamline only, $([string]$App.El.FrameGenOptiMultiplier.SelectedItem.Content), with Rebar's own frame generation off)? Configure downloads the Streamline files and the MFG Unlocker plugin it needs."
     if ($answer -eq "Set up OptiScaler.ini") { Invoke-UiOptiScalerSetup $App $null $null }
     Set-Status $App "OptiScaler installed beside rebar.exe." "ok"
 }
 
-function Set-UiXefgRebarSettings($App) {
-    # The working setup's Rebar side: Rebar's own FSR frame generation at 2x is what OptiScaler takes its inputs from (its XeFG
-    # then makes the multiplier), and MFG Unlocker is loaded by OptiScaler as a plugin, not by Rebar as well.
+function Set-UiOptiScalerRebarSettings($App) {
+    # The working setup's Rebar side: Rebar's own frame generation is off (not FSR 2x): OptiScaler makes all the frames, on DLSS and Streamline (its
+    # multiplier is the only one), and MFG Unlocker is loaded by OptiScaler as a plugin, not by Rebar as well.
     try {
-        Set-SwitchValue $App.Settings "REBAR_FRAME_GENERATOR" "fsr"
-        Set-SwitchValue $App.Settings "REBAR_FRAME_GENERATION" "2x"
+        if ((Get-SwitchValue $App.Settings "REBAR_FRAME_GENERATOR") -ne "") { Set-SwitchValue $App.Settings "REBAR_FRAME_GENERATOR" "" }
+        Set-SwitchValue $App.Settings "REBAR_FRAME_GENERATION" "off"
         if ((Get-SwitchValue $App.Settings "REBAR_MFG_UNLOCKER") -ne "") { Set-SwitchValue $App.Settings "REBAR_MFG_UNLOCKER" "" }
         Save-AppSettings $App
         try { Set-SwitchGrid $App } catch { }
@@ -1553,11 +1553,11 @@ function Invoke-UiOptiScalerNvidia($App) {
 }
 
 function Update-UiOptiScalerPrerequisites($App, [string]$ExeDir, [int]$Multiplier) {
-    # What the XeFG route needs, done or warned about: Rebar's FSR and XeSS runtimes (downloaded when missing), MFG Unlocker
-    # as OptiScaler\plugins\MFGUnlocker.asi for 5x and 6x, and Rebar set to FSR frame generation at 2x. Returns the warnings.
+    # What the DLSS and Streamline route needs, done or warned about: Streamline's DLLs in OptiScaler\streamline\, MFG Unlocker
+    # as OptiScaler\plugins\MFGUnlocker.asi for 5x and 6x, and Rebar's own frame generation off. Returns the warnings.
     $warn = New-Object System.Collections.Generic.List[string]
     $fetch = New-Object System.Collections.Generic.List[string]
-    foreach ($id in "fsr", "xess") {
+    foreach ($id in @()) {
         $it = Get-RuntimeItemById $App $id
         if ($null -eq $it -or -not [bool]$it.Present) { $fetch.Add($id) }
     }
@@ -1572,7 +1572,7 @@ function Update-UiOptiScalerPrerequisites($App, [string]$ExeDir, [int]$Multiplie
         [void](Start-UiJob $App "optiscaler-nvidia" 'param($dir) Install-OptiScalerNvidiaFiles $dir' @($ExeDir) "Complete-UiOptiScalerNvidia")
     }
     if ($Multiplier -ge 2) {
-        Set-UiXefgRebarSettings $App
+        Set-UiOptiScalerRebarSettings $App
         # MFG Unlocker is part of OptiScaler here (5x and 6x need nothing else): fetched as its plugin when it is not there yet.
         if (-not [IO.File]::Exists((Get-OptiScalerMfgPluginPath $ExeDir)) -and -not [bool]$App.OptiScalerMfgBusy) {
             $App.OptiScalerMfgBusy = $true
@@ -1625,12 +1625,12 @@ function Invoke-UiOptiScalerSetup($App, $Control, $Info, [string]$Lead = "") {
     Update-FrameGenAddonsPanel $App
     $lead = if ($Lead -ne "") { "$Lead " } else { "" }
     if ($warns.Count -gt 0) {
-        Set-Status $App "${lead}OptiScaler.ini set up for rebar (FSR frame generation in, XeFG out, ${mult}x). $($warns -join ' ')" "warn"
-        if ($Lead -ne "") { [void](Show-RebarDialog -Title "OptiScaler installed" -Kind "info" -Buttons @("OK") -Message "${Lead}`r`n`r`nIts OptiScaler.ini is set up for rebar (FSR frame generation in, XeFG out, ${mult}x).`r`n`r`n$($warns -join "`r`n`r`n")") }
+        Set-Status $App "${lead}OptiScaler ${mult}x set up (DLSS and Streamline only; Rebar's own frame generation is off). $($warns -join ' ')" "warn"
+        if ($Lead -ne "") { [void](Show-RebarDialog -Title "OptiScaler installed" -Kind "info" -Buttons @("OK") -Message "${Lead}`r`n`r`nIts OptiScaler.ini is set up for rebar (DLSS and Streamline only, OptiScaler ${mult}x, Rebar's own frame generation off).`r`n`r`n$($warns -join "`r`n`r`n")") }
         return
     }
     if ($mult -le 1) { Set-Status $App "${lead}OptiScaler.ini: frame generation turned off (1x)." "ok"; return }
-    Set-Status $App "${lead}OptiScaler.ini set up for rebar: FSR frame generation in, XeFG out, ${mult}x; Rebar set to FSR 2x." "ok"
+    Set-Status $App "${lead}OptiScaler ${mult}x is on (DLSS and Streamline only). Rebar's own frame generation is set to off." "ok"
 }
 
 function Invoke-UiOptiScalerRemove($App, $Control, $Info) {

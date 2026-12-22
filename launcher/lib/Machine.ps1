@@ -815,7 +815,7 @@ function Get-RuntimeSdkStatus {
     $items.Add([pscustomobject]@{ Id = "optiscaler"; Label = "OptiScaler (frame generation up to 6x, with MFG Unlocker built in)"; Needed = "optional"; Addon = $true; Present = $optiHere
         Where = $(if ($optiHere) { $exeDir } else { $null }); Source = $(if ($optiHere) { "beside rebar.exe" } else { "" }); AutoEnv = $null
         Action = "optiscaler-download"; ActionLabel = $(if ($optiHere) { "Update" } else { "Download" })
-        Cost = "OptiScaler's menu and its frame generation up to 6x (XeFG, with MFG Unlocker as its plugin) are not available (Rebar's own frame generation is not affected)."
+        Cost = "OptiScaler's menu and its frame generation up to 6x (DLSS and Streamline, with MFG Unlocker as its plugin) are not available (Rebar's own frame generation is not affected)."
         Note = $(if ($optiHere) { "found: $($optiFound.OptiScaler)$optiVer" } else { "not installed. Download fetches the OptiScaler build Rebar's setup uses from GitHub, checks it and installs it as dxgi.dll beside rebar.exe." }) })
     $mfgPlug = $exeDir -ne "" -and [IO.File]::Exists((Get-OptiScalerMfgPluginPath $exeDir))
     $mfgPlugPath = if ($exeDir -ne "") { Get-OptiScalerMfgPluginPath $exeDir } else { "" }
