@@ -17,13 +17,13 @@ try {
     [void][IO.Directory]::CreateDirectory($homeDir)
     $env:REBAR_LAUNCHER_HOME = $homeDir
     $env:REBAR_LAUNCHER_RUNTIMES_SCRIPT = Join-Path $rt "none.ps1"
-    $ids = @("dlss", "dlss-rr", "dlss-latewarp", "dlss-nr", "dlss-nr-compat", "dlss-int8", "streamline", "fsr", "xess", "sdl", "d3d12", "shader-replace", "mfg", "optiscaler", "optiscaler-mfg")
+    $ids = @("dlss", "dlss-rr", "dlss-latewarp", "dlss-nr", "dlss-nr-compat", "dlss-int8", "streamline", "fsr", "xess", "sdl", "d3d12", "shader-replace", "mfg", "optiscaler", "optiscaler-mfg", "optiscaler-nvidia")
 
     # ------------------------------------------------------------ nothing there
     $st = Get-RuntimeSdkStatus -ExePath $exe -Root (Join-Path $rt "root") -RebarHome $homeDir
     Assert-Equal $ids @($st.Items | ForEach-Object { [string]$_.Id }) "the runtimes cover all 13 pure-vodka SDKs and add-ons"
     Assert-Equal 13 @($st.Missing).Count "with an empty folder all 13 are missing (OptiScaler, its MFG Unlocker plugin are listed but never counted)"
-    foreach ($aid in "optiscaler", "optiscaler-mfg") {
+    foreach ($aid in "optiscaler", "optiscaler-mfg", "optiscaler-nvidia") {
         $ai = @($st.Items | Where-Object { $_.Id -eq $aid })[0]
         Assert-True ($ai.Addon -and -not $ai.Present -and [string]$ai.Action -ne "" -and [string]$ai.Cost -ne "") "$aid is listed as an add-on that is not installed, with an action and what it costs"
     }
@@ -133,7 +133,7 @@ try {
     # ------------------------------------------------ before-launch warning: the missing runtimes this launch uses
     $fake = {
         param([string[]]$Missing)
-        $items = @(foreach ($id in "dlss", "streamline", "fsr", "d3d12", "shader-replace", "mfg", "optiscaler", "optiscaler-mfg") {
+        $items = @(foreach ($id in "dlss", "streamline", "fsr", "d3d12", "shader-replace", "mfg", "optiscaler", "optiscaler-mfg", "optiscaler-nvidia") {
             [pscustomobject]@{ Id = $id; Label = "RT $id"; Needed = "optional"; Present = ($Missing -notcontains $id); Note = "note $id"; Cost = "cost $id" } })
         [pscustomobject]@{ Items = $items }
     }

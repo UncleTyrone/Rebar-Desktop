@@ -35,7 +35,7 @@ Assert-Equal "[a]`nx = 2`n[b]`nx = 9`n" $t "the same key in another section stay
 
 # ---------------------------------------------------------------- the guide's lines
 
-Assert-Equal "" (Get-OptiScalerNeedsText ([pscustomobject]@{ OptiScaler = "x"; Ini = (Read-OptiScalerIniText "[FrameGen]`nFGInput=fsrfg`nFGOutput=nofg`n") }) $env:TEMP) "an output that is not XeFG needs nothing"
+Assert-True ((Get-OptiScalerNeedsText ([pscustomobject]@{ OptiScaler = "x"; Ini = (Read-OptiScalerIniText "[FrameGen]`nFGInput=fsrfg`nFGOutput=nofg`n") }) $env:TEMP) -notmatch "MFG Unlocker") "an output that is not XeFG does not need the MFG Unlocker plugin"
 Assert-Equal "5" (Read-OptiScalerIniText "[FrameGen]`nFGOutput=dlssg`n[DLSSG]`nInterpolationCount=5").Interpolation "the DLSS-G output's interpolation count is read"
 $iniPath = [IO.Path]::Combine($exeDir, "OptiScaler.ini")
 [IO.File]::WriteAllText($iniPath, "; made-up pack file`r`n[DLSS]`r`nRenderPresetOverride = true`r`nRenderPresetForAll = 1`r`n[Menu]`r`nScale = 1.0`r`n")
@@ -47,6 +47,8 @@ Assert-Equal "false" ((Get-XefgRouteLines 4 | Where-Object { $_[1] -eq "Dxgi" })
 Assert-Equal "true" ((Get-XefgRouteLines 4 | Where-Object { $_[1] -eq "LoadAsiPlugins" })[2]) "it loads plugins (MFG Unlocker)"
 Assert-Equal "3" ((Get-XefgRouteLines 4 | Where-Object { $_[1] -eq "InterpolationCount" })[2]) "4x is three generated frames"
 Assert-Equal 1 @(Get-XefgRouteLines 1).Count "1x is one line: Enabled=false"
+foreach ($k in "DisableUI", "DisableHudless") { Assert-Equal "true" ((Get-XefgRouteLines 2 | Where-Object { $_[1] -eq $k })[2]) "$k is on: rebar gives OptiScaler no UI or HUD-less image, so its detection must not run" }
+Assert-Equal "false" ((Get-XefgRouteLines 2 | Where-Object { $_[1] -eq "UIComposition" })[2]) "XeFG does not compose a UI of its own"
 $mfgDir = Join-Path ([IO.Path]::GetTempPath()) ("rebar-mfg-" + [Guid]::NewGuid().ToString("N")); [void][IO.Directory]::CreateDirectory($mfgDir)
 try {
     Assert-Equal "" (Install-MfgPlugin $mfgDir "") "no MFG Unlocker DLL: nothing copied"
@@ -131,6 +133,11 @@ try {
     [IO.File]::WriteAllText((Join-Path $mfgPack "MFGUnlocker.dll"), "mfg plugin bytes")
     $script:mfgZip = Join-Path $dlWork "m.zip"; [IO.Compression.ZipFile]::CreateFromDirectory($mfgPack, $script:mfgZip)
     function Get-MfgUnlockerPinnedAsset { [pscustomobject]@{ Tag = "v0"; Name = "MFGUnlocker-v0.zip"; Url = "https://github.com/dashdogy/MFG-Unlocker/releases/download/v0/m.zip"; Size = 1; Sha256 = (Get-RebarFileSha256 $script:mfgZip) } }
+    # Streamline and NVIDIA's DLLs: nothing is downloaded in a test; the fetch is a stub that writes the files it was asked for.
+    $script:nvHome = Join-Path $dlWork "rebar-home"; [void][IO.Directory]::CreateDirectory($script:nvHome)
+    $script:origHome = $env:REBAR_LAUNCHER_HOME; $env:REBAR_LAUNCHER_HOME = $script:nvHome
+    $script:nvFetches = 0
+    function Invoke-OptiScalerNvidiaFetch([string]$ExeDir) { $script:nvFetches++; foreach ($n in @(Get-OptiScalerNvidiaFiles)) { [IO.File]::WriteAllText((Join-Path $ExeDir $n), "nv $n") }; [pscustomobject]@{ Ok = $true; Message = "" } }
     $asset = Get-OptiScalerLatestAsset
     Assert-Equal "Optiscaler_9.9.9-final.zip" ([string]$asset.Name) "the stable archive with a digest is chosen, not the nightly"
     Assert-Equal "v9.9.9" ([string]$asset.Tag) "with the release tag"
@@ -140,6 +147,20 @@ try {
     Assert-True ([IO.File]::Exists((Join-Path $dlExe "dxgi.dll"))) "OptiScaler.dll becomes dxgi.dll"
     Assert-Equal "mfg plugin bytes" ([IO.File]::ReadAllText((Join-Path $dlExe "OptiScaler\plugins\MFGUnlocker.asi"))) "MFG Unlocker comes with OptiScaler, as its plugin: 5x and 6x need nothing else"
     Assert-True ($r.Message -match 'MFG Unlocker') "and the message says so"
+    Assert-Equal 1 $script:nvFetches "OptiScaler's install also fetched Streamline and the NVIDIA DLLs"
+    foreach ($n in "sl.interposer.dll", "sl.common.dll", "sl.dlss.dll", "sl.dlss_g.dll", "nvngx_dlss.dll", "nvngx_dlssg.dll") { Assert-True ([IO.File]::Exists((Join-Path $dlExe $n))) "$n is beside OptiScaler in the exe folder" }
+    Assert-True ($r.Message -match 'Streamline') "and the message says so"
+    Assert-Equal 0 @(Get-OptiScalerNvidiaMissing $dlExe).Count "nothing of them is missing"
+    Assert-True ((Install-OptiScalerNvidiaFiles $dlExe).Ok -and $script:nvFetches -eq 1) "files already there are not fetched again"
+    Assert-True ((Get-OptiScalerNeedsText ([pscustomobject]@{ OptiScaler = "x"; Ini = [pscustomobject]@{ Output = "fsr"; Interpolation = "1" } }) $dlExe) -eq "") "with them the panel has nothing to add for them"
+    $nvExe = Join-Path $dlWork "exe-nv"; [void][IO.Directory]::CreateDirectory($nvExe)
+    Assert-True ((Get-OptiScalerNeedsText ([pscustomobject]@{ OptiScaler = "x"; Ini = [pscustomobject]@{ Output = "fsr"; Interpolation = "1" } }) $nvExe) -match "Streamline") "without them the panel says so"
+    $dlssSrc = Join-Path $nvExe "dlss"; [void][IO.Directory]::CreateDirectory($dlssSrc)
+    foreach ($n in @(Get-OptiScalerNvidiaFiles) + @("nvngx_dlssnr.dll")) { [IO.File]::WriteAllText((Join-Path $dlssSrc $n), "own $n") }
+    $r2 = Install-OptiScalerNvidiaFiles $nvExe
+    Assert-True ($r2.Ok -and $script:nvFetches -eq 1) "files Rebar already has in dlss\ are copied, not downloaded: $($r2.Message)"
+    Assert-Equal "own sl.interposer.dll" ([IO.File]::ReadAllText((Join-Path $nvExe "sl.interposer.dll"))) "the copy is the file from dlss\"
+    Assert-True ([IO.File]::Exists((Join-Path $nvExe "nvngx_dlssnr.dll"))) "neural rendering's nvngx_dlssnr.dll comes along when the PC has it"
     Assert-True ((Install-OptiScalerMfgPlugin $dlExe).Ok -and [IO.File]::Exists((Get-OptiScalerMfgPluginPath $dlExe))) "the plugin can be set up on its own"
     Assert-True ((Install-OptiScalerMfgPlugin $dlExe).Message -match 'already') "and an installed plugin is left alone"
     Assert-True ((Get-OptiScalerNeedsText ([pscustomobject]@{ OptiScaler = "x"; Ini = [pscustomobject]@{ Output = "xefg"; Interpolation = "5" } }) $dlExe) -eq "") "with the plugin there is nothing to say"
@@ -158,7 +179,8 @@ try {
     Assert-True (-not (Install-OptiScalerRelease "").Ok) "no rebar.exe folder is refused"
 
 } finally {
-    Remove-Item function:Invoke-RestMethod, function:Invoke-WebRequest -ErrorAction SilentlyContinue
+    Remove-Item function:Invoke-RestMethod, function:Invoke-WebRequest, function:Invoke-OptiScalerNvidiaFetch -ErrorAction SilentlyContinue
+    $env:REBAR_LAUNCHER_HOME = $script:origHome
     if ($null -ne $origTool) { ${function:Get-AddonTool} = $origTool }
     if ($null -ne $dlWork -and [IO.Directory]::Exists($dlWork)) { Remove-Item -LiteralPath $dlWork -Recurse -Force -ErrorAction SilentlyContinue }
 }

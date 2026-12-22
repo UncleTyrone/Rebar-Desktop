@@ -752,6 +752,7 @@ function Update-RuntimeSdkStatus($App, [switch]$WithScript, [switch]$Cached) {
             $abtn.ToolTip = switch ([string]$item.Action) {
                 "optiscaler-download" { "Download the OptiScaler build Rebar's setup uses (with MFG Unlocker as its plugin, for up to 6x), check it and install it beside rebar.exe" }
                 "optiscaler-mfg" { "Download MFG Unlocker and put it in OptiScaler\plugins\ where OptiScaler loads it: 5x and 6x need nothing else" }
+                "optiscaler-nvidia" { "Put NVIDIA Streamline's libraries (sl.interposer.dll, sl.common.dll, sl.dlss.dll, sl.dlss_g.dll ...) and nvngx_dlss.dll / nvngx_dlssg.dll beside rebar.exe, where OptiScaler loads them" }
                 default { "" }
             }
             [System.Windows.Controls.Grid]::SetColumn($abtn, 2)
@@ -1033,6 +1034,7 @@ function Invoke-UiRuntimeAddonAction($App, $Control, $Info) {
     switch ([string]$Control.Tag) {
         "optiscaler-download" { Invoke-UiOptiScalerDownload $App $null $null }
         "optiscaler-mfg" { Invoke-UiOptiScalerMfg $App }
+        "optiscaler-nvidia" { Invoke-UiOptiScalerNvidia $App }
     }
 }
 
@@ -1529,6 +1531,27 @@ function Invoke-UiOptiScalerMfg($App) {
     [void](Start-UiJob $App "optiscaler-mfg" 'param($dir) Install-OptiScalerMfgPlugin $dir' @($dir) "Complete-UiOptiScalerMfg")
 }
 
+function Complete-UiOptiScalerNvidia($App, $Result, [string]$ErrorText) {
+    $App.OptiScalerNvidiaBusy = $false
+    $ok = $null -ne $Result -and $null -ne $Result.PSObject.Properties["Ok"] -and [bool]$Result.Ok
+    $msg = if ($null -ne $Result -and $null -ne $Result.PSObject.Properties["Message"]) { [string]$Result.Message } elseif ($ErrorText -ne "") { $ErrorText } else { "The download did not finish." }
+    Update-FrameGenAddonsPanel $App
+    try { Update-RuntimeSdkStatus $App } catch { }
+    Set-Status $App $msg $(if ($ok) { "ok" } else { "bad" })
+}
+
+function Invoke-UiOptiScalerNvidia($App) {
+    # The Runtimes panel's button for the Streamline and NVIDIA DLLs OptiScaler needs beside rebar.exe.
+    $dir = Get-UiRebarExeDir $App
+    if ($dir -eq "") { Set-Status $App "Select a build on Play first before setting up Streamline for OptiScaler." "warn"; return }
+    if ([bool]$App.OptiScalerNvidiaBusy) { Set-Status $App "Streamline and the NVIDIA DLLs are already being set up." "info"; return }
+    $fetcher = Get-AppOverride $App "OptiScalerNvidiaFetch"
+    if ($null -ne $fetcher) { Complete-UiOptiScalerNvidia $App (& $fetcher $dir) ""; return }
+    $App.OptiScalerNvidiaBusy = $true
+    Set-Status $App "Putting Streamline and NVIDIA's DLSS files beside rebar.exe (a download of about 70 MB when Rebar does not have them yet)..." "info"
+    [void](Start-UiJob $App "optiscaler-nvidia" 'param($dir) Install-OptiScalerNvidiaFiles $dir' @($dir) "Complete-UiOptiScalerNvidia")
+}
+
 function Update-UiOptiScalerPrerequisites($App, [string]$ExeDir, [int]$Multiplier) {
     # What the XeFG route needs, done or warned about: Rebar's FSR and XeSS runtimes (downloaded when missing), MFG Unlocker
     # as OptiScaler\plugins\MFGUnlocker.asi for 5x and 6x, and Rebar set to FSR frame generation at 2x. Returns the warnings.
@@ -1541,6 +1564,12 @@ function Update-UiOptiScalerPrerequisites($App, [string]$ExeDir, [int]$Multiplie
     if ($fetch.Count -gt 0) {
         Start-RuntimeFetch $App $fetch.ToArray()
         $warn.Add("Downloading $($fetch -join ', ') (Rebar's runtimes for this setup).")
+    }
+    # Streamline and NVIDIA's DLSS files go beside rebar.exe with OptiScaler, whatever the multiplier.
+    if (@(Get-OptiScalerNvidiaMissing $ExeDir).Count -gt 0 -and -not [bool]$App.OptiScalerNvidiaBusy) {
+        $App.OptiScalerNvidiaBusy = $true
+        $warn.Add("Streamline and NVIDIA's DLSS files are being put beside rebar.exe (a download of about 70 MB when Rebar does not have them yet).")
+        [void](Start-UiJob $App "optiscaler-nvidia" 'param($dir) Install-OptiScalerNvidiaFiles $dir' @($ExeDir) "Complete-UiOptiScalerNvidia")
     }
     if ($Multiplier -ge 2) {
         Set-UiXefgRebarSettings $App
@@ -2312,7 +2341,7 @@ function New-RebarWindow {
         Builds = @(); Containment = $null; HeldLocks = @(); LockKey = $null; HashCache = [hashtable]::Synchronized(@{}); HashJob = $null; HashPending = $false
         Reference = $null; ReferenceError = ""; ReferenceDoc = $null; CheckCache = $null; CheckJob = $null; CheckResult = $null; CheckError = ""; PendingLaunch = $false
         D3d12 = $null; D3d12Notified = $false; D3d12Probe = $(if ($null -ne $D3d12Probe) { $D3d12Probe } else { { Test-Direct3D12 } })
-        RuntimeSdks = $null; RuntimeSdksNotified = $false; RuntimeFetch = $null; OptiScalerBusy = $false; OptiScalerMfgBusy = $false; RuntimeFetchIds = @(); RuntimeFetchCommand = ""; RuntimeFetchNames = ""; RuntimeFetchLog = ""
+        RuntimeSdks = $null; RuntimeSdksNotified = $false; RuntimeFetch = $null; OptiScalerBusy = $false; OptiScalerMfgBusy = $false; OptiScalerNvidiaBusy = $false; RuntimeFetchIds = @(); RuntimeFetchCommand = ""; RuntimeFetchNames = ""; RuntimeFetchLog = ""
         Run = $null; Memory = $null; Preload = $null; PreloadRunning = $false; PreloadTick = 0; Warmup = $null; LaunchAfterWarmup = $false; Compile = $null; Prereqs = $null
         Elevated = $null; ContainmentLog = ""; ContainmentCommand = ""; Jobs = (New-Object System.Collections.Generic.List[object])
         Loading = $false; Page = ""; PageBusy = $false; PageBusySince = $null; PagePending = ""; PageDataPending = ""; PageNavSync = $false

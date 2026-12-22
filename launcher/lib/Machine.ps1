@@ -824,6 +824,13 @@ function Get-RuntimeSdkStatus {
         Action = "optiscaler-mfg"; ActionLabel = "Set up"
         Cost = "OptiScaler stops at 4x: 5x and 6x come from MFG Unlocker, which OptiScaler loads as a plugin (OptiScaler\plugins\MFGUnlocker.asi)."
         Note = $(if ($mfgPlug) { "found: $mfgPlugPath (loaded by OptiScaler, no other setup for 5x and 6x)" } else { "not set up. Download OptiScaler installs it with OptiScaler; Set up downloads it (about 5 MB, SHA-256 checked) into OptiScaler\plugins\ beside rebar.exe." }) })
+    $nvMissing = if ($exeDir -ne "") { @(Get-OptiScalerNvidiaMissing $exeDir) } else { @(Get-OptiScalerNvidiaFiles) }
+    $nvHere = $exeDir -ne "" -and $nvMissing.Count -eq 0
+    $items.Add([pscustomobject]@{ Id = "optiscaler-nvidia"; Label = "Streamline and NVIDIA's DLSS files beside rebar.exe (for OptiScaler)"; Needed = "optional"; Addon = $true; Present = $nvHere
+        Where = $(if ($nvHere) { $exeDir } else { $null }); Source = $(if ($nvHere) { "beside rebar.exe" } else { "" }); AutoEnv = $null
+        Action = "optiscaler-nvidia"; ActionLabel = "Set up"
+        Cost = "OptiScaler finds Streamline (sl.interposer.dll, sl.common.dll, sl.dlss.dll, sl.dlss_g.dll ...) and NVIDIA's nvngx_dlss.dll / nvngx_dlssg.dll only in the folder of the program: without them its NVIDIA paths (DLSS, DLSS frame generation) do not load."
+        Note = $(if ($nvHere) { "found: all $(@(Get-OptiScalerNvidiaFiles).Count) DLLs beside rebar.exe" } else { "missing beside rebar.exe: $($nvMissing -join ', '). Download OptiScaler installs them; Set up copies them from Rebar's dlss\ folder or downloads them from NVIDIA (about 70 MB, checked against SHA-256 and NVIDIA's signature)." }) })
     $all = $items.ToArray()
     [pscustomobject]@{
         Home = $exeDir

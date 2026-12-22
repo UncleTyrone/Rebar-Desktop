@@ -715,8 +715,8 @@ $env:REBAR_LAUNCHER_RUNTIMES_SCRIPT = $rtFakeScript
 try {
     Update-RuntimeSdkStatus $app
     $missingIds = @(Get-RuntimeFetchIds $app.RuntimeSdks)
-    $rowButtons = @($e.RuntimeRows.Children | ForEach-Object { $_.Children } | Where-Object { $_ -is [System.Windows.Controls.Button] -and @("optiscaler-download", "optiscaler-mfg") -notcontains [string]$_.Tag })
-    Assert-Equal 2 @($e.RuntimeRows.Children | ForEach-Object { $_.Children } | Where-Object { $_ -is [System.Windows.Controls.Button] -and @("optiscaler-download", "optiscaler-mfg") -contains [string]$_.Tag }).Count "the OptiScaler and its MFG Unlocker plugin rows each have their action button"
+    $rowButtons = @($e.RuntimeRows.Children | ForEach-Object { $_.Children } | Where-Object { $_ -is [System.Windows.Controls.Button] -and @("optiscaler-download", "optiscaler-mfg", "optiscaler-nvidia") -notcontains [string]$_.Tag })
+    Assert-Equal 3 @($e.RuntimeRows.Children | ForEach-Object { $_.Children } | Where-Object { $_ -is [System.Windows.Controls.Button] -and @("optiscaler-download", "optiscaler-mfg", "optiscaler-nvidia") -contains [string]$_.Tag }).Count "the OptiScaler, MFG Unlocker plugin and Streamline / NVIDIA DLL rows each have their action button"
     Assert-Equal "Visible" ([string]$e.RuntimeSdkFetch.Visibility) "with get-runtimes.ps1 the panel offers Fetch missing"
     Assert-Equal $missingIds.Count $rowButtons.Count "each missing runtime that can be fetched has its own Fetch button ($($missingIds -join ', '))"
     Assert-Equal ($missingIds.Count -gt 0) ([bool]$e.RuntimeSdkFetch.IsEnabled) "Fetch missing is enabled exactly when something can be fetched"
