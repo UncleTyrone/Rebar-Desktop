@@ -824,7 +824,8 @@ function Get-RuntimeSdkStatus {
         Action = "optiscaler-mfg"; ActionLabel = "Set up"
         Cost = "OptiScaler stops at 4x: 5x and 6x come from MFG Unlocker, which OptiScaler loads as a plugin (OptiScaler\plugins\MFGUnlocker.asi)."
         Note = $(if ($mfgPlug) { "found: $mfgPlugPath (loaded by OptiScaler, no other setup for 5x and 6x)" } else { "not set up. Download OptiScaler installs it with OptiScaler; Set up downloads it (about 5 MB, SHA-256 checked) into OptiScaler\plugins\ beside rebar.exe." }) })
-    $nvMissing = if ($exeDir -ne "") { @(Get-OptiScalerNvidiaMissing $exeDir) } else { @(Get-OptiScalerNvidiaFiles) }
+    # @(if ...): an if-expression hands back one string, or nothing, where the array held one name or none (no .Count under strict mode).
+    $nvMissing = @(if ($exeDir -ne "") { Get-OptiScalerNvidiaMissing $exeDir } else { Get-OptiScalerNvidiaFiles })
     $nvHere = $exeDir -ne "" -and $nvMissing.Count -eq 0
     $items.Add([pscustomobject]@{ Id = "optiscaler-nvidia"; Label = "Streamline and NVIDIA's DLSS files beside rebar.exe (for OptiScaler)"; Needed = "optional"; Addon = $true; Present = $nvHere
         Where = $(if ($nvHere) { $exeDir } else { $null }); Source = $(if ($nvHere) { "beside rebar.exe" } else { "" }); AutoEnv = $null

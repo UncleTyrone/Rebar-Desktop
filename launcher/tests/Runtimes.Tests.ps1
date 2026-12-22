@@ -30,6 +30,18 @@ try {
     New-Stub (Join-Path $exeDir "OptiScaler\plugins\MFGUnlocker.asi")
     $st2 = Get-RuntimeSdkStatus -ExePath $exe -Root (Join-Path $rt "root") -RebarHome $homeDir
     Assert-True ((@($st2.Items | Where-Object { $_.Id -eq "optiscaler-mfg" })[0]).Present) "OptiScaler\plugins\MFGUnlocker.asi counts as OptiScaler's MFG Unlocker plugin set up"
+    # One NVIDIA file missing is a string, not an array, where an if-expression returned it: the status must still count it.
+    foreach ($n in @(Get-OptiScalerNvidiaFiles)) { New-Stub (Join-Path $exeDir $n) }
+    Remove-Item -LiteralPath (Join-Path $exeDir "nvngx_dlssg.dll") -Force
+    $st3 = Get-RuntimeSdkStatus -ExePath $exe -Root (Join-Path $rt "root") -RebarHome $homeDir
+    $nv3 = @($st3.Items | Where-Object { $_.Id -eq "optiscaler-nvidia" })[0]
+    Assert-True (-not $nv3.Present -and [string]$nv3.Note -match "nvngx_dlssg.dll") "with one NVIDIA file missing the status still builds and names it"
+    foreach ($n in @(Get-OptiScalerNvidiaFiles)) { Remove-Item -LiteralPath (Join-Path $exeDir $n) -Force -ErrorAction SilentlyContinue }
+    $st3 = Get-RuntimeSdkStatus -ExePath $exe -Root (Join-Path $rt "root") -RebarHome $homeDir
+    Assert-True (-not (@($st3.Items | Where-Object { $_.Id -eq "optiscaler-nvidia" })[0]).Present) "with none of them there the row is missing"
+    foreach ($n in @(Get-OptiScalerNvidiaFiles)) { New-Stub (Join-Path $exeDir $n) }
+    Assert-True ((@((Get-RuntimeSdkStatus -ExePath $exe -Root (Join-Path $rt "root") -RebarHome $homeDir).Items | Where-Object { $_.Id -eq "optiscaler-nvidia" })[0]).Present) "with all of them beside rebar.exe the row is present"
+    foreach ($n in @(Get-OptiScalerNvidiaFiles)) { Remove-Item -LiteralPath (Join-Path $exeDir $n) -Force -ErrorAction SilentlyContinue }
     Remove-Item -LiteralPath (Join-Path $exeDir "OptiScaler") -Recurse -Force
     Assert-Equal @("shader-replace") @($st.MissingNeeded | ForEach-Object { [string]$_.Id }) "only the replacement shaders are needed (rebar.exe stops without them)"
     foreach ($i in @($st.Items)) {
