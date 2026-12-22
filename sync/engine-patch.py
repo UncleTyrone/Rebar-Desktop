@@ -50,6 +50,7 @@ LEFT_OUT = {
     "crates/rebar-gpu/tests/v072_cache_compat.rs",
     "crates/rebar-formats/src/bcpack/parity.rs",
     "crates/rebar-gpu/src/shader_cache.rs",
+    "crates/rebar-gpu/src/pipeline/inline_v2.rs",
 }
 
 

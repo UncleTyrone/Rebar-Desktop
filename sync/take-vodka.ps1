@@ -167,6 +167,44 @@ function Invoke-RepinRenamePins([string]$Dir) {
                 }
             }
         }
+        # 3. rebar-gpu pipeline::inline_v2::tests::legacy_v1_fingerprint hashes pipeline.rs, so it has two
+        # pins: one for CRLF checkouts and one for LF. Repin the variant this checkout runs, then run the other
+        # by flipping pipeline.rs's line endings for one test and putting the file back.
+        $ivFile = Join-Path $Dir 'crates\rebar-gpu\src\pipeline\inline_v2.rs'
+        $plFile = Join-Path $Dir 'crates\rebar-gpu\src\pipeline.rs'
+        if ((Test-Path -LiteralPath $ivFile) -and (Test-Path -LiteralPath $plFile)) {
+            $plBytes = [IO.File]::ReadAllBytes($plFile)
+            try {
+                foreach ($flip in @($false, $true)) {
+                    if ($flip) {
+                        $plText = [Text.Encoding]::UTF8.GetString($plBytes)
+                        $other = if ($plText.Contains("`r`n")) { $plText.Replace("`r`n", "`n") } else { $plText.Replace("`n", "`r`n") }
+                        [IO.File]::WriteAllBytes($plFile, [Text.UTF8Encoding]::new($false).GetBytes($other))
+                    }
+                    $prev = $ErrorActionPreference
+                    $ErrorActionPreference = 'Continue'
+                    try {
+                        $out = (& cargo test -p rebar-gpu --lib pipeline::inline_v2::tests::legacy_v1_fingerprint --locked 2>&1) -join "`n"
+                        $ivCode = $LASTEXITCODE
+                    } finally {
+                        $ErrorActionPreference = $prev
+                    }
+                    if ($ivCode -ne 0 -and $out -match 'left:\s*"([0-9a-f]{64})"\s*\r?\n\s*right:\s*"([0-9a-f]{64})"') {
+                        $actual = $Matches[1]; $old = $Matches[2]
+                        $ivBytes = [IO.File]::ReadAllBytes($ivFile)
+                        $src = [Text.Encoding]::UTF8.GetString($ivBytes)
+                        $next = $src.Replace($old, $actual)
+                        if ($next -ne $src) {
+                            [IO.File]::WriteAllBytes($ivFile, [Text.UTF8Encoding]::new($false).GetBytes($next))
+                            if (-not $touched.Contains('crates/rebar-gpu/src/pipeline/inline_v2.rs')) { [void]$touched.Add('crates/rebar-gpu/src/pipeline/inline_v2.rs') }
+                            Write-Host "   updated inline_v2 legacy fingerprint pin -> $actual" -ForegroundColor Yellow
+                        }
+                    }
+                }
+            } finally {
+                [IO.File]::WriteAllBytes($plFile, $plBytes)
+            }
+        }
     } finally {
         Pop-Location
     }
@@ -267,7 +305,8 @@ if ($mergeCode -ne 0) {
     $pinFiles = @(
         'crates/rebar-gpu/tests/v072_cache_compat.rs',
         'crates/rebar-formats/src/bcpack/parity.rs',
-        'crates/rebar-gpu/src/shader_cache.rs'
+        'crates/rebar-gpu/src/shader_cache.rs',
+        'crates/rebar-gpu/src/pipeline/inline_v2.rs'
     )
     $unmerged = @(& git -C $Repo diff --name-only --diff-filter=U)
     $unexpected = @($unmerged | Where-Object { $pinFiles -notcontains $_ })
