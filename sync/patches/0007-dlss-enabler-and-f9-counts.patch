@@ -1,0 +1,467 @@
+diff --git a/crates/larp-gpu/src/dlssfg.rs b/crates/larp-gpu/src/dlssfg.rs
+index 49b5c91..eb658ac 100644
+--- a/crates/larp-gpu/src/dlssfg.rs
++++ b/crates/larp-gpu/src/dlssfg.rs
+@@ -1674,6 +1674,7 @@ impl Presenting {
+         let returned = Instant::now();
+         crate::reflex::present_call_end(reflex_frame);
+         crate::host::presented(hr);
++        crate::host::note_present_count(&self.swap_chain);
+         ATTEMPTS.fetch_add(1, Relaxed);
+         if hr.0 == 0 && matches!(shown, Shown::Generated(_)) {
+             GENERATED_PRESENTED.fetch_add(1, Relaxed);
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index eb43e83..9655588 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -22749,6 +22749,7 @@ impl Host {
+                 };
+                 crate::reflex::present_call_end(reflex_frame);
+                 presented(hr);
++                note_present_count(&p.swap_chain);
+                 note_hitch_us(HITCH_PRESENT, present_t0.elapsed().as_micros() as u64);
+                 if held > 1 && hr.0 == 0 && !crate::frame::adaptive_holding() {
+                     drain_flips(&p.swap_chain, held);
+@@ -23214,6 +23215,29 @@ fn leave_dxgi_fullscreen(swap_chain: &IDXGISwapChain3) {
+     }
+ }
+ 
++/// Reads the swap chain's own present count for the performance panel (every
++/// 100 ms at most, and only while it shows with frame generation on).
++pub(crate) fn note_present_count(swap_chain: &IDXGISwapChain3) {
++    static LAST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
++    if !crate::overlay::perf::wants_present_count() {
++        return;
++    }
++    let now = std::time::Instant::now();
++    {
++        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
++        if last.is_some_and(|t| now.duration_since(t) < std::time::Duration::from_millis(100)) {
++            return;
++        }
++        *last = Some(now);
++    }
++    let mut stats = DXGI_FRAME_STATISTICS::default();
++    // SAFETY: a live swap chain and a writable statistics block. It can fail (not flip
++    // model, no frame shown yet): then the count is left as it was.
++    if unsafe { swap_chain.GetFrameStatistics(&mut stats) }.is_ok() {
++        crate::overlay::perf::native_count(stats.PresentCount);
++    }
++}
++
+ static LAST_PRESENT_ACCEPTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+ 
+ /// Whether the preceding swap-chain `Present` plainly succeeded (`S_OK`).
+diff --git a/crates/larp-gpu/src/overlay/perf.rs b/crates/larp-gpu/src/overlay/perf.rs
+index c24ab4c..ef6ebbe 100644
+--- a/crates/larp-gpu/src/overlay/perf.rs
++++ b/crates/larp-gpu/src/overlay/perf.rs
+@@ -89,6 +89,25 @@ pub(crate) fn presented_more(n: u64) {
+     PRESENTS.fetch_add(n, Ordering::Relaxed);
+ }
+ 
++/// The swap chain's own present count (`IDXGISwapChain::GetFrameStatistics`),
++/// last read. Counts every picture put on the swap chain, including those
++/// a proxy such as OptiScaler presents below the title's
++/// Present call, which Streamline's state does not always report.
++static NATIVE_COUNT: AtomicU32 = AtomicU32::new(0);
++
++/// Whether a present should read the swap chain's count: the panel shows and
++/// frames are generated, by the layer or by OptiScaler beside it (which makes
++/// its frames below the title's Present, with the layer's own generator on or
++/// off).
++pub(crate) fn wants_present_count() -> bool {
++    panel_open() && (crate::dlssfg::generated_each() > 0 || !sampler::addon().is_empty())
++}
++
++/// The swap chain's present count as read after a present.
++pub(crate) fn native_count(count: u32) {
++    NATIVE_COUNT.store(count, Ordering::Relaxed);
++}
++
+ /// The frame line's figures of its last second, as f32 bits (NaN before
+ /// the first): the card's busy share in percent, and the megabytes of title
+ /// memory a frame copied.
+@@ -425,7 +444,7 @@ mod sampler {
+     use larp_overlay::PerfView;
+ 
+     use crate::overlay::{self, advisor};
+-    use super::{COPIED, Ordering, PRESENTS, Size, TOGGLES, toggles};
++    use super::{COPIED, NATIVE_COUNT, Ordering, PRESENTS, Size, TOGGLES, toggles};
+ 
+     const GRAPH_OVER_MS: f64 = 12_000.0;
+     const GRAPH_MAX: usize = 3072;
+@@ -454,6 +473,8 @@ mod sampler {
+         refreshed: Option<Instant>,
+         /// The presents' count at the last refreshes, oldest first.
+         presents: VecDeque<(Instant, u64)>,
++        /// The swap chain's own present count at the same refreshes.
++        native: VecDeque<(Instant, u32)>,
+     }
+ 
+     impl Sampler {
+@@ -467,6 +488,7 @@ mod sampler {
+                 minute_ms: 0.0,
+                 refreshed: None,
+                 presents: VecDeque::with_capacity(PRESENT_SAMPLES + 1),
++                native: VecDeque::with_capacity(PRESENT_SAMPLES + 1),
+             }
+         }
+ 
+@@ -502,6 +524,7 @@ mod sampler {
+             self.times.clone_from(&from.times);
+             self.minute.clone_from(&from.minute);
+             self.presents.clone_from(&from.presents);
++            self.native.clone_from(&from.native);
+         }
+     }
+ 
+@@ -598,6 +621,10 @@ mod sampler {
+         if s.presents.len() > PRESENT_SAMPLES {
+             s.presents.pop_front();
+         }
++        s.native.push_back((now, NATIVE_COUNT.load(Ordering::Relaxed)));
++        if s.native.len() > PRESENT_SAMPLES {
++            s.native.pop_front();
++        }
+         if start_worker() {
+             stage(s);
+         } else {
+@@ -613,6 +640,43 @@ mod sampler {
+         each: u32,
+         xess: Option<u32>,
+         running: Option<crate::dlssfg::Generator>,
++        /// The proxy that makes the frames in DLSS-G's place ("" for none).
++        addon: &'static str,
++    }
++
++    /// OptiScaler beside the title, which makes frames of its own: found
++    /// once, as it is loaded with the process.
++    #[cfg(windows)]
++    pub(super) fn addon() -> &'static str {
++        use windows_sys::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW};
++        fn loaded(name: &str) -> *mut std::ffi::c_void {
++            let wide: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
++            // SAFETY: a terminated name; this only looks up a loaded module.
++            unsafe { GetModuleHandleW(wide.as_ptr()) }
++        }
++        static ADDON: OnceLock<&'static str> = OnceLock::new();
++        ADDON.get_or_init(|| {
++            if !loaded("OptiScaler.dll").is_null() {
++                return "OptiScaler";
++            }
++            // OptiScaler is installed as dxgi.dll beside the executable.
++            let dxgi = loaded("dxgi.dll");
++            let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(std::path::Path::to_path_buf));
++            if let (false, Some(exe)) = (dxgi.is_null(), exe) {
++                let mut path = [0u16; 520];
++                // SAFETY: a writable buffer of the length given.
++                let n = unsafe { GetModuleFileNameW(dxgi, path.as_mut_ptr(), path.len() as u32) } as usize;
++                let path = std::path::PathBuf::from(String::from_utf16_lossy(&path[..n.min(path.len())]));
++                if path.parent().is_some_and(|dir| dir == exe) {
++                    return "OptiScaler";
++                }
++            }
++            ""
++        })
++    }
++    #[cfg(not(windows))]
++    pub(super) fn addon() -> &'static str {
++        ""
+     }
+ 
+     impl FrameGen {
+@@ -621,16 +685,21 @@ mod sampler {
+                 each: crate::dlssfg::generated_each(),
+                 xess: crate::xefg::status().map(|(_, shown_each)| shown_each),
+                 running: crate::dlssfg::running(),
++                addon: addon(),
+             }
+         }
+ 
++        /// Frames are made: by the layer, or by OptiScaler beside the
++        /// title (the layer's DLSS frame generation at 2x as the request its
++        /// DLSS-G output multiplies, up to 6x with MFG Unlocker as its plugin,
++        /// or its XeFG behind the layer's FSR, or its own inputs).
+         fn on(self) -> bool {
+-            self.each > 0 || self.xess.is_some()
++            self.each > 0 || self.xess.is_some() || !self.addon.is_empty()
+         }
+ 
+-        /// What presents the frames: XeSS's proxy swap chain, else the
+-        /// generator that runs (a stopped one may still own frames in
+-        /// flight: then it has no name).
++        /// What presents the frames the layer counts: XeSS's proxy swap
++        /// chain, else the generator that runs (a stopped one may still own
++        /// frames in flight: then it has no name).
+         fn backend(self) -> &'static str {
+             if self.xess.is_some() {
+                 "XeSS"
+@@ -638,6 +707,13 @@ mod sampler {
+                 self.running.map_or("", crate::dlssfg::Generator::name)
+             }
+         }
++
++        /// What presents the pictures the swap chain counts: OptiScaler when
++        /// it is loaded (it makes frames below the title's Present), else
++        /// the same as [`Self::backend`].
++        fn native_backend(self) -> &'static str {
++            if self.addon.is_empty() { self.backend() } else { self.addon }
++        }
+     }
+ 
+     /// The estimated ratio under which frame generation counts as paused:
+@@ -675,15 +751,42 @@ mod sampler {
+         }
+ 
+         fn generated(&self, fg: FrameGen, title: f64) -> Option<FrameGeneration> {
+-            let &(t0, c0) = self.presents.front()?;
+-            let &(t1, c1) = self.presents.back()?;
+-            if !fg.on() || t1 <= t0 {
++            if !fg.on() {
+                 return None;
+             }
+-            // XeSS's proxy presents once per game frame and reports how
+-            // many pictures it shows. Other backends already count them.
+-            let rate = (c1 - c0) as f64 / t1.duration_since(t0).as_secs_f64();
+-            frame_generation(fg.backend(), rate * f64::from(fg.xess.unwrap_or(1)), title)
++            let counted = self.presents.front().zip(self.presents.back()).and_then(|(&(t0, c0), &(t1, c1))| {
++                if t1 <= t0 {
++                    return None;
++                }
++                // XeSS's proxy presents once per game frame and reports how
++                // many pictures it shows. Other backends already count them.
++                let rate = (c1 - c0) as f64 / t1.duration_since(t0).as_secs_f64();
++                frame_generation(fg.backend(), rate * f64::from(fg.xess.unwrap_or(1)), title)
++            });
++            // OptiScaler makes frames below the title's Present (its DLSS-G
++            // output multiplying the layer's DLSS at 2x, up to 6x with MFG Unlocker), where
++            // the layer's own count stops at what it made itself: the swap
++            // chain's present count shows every picture. With OptiScaler it
++            // wins when it shows more than the layer counted (else the
++            // layer's generator made them and keeps its name); otherwise it
++            // is the fallback for a count that shows nothing.
++            let native = self.native_generated(fg, title);
++            match (counted, native) {
++                (Some(c), Some(n)) if !fg.addon.is_empty() && n.ratio > c.ratio + 0.5 => Some(n),
++                (Some(c), _) => Some(c),
++                (None, n) => n,
++            }
++        }
++
++        fn native_generated(&self, fg: FrameGen, title: f64) -> Option<FrameGeneration> {
++            let &(t0, c0) = self.native.front()?;
++            let &(t1, c1) = self.native.back()?;
++            if fg.xess.is_some() || t1 <= t0 {
++                return None;
++            }
++            let rate = f64::from(c1.wrapping_sub(c0)) / t1.duration_since(t0).as_secs_f64();
++            // Counts that did not move were never read: not a picture rate.
++            (c1 != c0).then(|| frame_generation(fg.native_backend(), rate, title)).flatten()
+         }
+ 
+         fn view(&self) -> PerfView {
+@@ -877,6 +980,69 @@ mod sampler {
+             }
+         }
+ 
++        #[test]
++        fn a_proxys_frames_show_from_the_swap_chains_count_and_carry_its_name() {
++            let at = Instant::now();
++            let off = FrameGen::default();
++            let proxy = FrameGen { each: 3, running: Some(Generator::Dlss), addon: "OptiScaler", ..off };
++            let mut s = Sampler::new(Size::Full as u32, at);
++            s.minute.extend([10.0; 100]);
++            // Streamline counts one picture a frame; the swap chain counts four.
++            s.presents.extend([(at, 1000), (at + Duration::from_secs(1), 1100)]);
++            assert!(s.view_with(proxy, None).frame_generation.is_none());
++            s.native.extend([(at, u32::MAX - 49), (at + Duration::from_secs(1), 350)]);
++            let view = s.view_with(proxy, None);
++            assert_eq!(view.fps, Some(100.0));
++            assert_eq!(view.frame_generation, Some(FrameGeneration { backend: "OptiScaler".into(), fps: 400.0, ratio: 4.0 }));
++            // A count that never moved is not a rate: no frames.
++            s.native.clear();
++            s.native.extend([(at, 7), (at + Duration::from_secs(1), 7)]);
++            assert!(s.view_with(proxy, None).frame_generation.is_none());
++            // Without OptiScaler the swap chain's count is only the fallback, with the generator's name.
++            let bare = FrameGen { addon: "", ..proxy };
++            s.native.clear();
++            s.native.extend([(at, 0), (at + Duration::from_secs(1), 400)]);
++            assert_eq!(s.view_with(bare, None).frame_generation, Some(FrameGeneration { backend: "DLSS".into(), fps: 400.0, ratio: 4.0 }));
++        }
++
++        #[test]
++        fn optiscalers_xefg_behind_fsr_shows_real_and_generated_up_to_6x() {
++            // The setup: the layer's FSR frame generation at 2x feeds OptiScaler's XeFG, which makes the multiplier.
++            let at = Instant::now();
++            let one = Duration::from_secs(1);
++            let off = FrameGen::default();
++            let fsr = FrameGen { each: 1, running: Some(Generator::Fsr), addon: "OptiScaler", ..off };
++            let mut s = Sampler::new(Size::Full as u32, at);
++            s.minute.extend([10.0; 100]); // 100 real frames a second
++            // 2x: the layer counts two pictures a frame and so does the swap chain: the layer's generator made them.
++            s.presents.extend([(at, 0), (at + one, 200)]);
++            s.native.extend([(at, 0), (at + one, 200)]);
++            let view = s.view_with(fsr, None);
++            assert_eq!(view.fps, Some(100.0));
++            assert_eq!(view.frame_generation, Some(FrameGeneration { backend: "FSR".into(), fps: 200.0, ratio: 2.0 }));
++            // 3x, 4x, then 5x and 6x with the MFG Unlocker plugin: the swap chain shows what XeFG added.
++            for times in [3u32, 4, 5, 6] {
++                s.native.clear();
++                s.native.extend([(at, 0), (at + one, 100 * times)]);
++                let fg = s.view_with(fsr, None).frame_generation.unwrap();
++                assert_eq!((fg.backend.as_str(), fg.ratio, fg.fps), ("OptiScaler", times as f32, (100 * times) as f32), "{times}x");
++            }
++            // The layer's generator off (OptiScaler on its own inputs): the swap chain is all there is.
++            let own = FrameGen { each: 0, running: None, addon: "OptiScaler", ..off };
++            s.presents.clear();
++            s.presents.extend([(at, 0), (at + one, 100)]);
++            let fg = s.view_with(own, None).frame_generation.unwrap();
++            assert_eq!((fg.backend.as_str(), fg.ratio), ("OptiScaler", 6.0));
++            // Nothing generated: one picture a frame is not frame generation.
++            s.native.clear();
++            s.native.extend([(at, 0), (at + one, 100)]);
++            assert!(s.view_with(own, None).frame_generation.is_none());
++            // No OptiScaler and nothing asked: nothing to show.
++            s.native.clear();
++            s.native.extend([(at, 0), (at + one, 600)]);
++            assert!(s.view_with(off, None).frame_generation.is_none());
++        }
++
+         #[test]
+         fn generation_omits_paused_and_invalid_windows_and_bounds_outliers() {
+             let estimate = |shown, game| frame_generation("DLSS", shown, game).map(|fg| (fg.ratio, fg.fps));
+diff --git a/docs/frame-generation.md b/docs/frame-generation.md
+new file mode 100644
+index 0000000..5089537
+--- /dev/null
++++ b/docs/frame-generation.md
+@@ -0,0 +1,128 @@
++# Frame generation add-ons: setup guide
++
++This is the guide behind **Game Settings > Frame generation > Setup guide**. It covers the add-ons a
++user puts beside `rebar.exe`: MFG Unlocker, Streamline, Intel XeSS frame generation and OptiScaler.
++You do not need any of them for the built-in options (FSR frame generation, or DLSS frame generation
++on an RTX 50 card). Pick the path that matches your card.
++
++Close the game before you add or remove anything: Windows holds the DLLs while it runs, and the game
++reads them at start only. The launcher refuses to change add-ons while the game is open.
++
++Select a build on **Play** first. The add-ons go beside that build's `rebar.exe`.
++
++## Which path do I want?
++
++| Your card | What to use |
++| --- | --- |
++| RTX 50 | DLSS frame generation: Streamline (Download). MFG Unlocker is not needed. |
++| RTX 20 / 30 / 40 | DLSS frame generation through the MFG Unlocker: Streamline and MFG Unlocker (Download both). |
++| Any card | FSR frame generation (nothing to install), or Intel XeSS frame generation (XeSS from Download). |
++| RTX card, want OptiScaler's menu and up to 6x | OptiScaler (below): DLSS and Streamline, with Rebar's DLSS frame generation at 2x as the request. |
++
++In every case the choices themselves are made under **Frame generation** on the same page (or in the
++in-game F10 menu): Upscaler, Frame generator, Frame generation (2x to 6x) and Reflex.
++
++## MFG Unlocker and Streamline (the Download buttons)
++
++1. In the **Options** panel, click **Download** beside **Streamline** and, on an RTX 20/30/40, beside
++   **Universal MFG-Unlocker**. Each is fetched from its vendor and verified before use.
++2. Click **Re-check**. The rows then say where each was found.
++3. Set **Upscaler** to DLSS, **Frame generator** to DLSS, **Frame generation** to 2x (or more) and
++   **Reflex** to on. Start the game.
++
++`rebar.exe` finds MFG Unlocker by itself, beside `rebar.exe`, in `mfg\`, in `mfg\` of the parent
++folder or in `%LOCALAPPDATA%\rebar\mfg`; there is no F10 switch for it. **Remove** deletes every copy
++it would find.
++
++## Intel XeSS frame generation
++
++1. Click **Download** beside **Intel XeSS 3.0.2 FG**.
++2. Set **Frame generation** to 2x and **Frame generator** to XeSS. DLSS can stay your upscaler.
++3. Start the game. This uses Intel's swap chain and skips MFG Unlocker.
++
++## OptiScaler (optional)
++
++OptiScaler is a separate project (GPL-3.0), for people who want its menu and extra options.
++
++**How it works.** OptiScaler uses DLSS and Streamline only: `Dx12Upscaler = dlss`,
++`FGInput = DLSSG`, `FGOutput = DLSSG`, `FGNvngxReplacement = MFGUnlocker` (the MFG Unlocker plugin's DLSS-G provider), `InterpolationCount` = multiplier minus 1 (2x is 1, 6x is 5), and
++its HUD fix off (`DisableHUDFix`); UI and HUD-less detection stay on (`DisableUI = false`, `DisableHudless = false`), because Rebar's DLSS frame generation tags both. `FGInput = DLSSG` follows the game's DLSS frame generation, so Rebar is set to **Frame generator DLSS** at **2x**: that is the request, and OptiScaler multiplies it to its own count. With Rebar's frame generation off nothing requests it and OptiScaler does nothing. 5x and 6x need the
++MFG Unlocker, which is built into OptiScaler here: it is loaded by OptiScaler as a plugin (`OptiScaler\plugins\MFGUnlocker.asi`,
++`[Plugins] LoadAsiPlugins = true`) and comes with OptiScaler by default, so **OptiScaler goes up to 6x with nothing else to
++install**. Rebar's own MFG Unlocker switch is turned off so it is not loaded twice. OptiScaler does not pose as an NVIDIA card
++(`Spoofing.Dxgi = false`) and is limited to `rebar.exe` (`ProcessFilter.TargetProcessName`).
++
++**One click:** in **Options**, click **Download OptiScaler**. The launcher downloads the pinned OptiScaler build this setup
++was made with (v10.0.0-pre1, nightly 20261217; its SHA-256 is checked), installs it (below), writes the OptiScaler.ini
++lines, installs MFG Unlocker (v1.7.3, SHA-256 checked) as OptiScaler's plugin, sets Rebar to Frame generator DLSS at 2x (Upscaler DLSS) and puts Streamline's DLLs in `OptiScaler\streamline\`. Options > Runtimes lists OptiScaler, its MFG Unlocker plugin and its Streamline files (each with a Set up button that downloads it on its own). The button reads **Update
++OptiScaler** once it is installed.
++
++To install a copy you downloaded yourself instead:
++
++1. Download an OptiScaler release. It is a `.7z` archive: unpack it with 7-Zip (or Windows 11's Extract All). You can
++   also pick a `.zip`. Use the same nightly as above or newer.
++2. In **Options**, click **Install from folder...** and pick the folder the release unpacked to. It
++   holds `OptiScaler.dll` and `OptiScaler.ini`.
++3. Either way the launcher copies everything into the build's folder, with `OptiScaler.dll` as `dxgi.dll`. Its own
++   setup scripts are left out. An `OptiScaler.ini` that is already there is kept. It records what it
++   copied in `rebar-optiscaler-files.txt` so **Remove** can take exactly that out again.
++4. When asked, click **Set up OptiScaler.ini**, or later click **Configure OptiScaler** after choosing
++   the multiplier (2x to 6x). That writes the lines Rebar needs and keeps the old file as
++   `OptiScaler.ini.before-rebar` the first time:
++
++   ```ini
++   [Upscalers]
++   Dx12Upscaler = dlss
++
++   [FrameGen]
++   Enabled = true
++   FGInput = DLSSG
++   FGOutput = DLSSG
++   FGNvngxReplacement = MFGUnlocker
++   DisableUI = false
++   DisableHudless = false
++
++   [XeFG]
++   InterpolationCount = 1
++
++   [DLSSG]
++   InterpolationCount = 1
++
++   [OptiFG]
++   DisableHUDFix = true
++
++   [Spoofing]
++   Dxgi = false
++
++   [Plugins]
++   LoadAsiPlugins = true
++
++   [ProcessFilter]
++   TargetProcessName = rebar.exe
++   ```
++
++   Configure OptiScaler also puts MFG Unlocker in `OptiScaler\plugins\` when it is not there, and sets `REBAR_FRAME_GENERATOR=dlss` and `REBAR_FRAME_GENERATION=2x` (and `REBAR_UPSCALER=dlss` when it is off or unset), and starts the download of Rebar's DLSS and Streamline runtimes when they are missing. The files this setup installs are OptiScaler, its `OptiScaler\` libraries (XeSS, FidelityFX, D3D12Core), the MFG Unlocker plugin, and in `OptiScaler\streamline\` only the Streamline files OptiScaler loads (`sl.interposer.dll`, `sl.common.dll`, `sl.dlss_g.dll`, `sl.reflex.dll`, `sl.pcl.dll` and `nvngx_dlssg.dll`), copied from Rebar's own DLSS download or fetched from NVIDIA.
++5. In the game, leave Frame generator on DLSS and Frame generation on 2x: the multiplier is OptiScaler's. Press **Insert**
++   in the game to open OptiScaler's own menu.
++
++The OptiScaler row reports what it found. If it says OptiScaler's frame generation is not on DLSS and Streamline, or
++that its frame generation is off in `OptiScaler.ini`, run **Configure OptiScaler** again.
++
++Configure OptiScaler turns on OptiScaler's own log (`OptiScaler.log` beside `rebar.exe`), which is the file to read when frame
++generation does nothing. Without that setting OptiScaler writes no log at all.
++
++### The F9 panel with OptiScaler
++
++The F9 panel shows the title's own frame rate and frame time as the headline (the graph is labelled "Real frame time": it counts only the frames the game renders), and a badge with the generator and the pictures shown, such as `OptiScaler 6x`, with the total picture rate (real plus generated). With OptiScaler beside `rebar.exe` its DLSS frame generation makes frames below the title's Present, so Rebar reads the swap chain's own present count (DXGI frame statistics) and shows the pictures from that: 2x to 6x, with MFG Unlocker loaded as OptiScaler's plugin for 5x and 6x. When the swap chain shows no more pictures than Rebar's own frame generation made (2x), the badge keeps that generator's name (`DLSS`); when it shows more, it reads `OptiScaler`. A count that does not move, or one picture a frame, shows no badge.
++
++## Trouble
++
++- **"dxgi.dll is already there and is not OptiScaler"**: another mod uses that proxy name beside
++  `rebar.exe`. Take that one out first, then install again. The row shows such a proxy as another mod's.
++- **"No OptiScaler.dll"**: pick the folder that holds `OptiScaler.dll`, not the archive's parent.
++- **Shimmering surfaces**: OptiScaler is overriding the DLSS preset. **Configure OptiScaler** puts
++  `RenderPresetOverride = auto` back.
++- **Nothing changes in the game**: the add-ons are read at start. Close the game fully and start it again.
++- **OptiScaler frame generation never starts** (``OptiScaler.log`` and ``RTXMFG-*.log`` show no frame generation created): Rebar's own frame generation is off, so nothing asks OptiScaler's DLSS-G input for frames. Set **Frame generator** to DLSS and **Frame generation** to 2x (Configure OptiScaler does this).
++- **Remove**: deletes OptiScaler's proxy (only when it really is OptiScaler), its ini, Intel's XeSS
++  files (with `OptiScaler\streamline\` and the plugin) and what the launcher copied in.
