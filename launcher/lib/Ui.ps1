@@ -2577,6 +2577,7 @@ function New-RebarWindow {
         ModsCatalogSource = "all"; ModsCatalogCategory = "all"; ModsCatalogLimit = 80
         ModsIniMode = "visual"; ModsIniCurrentPath = ""; ModsIniOriginalText = ""; ModsIniControls = @()
         ModsUpdateMap = @{}; ModsUpdateChecking = $false; ModsUpdateChecked = $false; ModsUpdateTargets = @()
+        ModsUpdateInstalling = $false; ModsUpdateInstallCount = 0; ModsUpdateCheckAgain = $false; ModsUpdateResult = ""
         ModsPageSnapshot = $null; ModsPageLoading = $false; ModsPageLoadAgain = $false; ModsPageSnapshotStale = $false; ModsPageApply = $false
         ModsOpenConfigKey = ""; ModsCardIniPath = ""; ModsCardIniMode = "visual"; ModsCardIniOriginal = ""; ModsCardIniRawText = ""
         ModsCardIniControls = @(); ModsCardIniStructure = $null; ModsCardIniBox = $null
@@ -7642,6 +7643,8 @@ function Get-ModsViewSignature($App, $Entries, [bool]$NoMods, [string]$ExtraDir,
     $parts.Add($(if ($App.ContainsKey("ModsCardIniPath")) { [string]$App.ModsCardIniPath } else { "" }))
     $parts.Add($(if ($App.ContainsKey("ModsCardIniMode")) { [string]$App.ModsCardIniMode } else { "" }))
     $parts.Add($(if ($App.ContainsKey("ModsUpdateChecking") -and [bool]$App.ModsUpdateChecking) { "1" } else { "0" }))
+    $parts.Add($(if ($App.ContainsKey("ModsUpdateInstalling") -and [bool]$App.ModsUpdateInstalling) { "1" } else { "0" }))
+    $parts.Add($(if ($App.ContainsKey("ModsUpdateResult")) { [string]$App.ModsUpdateResult } else { "" }))
     foreach ($m in @($Entries)) {
         $cfg = ""
         if ($null -ne $m.PSObject.Properties["ConfigPaths"]) { $cfg = (@($m.ConfigPaths) -join ",") }
@@ -7729,15 +7732,24 @@ function Update-ModsView($App, [switch]$SkipSync, [switch]$Force) {
         if ($App.El.ContainsKey("ModsExtraDirClear")) { $App.El.ModsExtraDirClear.IsEnabled = ($extraDir -ne "") }
         if ($App.El.ContainsKey("ModsUpdateStatus")) {
             $checking = $App.ContainsKey("ModsUpdateChecking") -and [bool]$App.ModsUpdateChecking
+            $installing = $App.ContainsKey("ModsUpdateInstalling") -and [bool]$App.ModsUpdateInstalling
+            $updating = if ($installing) { [int]$App.ModsUpdateInstallCount } else { 0 }
             $rows = @()
             if ($App.ContainsKey("ModsUpdateMap") -and $null -ne $App.ModsUpdateMap) { $rows = @($App.ModsUpdateMap.Values) }
-            if ($checking -or $rows.Count -gt 0 -or ($App.ContainsKey("ModsUpdateChecked") -and [bool]$App.ModsUpdateChecked)) {
-                $App.El.ModsUpdateStatus.Text = Get-ModsUpdateSummary $rows $checking
+            if ($installing) {
+                $App.El.ModsUpdateStatus.Text = Get-ModsUpdateSummary $rows $false $updating
+            } elseif ($checking) {
+                $kept = if ($App.ContainsKey("ModsUpdateResult")) { [string]$App.ModsUpdateResult } else { "" }
+                $App.El.ModsUpdateStatus.Text = if ($kept -ne "") { "$kept Checking again..." } else { Get-ModsUpdateSummary $rows $true }
+            } elseif ($App.ContainsKey("ModsUpdateResult") -and [string]$App.ModsUpdateResult -ne "") {
+                $App.El.ModsUpdateStatus.Text = [string]$App.ModsUpdateResult
+            } elseif ($rows.Count -gt 0 -or ($App.ContainsKey("ModsUpdateChecked") -and [bool]$App.ModsUpdateChecked)) {
+                $App.El.ModsUpdateStatus.Text = Get-ModsUpdateSummary $rows $false
             } else {
                 $App.El.ModsUpdateStatus.Text = ""
             }
         }
-        $updateBusy = [bool]$App.ModsUpdateChecking
+        $updateBusy = ([bool]$App.ModsUpdateChecking) -or ($App.ContainsKey("ModsUpdateInstalling") -and [bool]$App.ModsUpdateInstalling)
         if ($App.El.ContainsKey("ModsUpdateAll")) {
             $ready = $false
             if ($App.ContainsKey("ModsUpdateMap") -and $null -ne $App.ModsUpdateMap) {
@@ -7854,6 +7866,7 @@ function Update-ModsView($App, [switch]$SkipSync, [switch]$Force) {
                 $upBtn.MinHeight = 24; $upBtn.Height = 24; $upBtn.Padding = New-Object System.Windows.Thickness 9, 0, 9, 0; $upBtn.FontSize = 11
                 $upBtn.Margin = New-Object System.Windows.Thickness 0, 0, 8, 0
                 try { $upBtn.Style = $App.Root.FindResource("Primary") } catch { }
+                $upBtn.IsEnabled = -not ($App.ContainsKey("ModsUpdateInstalling") -and [bool]$App.ModsUpdateInstalling)
                 Add-UiHandler $upBtn "Click" "Invoke-UiInstalledModUpdate"
                 [void]$actions.Children.Add($upBtn)
             }
@@ -8067,10 +8080,20 @@ function Complete-UiModsPageLoad($App, $Result, [string]$ErrorText) {
 
 function Start-UiModsUpdateCheck($App, [switch]$Force) {
     if ([bool]$App.Headless -or $null -eq $App.Root) { return }
-    if ([bool]$App.ModsUpdateChecking) { return }
+    if ($App.ContainsKey("ModsUpdateInstalling") -and [bool]$App.ModsUpdateInstalling) {
+        if ($Force) { $App.ModsUpdateCheckAgain = $true }
+        return
+    }
+    if ([bool]$App.ModsUpdateChecking) {
+        if ($Force) { $App.ModsUpdateCheckAgain = $true }
+        return
+    }
     if (-not $Force -and [bool]$App.ModsUpdateChecked) { return }
     $App.ModsUpdateChecking = $true
-    if ($App.El.ContainsKey("ModsUpdateStatus")) { $App.El.ModsUpdateStatus.Text = Get-ModsUpdateSummary @() $true }
+    if ($App.El.ContainsKey("ModsUpdateStatus")) {
+        $kept = if ($App.ContainsKey("ModsUpdateResult")) { [string]$App.ModsUpdateResult } else { "" }
+        $App.El.ModsUpdateStatus.Text = if ($kept -ne "") { "$kept Checking again..." } else { Get-ModsUpdateSummary @() $true }
+    }
     if ($App.El.ContainsKey("ModsCheckUpdates")) { $App.El.ModsCheckUpdates.IsEnabled = $false }
     if ($App.El.ContainsKey("ModsUpdateAll")) { $App.El.ModsUpdateAll.IsEnabled = $false }
     $exe = [string]$App.Settings.Exe
@@ -8086,6 +8109,7 @@ if ($targets.Count -gt 0) { $rows = @(Invoke-InstalledModUpdateCheck $targets) }
 '@
     [void](Start-UiJob $App "mods-update-check" $script @($exe, $modsDir, $catalog) "Complete-UiModsUpdateCheck")
 }
+
 function Complete-UiModsUpdateCheck($App, $Result, [string]$ErrorText) {
     $App.ModsUpdateChecking = $false
     $App.ModsUpdateChecked = $true
@@ -8100,6 +8124,13 @@ function Complete-UiModsUpdateCheck($App, $Result, [string]$ErrorText) {
         }
     }
     $App.ModsUpdateMap = $map
+    if ([bool]$App.ModsUpdateCheckAgain -and -not ([bool]$App.ModsUpdateInstalling)) {
+        $App.ModsUpdateCheckAgain = $false
+        $App.ModsUpdateChecked = $false
+        Start-UiModsUpdateCheck $App -Force
+        return
+    }
+    $App.ModsUpdateResult = ""
     if ([string]$App.Page -eq "Mods" -and (Test-ModsPageSnapshotReady $App)) {
         try {
             $App.ModsPageApply = $true
@@ -8112,6 +8143,7 @@ function Complete-UiModsUpdateCheck($App, $Result, [string]$ErrorText) {
         Set-Status $App (Get-ModsUpdateSummary @($map.Values) $false) "ok"
     }
 }
+
 function Invoke-UiModsCheckUpdates($App, $Control, $Info) {
     $App.ModsUpdateChecked = $false
     Start-UiModsUpdateCheck $App -Force
@@ -8127,17 +8159,37 @@ function Get-UiInstalledModUpdateTarget($App, [string]$Id) {
 
 function Start-UiInstalledModUpdates($App, $Targets) {
     $list = @($Targets)
-    if ($list.Count -eq 0) { Set-Status $App "No mod updates to install." "info"; return }
+    if ($App.ContainsKey("ModsUpdateInstalling") -and [bool]$App.ModsUpdateInstalling) {
+        if ($App.El.ContainsKey("ModsUpdateStatus")) { $App.El.ModsUpdateStatus.Text = Get-ModsUpdateSummary @() $false ([int]$App.ModsUpdateInstallCount) }
+        return
+    }
+    if ([bool]$App.ModsUpdateChecking) {
+        if ($App.El.ContainsKey("ModsUpdateStatus")) { $App.El.ModsUpdateStatus.Text = "Still checking for updates. Try Update all when that finishes." }
+        return
+    }
+    if ($list.Count -eq 0) {
+        $App.ModsUpdateResult = "No mod updates to install."
+        if ($App.El.ContainsKey("ModsUpdateStatus")) { $App.El.ModsUpdateStatus.Text = [string]$App.ModsUpdateResult }
+        Set-Status $App "No mod updates to install." "info"
+        return
+    }
     $exe = [string]$App.Settings.Exe
     $game = [string]$App.Folders.GameDir
     $data = [string]$App.Folders.DataDir
-    Set-Status $App $(if ($list.Count -eq 1) { "Updating $($list[0].Name)..." } else { "Updating $($list.Count) mods..." }) "info"
+    $App.ModsUpdateInstalling = $true
+    $App.ModsUpdateInstallCount = $list.Count
+    $App.ModsUpdateResult = ""
+    $progress = Get-ModsUpdateSummary @() $false $list.Count
+    if ($App.El.ContainsKey("ModsUpdateStatus")) { $App.El.ModsUpdateStatus.Text = $progress }
+    if ($App.El.ContainsKey("ModsUpdateAll")) { $App.El.ModsUpdateAll.IsEnabled = $false }
+    if ($App.El.ContainsKey("ModsCheckUpdates")) { $App.El.ModsCheckUpdates.IsEnabled = $false }
+    Set-Status $App $progress "info"
     $script = @'
-param($Targets, $ExePath, $GameDir, $DataDir)
-Update-InstalledModsFromRelease $Targets $ExePath $GameDir $DataDir
+param($Batch, $ExePath, $GameDir, $DataDir)
+Update-InstalledModsFromRelease @($Batch.Items) $ExePath $GameDir $DataDir
 '@
     $jobArgs = New-Object object[] 4
-    $jobArgs[0] = $list
+    $jobArgs[0] = [pscustomobject]@{ Items = @($list) }
     $jobArgs[1] = $exe
     $jobArgs[2] = $game
     $jobArgs[3] = $data
@@ -8145,17 +8197,16 @@ Update-InstalledModsFromRelease $Targets $ExePath $GameDir $DataDir
 }
 
 function Complete-UiInstalledModUpdates($App, $Result, [string]$ErrorText) {
+    $App.ModsUpdateInstalling = $false
+    $App.ModsUpdateInstallCount = 0
     if ($ErrorText -ne "") {
-        Set-Status $App "Mod update failed: $ErrorText" "bad"
+        $App.ModsUpdateResult = "Mod update failed: $ErrorText"
+        if ($App.El.ContainsKey("ModsUpdateStatus")) { $App.El.ModsUpdateStatus.Text = [string]$App.ModsUpdateResult }
+        if ($App.El.ContainsKey("ModsUpdateAll")) { $App.El.ModsUpdateAll.IsEnabled = $true }
+        if ($App.El.ContainsKey("ModsCheckUpdates")) { $App.El.ModsCheckUpdates.IsEnabled = $true }
+        Set-Status $App ([string]$App.ModsUpdateResult) "bad"
         return
     }
-    Request-UiModsSync $App
-    Update-ModsPrereqBanner $App
-    Update-ModsView $App -SkipSync -Force
-    Update-ModsIniPicker $App -Force
-    Update-ModsCatalogList $App
-    $App.ModsUpdateChecked = $false
-    Start-UiModsUpdateCheck $App -Force
     $updated = @()
     $failed = @()
     if ($null -ne $Result) {
@@ -8163,18 +8214,32 @@ function Complete-UiInstalledModUpdates($App, $Result, [string]$ErrorText) {
         $failed = @($Result.Failed)
     }
     if ($failed.Count -gt 0) {
-        Set-Status $App ("Updated $($updated.Count) mod(s). " + ($failed -join " ")) "warn"
+        $App.ModsUpdateResult = ("Updated $($updated.Count) mod(s). " + ($failed -join " "))
     } elseif ($updated.Count -eq 1) {
-        Set-Status $App "Updated $($updated[0].Name) $($updated[0].Tag)." "ok"
+        $App.ModsUpdateResult = "Updated $($updated[0].Name) $($updated[0].Tag)."
     } else {
-        Set-Status $App "Updated $($updated.Count) mods." "ok"
+        $App.ModsUpdateResult = "Updated $($updated.Count) mods."
     }
+    if ($App.El.ContainsKey("ModsUpdateStatus")) { $App.El.ModsUpdateStatus.Text = [string]$App.ModsUpdateResult }
+    Set-Status $App ([string]$App.ModsUpdateResult) $(if ($failed.Count -gt 0) { "warn" } else { "ok" })
+    Request-UiModsSync $App
+    Update-ModsPrereqBanner $App
+    Update-ModsView $App -SkipSync -Force
+    Update-ModsIniPicker $App -Force
+    Update-ModsCatalogList $App
+    $App.ModsUpdateChecked = $false
+    Start-UiModsUpdateCheck $App -Force
 }
 
 function Invoke-UiInstalledModUpdate($App, $Control, $Info) {
     $id = [string]$Control.Tag
     $target = Get-UiInstalledModUpdateTarget $App $id
-    if ($null -eq $target) { Set-Status $App "That mod has no update source." "warn"; return }
+    if ($null -eq $target) {
+        $App.ModsUpdateResult = "That mod has no update source."
+        if ($App.El.ContainsKey("ModsUpdateStatus")) { $App.El.ModsUpdateStatus.Text = [string]$App.ModsUpdateResult }
+        Set-Status $App "That mod has no update source." "warn"
+        return
+    }
     Start-UiInstalledModUpdates $App @($target)
 }
 
@@ -8187,6 +8252,11 @@ function Invoke-UiModsUpdateAll($App, $Control, $Info) {
     foreach ($id in $ids) {
         $t = Get-UiInstalledModUpdateTarget $App $id
         if ($null -ne $t) { $targets += $t }
+    }
+    if ($targets.Count -eq 0 -and $ids.Count -gt 0) {
+        $App.ModsUpdateResult = "Those updates are not ready to install yet. Check for updates, then try again."
+        if ($App.El.ContainsKey("ModsUpdateStatus")) { $App.El.ModsUpdateStatus.Text = [string]$App.ModsUpdateResult }
+        return
     }
     Start-UiInstalledModUpdates $App $targets
 }

@@ -326,7 +326,11 @@ function Invoke-InstalledModUpdateCheck($Targets) {
     $out.ToArray()
 }
 
-function Get-ModsUpdateSummary($Results, [bool]$Checking) {
+function Get-ModsUpdateSummary($Results, [bool]$Checking, [int]$Updating = 0) {
+    if ($Updating -gt 0) {
+        if ($Updating -eq 1) { return "Updating 1 mod..." }
+        return "Updating $Updating mods..."
+    }
     if ($Checking) { return "Checking installed mods for updates..." }
     $all = @($Results)
     if ($all.Count -eq 0) { return "No installed mods have an update source yet." }

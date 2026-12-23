@@ -237,6 +237,10 @@ Assert-True (@($rows | Where-Object { $_.key -ceq "REBAR_ULTRAWIDE" }).Count -eq
 Assert-True (@($rows | Where-Object { $_.key -ceq "REBAR_DEPTH_OF_FIELD" }).Count -eq 1) "Game Settings shows depth of field"
 Assert-True (@(Get-GamePageOrder).Count -le 12) "categories still fit one row ($(@(Get-GamePageOrder).Count))"
 
+Assert-equal "Updating 3 mods..." (Get-ModsUpdateSummary @() $false 3) "an update in progress says how many mods are installing"
+Assert-equal "Updating 1 mod..." (Get-ModsUpdateSummary @() $false 1) "a single mod update says it is installing"
+Assert-equal "Checking installed mods for updates..." (Get-ModsUpdateSummary @() $true) "a check in progress still says it is checking"
+
 $fps = Get-FpsFromLogText "noise 42.5 fps, 23.5 ms/frame more"
 Assert-equal "42.5 fps, 23.5 ms/frame" $fps "fps regex reads the last frame line"
 $fps2 = Get-FpsFromLogText "only 60 fps here"
