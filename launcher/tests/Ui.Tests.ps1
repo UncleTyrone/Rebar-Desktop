@@ -253,7 +253,7 @@ $app.Elevated = [pscustomobject]@{ HasExited = $false; ExitCode = 0 }
 Complete-ContainmentBlock $app
 Assert-True ($null -ne $app.Elevated -and $app.DialogLog.Count -eq $dlgAt) "nothing is said while the script still runs"
 $app.Elevated = $null
-Assert-True ($e.SavesPath.Text.EndsWith("0000ABCD\saves")) "the saves location comes from the title id"
+Assert-True ([string]$e.SavesPath.ToolTip -like "*0000ABCD\saves") "the saves location comes from the title id"
 Assert-Equal "Play" $app.Page "the window opens on Play"
 Assert-True ($e.StatusDot -is [System.Windows.Shapes.Rectangle]) "StatusDot is a sharp Rectangle"
 Assert-True ($e.D3d12Dot -is [System.Windows.Shapes.Rectangle]) "D3d12Dot is a sharp Rectangle"
@@ -644,7 +644,7 @@ Assert-True ($main.Names.ContainsKey("DiscordRichPresenceInstallBtn") -and $main
 $rpcUi = Get-GtaViRichPresenceStatus ([string]$app.Settings.Exe)
 Assert-False ([bool]$rpcUi.Installed) "a selected build without VISE and the Rich Presence script is not installed"
 Assert-Equal "Visible" ([string]$e.DiscordRichPresenceInstallBtn.Visibility) "Settings still offers Install on that build"
-Assert-True ([string]$e.DiscordRichPresenceStatus.Text -like "GTA VI Rich Presence is not installed*") "Settings does not say Rich Presence is installed on a fresh build"
+Assert-True ([string]$e.DiscordRichPresenceStatus.Text -eq "Not installed" -or [string]$e.DiscordRichPresenceStatus.Text -eq "Select a build, then install") "Settings does not say Rich Presence is installed on a fresh build"
 Assert-True ($main.Names.ContainsKey("RememberWindowStateCheck") -and $main.Names.ContainsKey("AutoRuntimesCheck")) "Settings has vodka's remember-window and automatic runtime install switches"
 Assert-True ($main.Names.ContainsKey("ShaderReplaceBrowse") -and $main.Names.ContainsKey("ShaderReplaceClear")) "Shaders offers a replacements folder of one's own"
 Assert-True ($main.Names.DiscordAppIdBox.ToolTip -match "fallback") "the application ID box is the Rebar fallback"
@@ -760,7 +760,7 @@ Import-AppSettings $app
 Assert-Equal 0.42 ([double](Get-IntroMusicVolume $app)) "the next start plays the music at the saved volume"
 Show-Page $app "Play"
 Assert-True (Wait-Ui { $null -eq $app.HashJob }) "the builds are hashed in the background"
-Assert-True ($e.BuildSha.Text.StartsWith("SHA-256 ") -and -not $e.BuildSha.Text.Contains("hashing")) "the selected build's hash is shown"
+Assert-True ($e.BuildSha.Text -eq "Build ready" -and [string]$e.BuildSha.ToolTip -match "SHA-256 ") "the selected build shows ready, and the hash stays on the tooltip"
 Assert-Equal (Get-FileSha256 $exeB) (Get-CachedSha256 $exeB $app.HashCache) "the cached hash is the file's"
 
 # ---------------------------------------------------------------- presets and custom rows
@@ -934,7 +934,7 @@ Invoke-UiDumpLogs $app $null $null
 Assert-True (Wait-Ui { $app.Jobs.Count -eq 0 }) "the zip is written in the background"
 $zip = [IO.Path]::Combine($bundleDir, "rebar-logs-20261128-101500-play.zip")
 Assert-True ([IO.File]::Exists($zip)) "the zip is where the preview said"
-Assert-True ($e.DumpStatus.Text.StartsWith("Wrote ")) "the page says so"
+Assert-True ($e.DumpStatus.Text.StartsWith("Log zip ready")) "the page says so"
 # No run folders at all: the page and Dump logs say so plainly instead of failing.
 $runsAside = "$runs-aside"
 [IO.Directory]::Move($runs, $runsAside)
@@ -1044,7 +1044,7 @@ Assert-equal "Visible" ([string]$e.PageMods.Visibility) "the Mods page is visibl
 $modEntries = @(Get-InstalledModsPageEntries $app)
 Assert-equal ([Math]::Max(1, $modEntries.Count)) $e.ModsRows.Children.Count "one row per installed mod (or the empty note)"
 $exeDirUi = [IO.Path]::GetDirectoryName([string]$app.Settings.Exe)
-$folderText = (@($e.ModsFolderRows.Children | ForEach-Object { [string]$_.Text }) -join "`n")
+$folderText = (@($e.ModsFolderRows.Children | ForEach-Object { [string]$_.Tag }) -join "`n")
 Assert-True ($folderText.IndexOf((Get-RebarModsRoot), [StringComparison]::OrdinalIgnoreCase) -ge 0) "Rebar\mods is listed"
 Assert-True ($folderText.IndexOf([IO.Path]::Combine($exeDirUi, "mods"), [StringComparison]::OrdinalIgnoreCase) -ge 0) "the folder beside the exe is listed"
 $plugDir = [IO.Path]::Combine($exeDirUi, "plugins")
@@ -1106,7 +1106,7 @@ Assert-True (@($app.Opened | Where-Object { $_ -ieq (Get-RebarModsRoot) }).Count
 # ---------------------------------------------------------------- settings
 
 Show-Page $app "Settings"
-Assert-Equal $root $e.Folder_Root.Text "the work folder is shown"
+Assert-Equal $root ([string]$e.Folder_Root.ToolTip) "the work folder is shown"
 Assert-False ([bool]$e.Evidence.IsChecked) "Record evidence is off by default"
 Assert-False ($e.Evidence.IsEnabled -or $e.ShotEvery.IsEnabled) "and disabled while run logs are off"
 Assert-Equal "Visible" ([string]$e.EvidenceNeedsKeepLogs.Visibility) "Settings says Record evidence needs Save run logs"
@@ -1126,7 +1126,7 @@ Assert-Equal "Visible" ([string]$e.SwitchProblems.Visibility) "a bad switch name
 $app.SwitchTable.Rows[$app.SwitchTable.Rows.Count - 1].Delete()
 Assert-Equal "Collapsed" ([string]$e.SwitchProblems.Visibility) "and the note goes with the row"
 # machine locks and save backups
-Assert-Equal @($prLock) @($e.LockList.Items) "the lock list shows the watched lock files"
+Assert-Equal @($prLock) @($e.LockList.Items | ForEach-Object { [string]$_.Path }) "the lock list shows the watched lock files"
 $e.LockNew.Text = "relative\busy.lock"
 Invoke-UiLockAdd $app $null $null
 Assert-True ($e.LockProblems.Text.Contains("not a full path")) "a relative lock path is refused with a reason"
@@ -1139,7 +1139,7 @@ Assert-Equal 2 $e.LockList.Items.Count "and listed"
 $e.LockNew.Text = $second.ToUpperInvariant()
 Invoke-UiLockAdd $app $null $null
 Assert-True ($e.LockProblems.Text.Contains("already")) "the same path twice is refused"
-$e.LockList.SelectedItem = $prLock
+$e.LockList.SelectedItem = @($e.LockList.Items | Where-Object { [string]$_.Path -eq $prLock })[0]
 Invoke-UiLockRemove $app $null $null
 Assert-Equal @($second) @($app.Settings.LockFiles) "Remove drops the selected one"
 Assert-Equal @($second) @((Read-RebarSettings ([IO.Path]::Combine($root, "rebar-launcher-settings.json"))).Settings.LockFiles) "and the list is saved"
@@ -1429,7 +1429,7 @@ try {
     # 3. Picking target\diag\rebar.exe infers SourceDir and populates build list
     Set-SelectedBuildExe $v2App $v2Exe
     Assert-Equal $v2Src ([string]$v2App.Folders.SourceDir) "Set-SelectedBuildExe auto-infers SourceDir from target\diag\rebar.exe"
-    Assert-Equal $v2Src $v2App.El.Folder_SourceDir.Text "Folder_SourceDir reflects inferred branch folder"
+    Assert-Equal $v2Src ([string]$v2App.El.Folder_SourceDir.ToolTip) "Folder_SourceDir reflects inferred branch folder"
     $sw = [Diagnostics.Stopwatch]::StartNew()
     while ($null -ne $v2App.HashJob -and $sw.Elapsed.TotalSeconds -lt 30) { Invoke-UiPollTick $v2App $null $null; Start-Sleep -Milliseconds 100 }
     Invoke-UiPollTick $v2App $null $null
@@ -1468,7 +1468,7 @@ try {
     $idleBg = (Get-UiBrush $v2App "SaveIdleBg").Color
     $okBg = (Get-UiBrush $v2App "SaveOkBg").Color
     $errBg = (Get-UiBrush $v2App "SaveErrBg").Color
-    Assert-Equal ([IO.Path]::Combine($v2Game2, "logs")) $v2App.El.LogsDirBox.Text "LogsDirBox updates suggestion to <GameDir>\logs when LogsDir is unset"
+    Assert-Equal ([IO.Path]::Combine($v2Game2, "logs")) ([string]$v2App.El.LogsDirBox.ToolTip) "LogsDirBox updates suggestion to <GameDir>\logs when LogsDir is unset"
     Assert-Equal $idleBg $v2App.El.LogsDirSave.Background.Color "LogsDirSave starts neutral gray (SaveIdleBg)"
     $v2App.El.LogsDirBox.Text = "relative\bad-logs"
     Assert-False (Invoke-UiSaveLogsDir $v2App) "invalid LogsDir path fails save"

@@ -847,6 +847,19 @@ function Get-InstalledModsPageEntries($App) {
     $built
 }
 
+function Get-RebarFriendlyName([string]$Name) {
+    # community-hook.asi reads as Community Hook. The file name stays on the entry for installs and tests.
+    $leaf = [IO.Path]::GetFileName(([string]$Name -replace '\.off$', ''))
+    $stem = [IO.Path]::GetFileNameWithoutExtension($leaf)
+    if ($stem -eq "") { $stem = $leaf }
+    $words = @($stem -split '[-_.\s]+' | Where-Object { $_ -ne "" })
+    if ($words.Count -eq 0) { return $leaf }
+    (@($words | ForEach-Object {
+        if ($_.Length -eq 1) { $_.ToUpperInvariant() }
+        else { $_.Substring(0, 1).ToUpperInvariant() + $_.Substring(1) }
+    }) -join " ")
+}
+
 function Get-InstalledModsPageSummary($Entries, [bool]$NoMods) {
     $all = @($Entries)
     $skip = " All mods are currently disabled."
@@ -1959,7 +1972,7 @@ function Get-ModIniFiles([string]$Exe, [string]$ExtraModsDir = "") {
                     Name    = $f.Name
                     Path    = $f.FullName
                     Folder  = $f.DirectoryName
-                    Display = "$($f.Name)  ($($d.Label))"
+                    Display = "$(Get-RebarFriendlyName $f.Name)  ($($d.Label))"
                 })
             }
             if (-not [bool]$d.Recurse) { continue }
@@ -2201,7 +2214,7 @@ function Update-ModDownloadsWatch($App) {
         Update-ModsView $App
         Update-ModsIniPicker $App
         Update-ModsCatalogList $App
-        Set-Status $App "Installed $($mod.Name) ($($res.Files.Count) file(s))." "ok"
+        Set-Status $App "Installed $($mod.Name)." "ok"
     } catch {
         Set-Status $App "Install blocked: $($_.Exception.Message)" "bad"
         [void](Show-RebarDialog -Owner $App.Window -Title "Mod Install Blocked" -Kind "warn" -Message $_.Exception.Message)
@@ -2563,7 +2576,7 @@ function Invoke-UiModsIniSave($App, $Control, $Info) {
         Update-ModsIniPicker $App
         Update-ModsView $App -SkipSync
         Update-ModsPrereqBanner $App
-        Set-Status $App "Saved $([IO.Path]::GetFileName($p)). The build copy is updated." "ok"
+        Set-Status $App "Config saved." "ok"
     } catch {
         Set-Status $App "Could not save config: $($_.Exception.Message)" "bad"
     }
@@ -2605,7 +2618,7 @@ function Invoke-UiModsInstallLocal($App, $Control, $Info) {
         Update-ModsView $App
         Update-ModsIniPicker $App
         Update-ModsCatalogList $App
-        Set-Status $App "Installed $($res.Name) ($($res.Files.Count) file(s))." "ok"
+        Set-Status $App "Installed $(Get-RebarFriendlyName ([string]$res.Name))." "ok"
     } catch {
         Set-Status $App "Install blocked: $($_.Exception.Message)" "bad"
         [void](Show-RebarDialog -Owner $App.Window -Title "Mod Install Blocked" -Kind "warn" -Message $_.Exception.Message)
@@ -3012,7 +3025,7 @@ function Complete-UiCatalogModInstall($App, $Result, [string]$ErrorText) {
         Save-AppSettings $App
         Update-SocialAndStorageUi $App
     }
-    Set-Status $App "Installed $($Result.Mod.Name) $($Result.Tag) ($($Result.FileCount) file(s))." "ok"
+    Set-Status $App "Installed $($Result.Mod.Name)." "ok"
 }
 
 function Invoke-UiCatalogModRemove($App, $Control, $Info) {
@@ -3022,7 +3035,7 @@ function Invoke-UiCatalogModRemove($App, $Control, $Info) {
     Update-ModsView $App
     Update-ModsIniPicker $App
     Update-ModsCatalogList $App
-    Set-Status $App "Uninstalled mod ($n file(s) removed)." "ok"
+    Set-Status $App "Mod removed." "ok"
 }
 
 function Invoke-UiInstalledModRemoveFile($App, $Control, $Info) {
@@ -3056,7 +3069,7 @@ function Invoke-UiInstalledModRemoveFile($App, $Control, $Info) {
         Update-ModsIniPicker $App
         Update-ModsCatalogList $App
         Update-SocialAndStorageUi $App
-        Set-Status $App "Uninstalled $displayName." "ok"
+        Set-Status $App "Removed $displayName." "ok"
     } catch {
         Set-Status $App "Could not uninstall ${displayName}: $($_.Exception.Message)" "bad"
     }

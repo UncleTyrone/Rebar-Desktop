@@ -247,14 +247,14 @@ function Get-PcSetupNvProfileCheck([bool]$IsNvidia, [string]$Exe, [int]$HeapMb) 
     $title = "NVIDIA shader cache profile"
     if ([string]$Exe -eq "" -or -not [IO.File]::Exists($Exe)) {
         return New-PcSetupCheck -Id "nvprofile" -Title $title -Status "info" `
-            -Detail "Choose a rebar.exe build on Play first."
+            -Detail "Choose a build on Play first."
     }
     if ($HeapMb -lt 0) {
         return New-PcSetupCheck -Id "nvprofile" -Title $title -Status "info" -Detail "Could not be checked."
     }
     if ($HeapMb -ge 1024) {
         return New-PcSetupCheck -Id "nvprofile" -Title $title -Status "ok" `
-            -Detail ("The driver's shader heap is raised for rebar.exe ({0} MiB)." -f $HeapMb)
+            -Detail ("The driver's shader heap is raised for this build ({0} MiB)." -f $HeapMb)
     }
     New-PcSetupCheck -Id "nvprofile" -Title $title -Status "warn" `
         -Detail "The driver's shader heap is at its default (about 512 MB): 8 GB cards can hit 0x887A0005 device resets." `
@@ -277,12 +277,13 @@ function Get-PcSetupAdaptersCheck($Adapters) {
     }
     New-PcSetupCheck -Id "adapters" -Title "Detected display adapters" -Status "ok" -Detail $detail
 }
+
 function Get-PcSetupGpuPrefCheck([int]$AdapterCount, [string]$Exe) {
     if ($AdapterCount -lt 2) { return $null }
-    $title = "GPU used by rebar.exe"
+    $title = "GPU used by this build"
     if ([string]$Exe -eq "" -or -not [IO.File]::Exists($Exe)) {
         return New-PcSetupCheck -Id "gpupref" -Title $title -Status "info" `
-            -Detail "Choose a rebar.exe build on Play first."
+            -Detail "Choose a build on Play first."
     }
     $val = Get-HkcuStringValue "Software\Microsoft\DirectX\UserGpuPreferences" $Exe
     if ($null -ne $val -and $val -match 'GpuPreference=2') {
@@ -377,7 +378,7 @@ function Get-PcSetupRemappersCheck([string[]]$Procs) {
     $found = @(Get-RunningNamedPrograms (Get-PcSetupRemappers) $Procs)
     if ($found.Count -eq 0) {
         return New-PcSetupCheck -Id "remappers" -Title $title -Status "ok" `
-            -Detail "None running. If buttons still feel swapped, turn off Steam Input for rebar.exe (when added to Steam) and the controller's own remap app."
+            -Detail "None running. If buttons still feel swapped, turn off Steam Input for this build and the controller's own remap app."
     }
     New-PcSetupCheck -Id "remappers" -Title $title -Status "warn" `
         -Detail ("{0} running: it can swap triggers and bumpers or send each button twice. Close it while playing (Rebar reads Xbox, PlayStation and most pads directly)." -f ($found -join ", "))
@@ -459,7 +460,7 @@ function Get-PcSetupCpuCheck([bool]$Avx2, [string]$CpuName = "") {
             -Detail "Supports AVX2$name (compatible)."
     }
     New-PcSetupCheck -Id "cpu" -Title $title -Status "bad" `
-        -Detail "No AVX2${name}: rebar.exe is built for the x86-64-v3 level (Intel Haswell / AMD Excavator or newer) and will stop with an illegal instruction on this CPU."
+        -Detail "No AVX2${name}: this build needs x86-64-v3 (Intel Haswell / AMD Excavator or newer) and will stop on this CPU."
 }
 
 function Get-ShaderReplaceDirs([string]$Exe, [string]$Root = "", [string]$Override = "") {
@@ -497,15 +498,15 @@ function Get-PcSetupShadersCheck($Audit) {
     $title = "Shader replacements"
     if ($null -eq $Audit -or [int]$Audit.Checked -eq 0) {
         return New-PcSetupCheck -Id "shaders" -Title $title -Status "ok" `
-            -Detail "No shader-replace folder next to rebar.exe: the built-in replacement shaders are used."
+            -Detail "Built-in replacement shaders are in use."
     }
     $foreign = @($Audit.Foreign)
     if ($foreign.Count -eq 0) {
         return New-PcSetupCheck -Id "shaders" -Title $title -Status "ok" `
-            -Detail "Clean: no shader pack from another build in the shader-replace folder."
+            -Detail "Clean: no shader pack from another build."
     }
     New-PcSetupCheck -Id "shaders" -Title $title -Status "bad" `
-        -Detail ("A shader pack made for another build is in {0} (it has a .shader-pack-version marker). Its different layout causes missing pipelines and a black 3D world. The folder is renamed (not deleted) so rebar.exe uses its own shaders." -f ($foreign -join ", ")) `
+        -Detail ("A shader pack from another build (.shader-pack-version) is in {0}. Move it aside so Rebar can use its own shaders." -f ((@($foreign | ForEach-Object { [IO.Path]::GetFileName($_) })) -join ", ")) `
         -Fix "Move aside"
 }
 
@@ -597,14 +598,14 @@ function Invoke-PcSetupFix {
             if ($null -ne $ApplyNvHeap) {
                 if (-not (& $ApplyNvHeap $HeapMb)) { throw "The NVIDIA profile was not applied." }
             } else {
-                if ([string]$Exe -eq "" -or -not [IO.File]::Exists($Exe)) { throw "No rebar.exe to apply the NVIDIA profile to." }
+                if ([string]$Exe -eq "" -or -not [IO.File]::Exists($Exe)) { throw "Select a build first." }
                 $p = Start-Process -FilePath $Exe -ArgumentList @("nv-profile") -Verb RunAs -WindowStyle Hidden -Wait -PassThru
                 if ($null -eq $p -or $p.ExitCode -ne 0) { throw "The NVIDIA profile was not applied (administrator approval canceled or failed)." }
             }
             return "NVIDIA shader cache profile applied."
         }
         "gpupref" {
-            if ([string]$Exe -eq "" -or -not [IO.File]::Exists($Exe)) { throw "No rebar.exe to set the GPU preference for." }
+            if ([string]$Exe -eq "" -or -not [IO.File]::Exists($Exe)) { throw "Select a build first." }
             # Value name is the full exe path; Start-Process reg.exe ArgumentList drops
             # quoting on spaces (e.g. D:\GTA 6\...), so the write never matches the check.
             try {
@@ -612,7 +613,7 @@ function Invoke-PcSetupFix {
             } catch {
                 throw "Windows refused the GPU preference."
             }
-            return "rebar.exe now runs on the High performance GPU."
+            return "This build now runs on the High performance GPU."
         }
         "shaders" {
             # Move the foreign folders aside (never deleted): rebar.exe then uses its own shaders.
@@ -625,8 +626,8 @@ function Invoke-PcSetupFix {
                 [IO.Directory]::Move($dir, $to)
                 $moved++
             }
-            if ($moved -eq 0) { return "shader-replace is already clean." }
-            return "Moved $moved foreign shader folder(s) aside (renamed *.foreign-$stamp). rebar.exe uses its own shaders now."
+            if ($moved -eq 0) { return "Replacement shaders are already clean." }
+            return "Moved $moved foreign shader folder(s) aside. This build uses its own shaders now."
         }
         "driver" {
             Start-Process "https://www.nvidia.com/Download/index.aspx"

@@ -91,9 +91,13 @@ function Sync-UiShellPreferences($App) {
         }
         if ($e.ContainsKey("PortableModeStatus")) {
             if (Test-RebarPortableMode ([string]$App.Settings.Exe) ([string]$App.AppRoot)) {
-                $e.PortableModeStatus.Text = "Portable mode active - storing data in $(Get-RebarHomeDir)"
+                $e.PortableModeStatus.Text = "Portable mode"
+                $e.PortableModeStatus.ToolTip = Get-RebarHomeDir
+                $e.PortableModeStatus.Foreground = Get-UiBrush $App "Teal"
             } else {
-                $e.PortableModeStatus.Text = "Standard mode - storing data in AppData."
+                $e.PortableModeStatus.Text = "Standard mode"
+                $e.PortableModeStatus.ToolTip = "Data stays in AppData"
+                $e.PortableModeStatus.Foreground = Get-UiBrush $App "Muted"
             }
         }
     } finally { $App.Loading = $false }
@@ -188,7 +192,7 @@ function Update-UiOutdatedBanner($App) {
     }
     $cur = [string]$info.CurrentVersion
     $lat = [string]$info.LatestVersion
-    $e.OutdatedBannerText.Text = "Rebar $lat is available (you have $cur). Install update downloads the latest release and installs it into C:\Rebar\builds."
+    $e.OutdatedBannerText.Text = "Rebar $lat is available. You have $cur."
     $e.OutdatedBanner.Visibility = "Visible"
 }
 

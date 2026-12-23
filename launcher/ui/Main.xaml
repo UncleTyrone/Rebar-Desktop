@@ -259,7 +259,7 @@
                       <StackPanel>
                         <TextBlock Style="{StaticResource Label}" Text="RUN TIME" FontSize="10" Margin="0,0,0,2"/>
                         <TextBlock x:Name="RunTimer" Text="0:00:00" FontFamily="{StaticResource DisplayFont}" FontSize="18" FontWeight="SemiBold"/>
-                        <TextBlock x:Name="RunName" Style="{StaticResource Mono}" FontSize="10.5" Text="no run yet" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="RunName" FontSize="11" Text="No run yet" TextTrimming="CharacterEllipsis"/>
                       </StackPanel>
                     </Border>
                     <Border Grid.Column="2" Style="{StaticResource Well}" Padding="12,10">
@@ -320,7 +320,7 @@
                           <ColumnDefinition Width="*"/>
                           <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <Button x:Name="BuildBrowse" Grid.Column="0" MinHeight="36" Height="36" Padding="8,0" FontSize="12" Content="Browse for build..." ToolTip="Pick rebar.exe. Compile one in Build &amp; Tools if you do not have a build yet."/>
+                        <Button x:Name="BuildBrowse" Grid.Column="0" MinHeight="36" Height="36" Padding="8,0" FontSize="12" Content="Browse for build..." ToolTip="Pick a Rebar build. Compile one in Build and Tools if you do not have one yet."/>
                         <Button x:Name="BuildRefresh" Grid.Column="1" Width="32" MinHeight="36" Height="36" Padding="0" Margin="6,0,0,0" ToolTip="Look for new builds">
                           <TextBlock Style="{StaticResource Icon}" Text="&#xE72C;" FontSize="13"/>
                         </Button>
@@ -335,7 +335,7 @@
                         <TextBlock Text="Game" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
                         <TextBox x:Name="PlayFolder_GameDir" Grid.Column="1" MinHeight="36" Height="36" FontSize="11" VerticalContentAlignment="Center"
                                  Tag="Path to your game folder (e.g. D:\Games\GTA6)"
-                                 ToolTip="Folder holding game_scarlett_master.exe"/>
+                                 ToolTip="Your game folder"/>
                         <Button x:Name="PlayBrowse_GameDir" Grid.Column="2" Content="Browse..." Padding="10,0" Margin="8,0,0,0" Tag="GameDir" MinHeight="30" Height="30"/>
                         <Button x:Name="PlayOpen_GameDir" Grid.Column="3" Content="Open" Padding="10,0" Margin="6,0,0,0" Tag="GameDir" MinHeight="30" Height="30"/>
                       </Grid>
@@ -365,7 +365,7 @@
                         </Grid>
                       </Border>
                       <TextBlock x:Name="HwProbe" Style="{StaticResource Caption}" FontSize="10.5" Margin="0,8,0,0" TextWrapping="Wrap"
-                                 Text="Hardware: checking..." ToolTip="GPU shader model, ray tracing, and Resizable BAR readiness"/>
+                                 Text="Checking this PC" ToolTip="GPU, memory, and graphics readiness"/>
                       <Grid Margin="0,8,0,0">
                         <Grid.ColumnDefinitions>
                           <ColumnDefinition Width="*"/>
@@ -517,8 +517,8 @@
               <Grid Margin="0,16,0,16">
                 <HeaderedContentControl Style="{StaticResource Card}" Header="Command">
                   <StackPanel>
-                    <TextBlock x:Name="ArgvPreview" Style="{StaticResource Mono}" FontSize="11" TextWrapping="Wrap"
-                               Text="play …" ToolTip="Exact arguments that Launch will pass to rebar.exe"/>
+                    <TextBlock x:Name="ArgvPreview" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"
+                               Text="Launch command ready" ToolTip="Arguments Launch will use"/>
                     <WrapPanel Margin="0,10,0,0">
                       <Button x:Name="CopyArgv" Content="Copy argv" MinHeight="28" Height="28" Padding="10,0" FontSize="11" Margin="0,0,6,4" ToolTip="Copy the full play command line"/>
                     </WrapPanel>
@@ -539,7 +539,7 @@
           </Grid.RowDefinitions>
           <StackPanel Margin="2,0,0,16">
             <TextBlock Style="{StaticResource PageTitle}" Text="PC Setup"/>
-            <TextBlock Style="{StaticResource PageLede}" Text="Automatic checks and one-click fixes for common crashes and performance issues."/>
+            <TextBlock Style="{StaticResource PageLede}" Text="Checks for the usual crash and performance problems, with one-click fixes."/>
           </StackPanel>
           <ScrollViewer x:Name="PageSetupScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0" Padding="0,0,12,0"
                         CanContentScroll="False" PanningMode="VerticalOnly">
@@ -551,7 +551,7 @@
                     <Button x:Name="SetupApplyAll" Content="Apply all fixes" MinHeight="30" Height="30" Padding="12,0" FontSize="12" Margin="8,0,0,0"
                             ToolTip="Runs every one-click Fix that is offered on the checks above."/>
                     <Button x:Name="SetupZipLogs" Content="Zip logs" MinHeight="30" Height="30" Padding="12,0" FontSize="12" Margin="8,0,0,0"
-                            ToolTip="Runs rebar.exe zip-logs for a shareable evidence zip (same as Tools)."/>
+                            ToolTip="Writes a shareable evidence zip."/>
                   </StackPanel>
                   <StackPanel x:Name="SetupCheckRows"/>
                 </DockPanel>
@@ -570,7 +570,7 @@
           </Grid.RowDefinitions>
           <StackPanel Margin="2,0,0,10">
             <TextBlock Style="{StaticResource PageTitle}" Text="Saves"/>
-            <TextBlock Style="{StaticResource PageLede}" Text="Manage story saves, automatic backups, curated saves, and save locations."/>
+            <TextBlock Style="{StaticResource PageLede}" Text="Story saves, backups, and save locations."/>
           </StackPanel>
           <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,12">
             <Button x:Name="SavesTabBtnBackups" Content="Backups" Tag="Backups" MinHeight="28" Height="28" Padding="14,0" FontSize="12" Margin="0,0,6,0"/>
@@ -626,7 +626,7 @@
                       <ComboBox x:Name="CuratedSavesPicker" MinHeight="36" Height="36" VerticalAlignment="Center"/>
                     </DockPanel>
                     <TextBlock Style="{StaticResource Caption}" FontSize="11" TextWrapping="Wrap"
-                               Text="Your original saves are automatically backed up first so you can restore them anytime."/>
+                               Text="Original saves are backed up first."/>
                   </StackPanel>
                 </HeaderedContentControl>
 
@@ -647,7 +647,7 @@
                 <HeaderedContentControl Style="{StaticResource Card}" Header="Import from Another Install" Margin="0,16,0,0">
                   <StackPanel>
                     <TextBlock Style="{StaticResource Caption}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,10"
-                               Text="Import story saves from another installation or folder. Your current saves are safely backed up first."/>
+                               Text="Import story saves from another install. Current saves are backed up first."/>
                     <ComboBox x:Name="SetupSavePicker" MinHeight="36" Height="36" FontSize="12"/>
                     <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                       <Button x:Name="SetupSaveRefresh" Content="Refresh" MinHeight="30" Height="30" Padding="12,0" FontSize="12"/>
@@ -664,13 +664,13 @@
                 <HeaderedContentControl Style="{StaticResource Card}" Header="Save Location">
                   <StackPanel>
                     <TextBlock Style="{StaticResource Caption}" FontSize="11" Text="Data folder"/>
-                    <TextBlock x:Name="SavesPageDataPath" Style="{StaticResource Mono}" Margin="0,4,0,10" TextWrapping="Wrap"
-                               Text="-" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                    <TextBlock x:Name="SavesPageDataPath" Margin="0,4,0,10" FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap"
+                               Text="-" ToolTip="{Binding ToolTip, RelativeSource={RelativeSource Self}}"/>
                     <TextBlock Style="{StaticResource Caption}" FontSize="11" Text="Saves folder"/>
                     <DockPanel Margin="0,4,0,0">
                       <Button x:Name="SavesPageOpen" DockPanel.Dock="Right" Content="Open Folder" Padding="12,0" Margin="8,0,0,0"/>
-                      <TextBlock x:Name="SavesPageSavesPath" Style="{StaticResource Mono}" VerticalAlignment="Center" TextWrapping="Wrap"
-                                 Text="-" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                      <TextBlock x:Name="SavesPageSavesPath" VerticalAlignment="Center" FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap"
+                                 Text="-" ToolTip="{Binding ToolTip, RelativeSource={RelativeSource Self}}"/>
                     </DockPanel>
                     <TextBlock x:Name="SavesPageSlotStatus" Style="{StaticResource Caption}" Margin="0,10,0,0" TextWrapping="Wrap" Text=""/>
                   </StackPanel>
@@ -709,7 +709,7 @@
               </HeaderedContentControl>
               <HeaderedContentControl Style="{StaticResource Card}" Header="Note" Margin="0,16,0,0">
                 <TextBlock Style="{StaticResource Caption}" FontSize="11.5" TextWrapping="Wrap"
-                           Text="Rebar does not download DLC files. These toggles only unlock add-on content already present in your game folder."/>
+                           Text="These toggles unlock add-ons already in your game folder."/>
               </HeaderedContentControl>
             </StackPanel>
           </ScrollViewer>
@@ -726,7 +726,7 @@
           </Grid.RowDefinitions>
           <StackPanel Margin="2,0,0,10">
             <TextBlock Style="{StaticResource PageTitle}" Text="Mods"/>
-            <TextBlock Style="{StaticResource PageLede}" Text="Manage installed mods, edit mod configs, and install community mods in one click."/>
+            <TextBlock Style="{StaticResource PageLede}" Text="Installed mods, their configs, and the community catalog."/>
           </StackPanel>
           <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
             <Button x:Name="ModsTabBtnInstalled" Content="Installed" Tag="Installed" MinHeight="28" Height="28" Padding="16,0" FontSize="12" Margin="0,0,6,0"/>
@@ -774,7 +774,7 @@
                         <TextBlock Text="Disable all mods" FontSize="12" FontWeight="SemiBold"/>
                       </CheckBox>
                       <Button x:Name="ModsInstallLocal" Style="{StaticResource Primary}" Content="Install Archive..." Padding="12,0" Margin="0,0,8,6" MinHeight="28" Height="28" FontSize="11"
-                              ToolTip="Install a local .zip, .dll, .asi, or .luau mod package"/>
+                              ToolTip="Install a local mod package"/>
                       <Button x:Name="ModsOpen" Content="Open Folder" Padding="12,0" Margin="0,0,8,6" MinHeight="28" Height="28" FontSize="11"/>
                       <Button x:Name="ModsRefresh" Content="Refresh" Padding="12,0" Margin="0,0,8,6" MinHeight="28" Height="28" FontSize="11"/>
                       <Button x:Name="ModsCheckUpdates" Content="Check for updates" Padding="12,0" Margin="0,0,8,6" MinHeight="28" Height="28" FontSize="11"/>
@@ -937,7 +937,7 @@
                     <Button x:Name="GameUseRecommended" DockPanel.Dock="Right" Content="Use recommended" Style="{StaticResource Primary}" Padding="14,0" Margin="8,0,0,0" VerticalAlignment="Center"
                             ToolTip="The recommended settings for this PC: Rebar's profile for this GPU (every game setting back to it) and, on NVIDIA, the shader heap"/>
                     <Button x:Name="GameRebarRecommend" DockPanel.Dock="Right" Content="Recommend for this PC" Padding="14,0" Margin="8,0,0,0" VerticalAlignment="Center"
-                            ToolTip="rebar.exe recommend: the in-game settings players with this card, memory and display report as working best, each with its reason; Apply writes them to settings.ini, as F10's Recommend settings for my PC does"/>
+                            ToolTip="Suggests in-game settings for this PC. Apply saves them."/>
                     <Button x:Name="GameSettingsReset" DockPanel.Dock="Right" Content="Reset this category" Padding="14,0" VerticalAlignment="Center"
                             ToolTip="Put the open category back to what the selected profile recommends"/>
                     <TextBlock x:Name="GamePresetLede" Style="{StaticResource Caption}" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,16,0" TextWrapping="Wrap"
@@ -1017,7 +1017,7 @@
                     <Grid Margin="0,0,0,10">
                       <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                       <TextBlock Text="Now" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"
-                                 ToolTip="What the NVIDIA driver gives rebar.exe, read with rebar.exe nv-profile"/>
+                                 ToolTip="Shader heap size the NVIDIA driver is using now"/>
                       <TextBlock x:Name="ShaderHeapNow" Grid.Column="1" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" Text="-"/>
                     </Grid>
                     <Grid Margin="0,0,0,10">
@@ -1031,9 +1031,9 @@
                       <TextBlock Text="Set to" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
                       <StackPanel Grid.Column="1" Orientation="Horizontal">
                         <ComboBox x:Name="ShaderHeapPicker" MinHeight="36" Height="36" FontSize="12" MinWidth="260" VerticalAlignment="Center"
-                                  ToolTip="Any size rebar.exe nv-profile offers, past the recommendation if you like"/>
+                                  ToolTip="Any shader heap size this GPU offers, including past the recommendation"/>
                         <Button x:Name="ShaderHeapApply" Content="Apply" Style="{StaticResource Primary}" Padding="14,0" Margin="8,0,0,0" VerticalAlignment="Center"
-                                ToolTip="Runs rebar.exe nv-profile with the chosen size, elevated (Windows asks for administrator rights)"/>
+                                ToolTip="Applies the chosen shader heap size. Windows asks for administrator rights."/>
                         <Button x:Name="ShaderHeapRefresh" Content="Re-check" Padding="12,0" Margin="8,0,0,0" VerticalAlignment="Center"
                                 ToolTip="Read the driver setting again"/>
                       </StackPanel>
@@ -1045,9 +1045,9 @@
                     <Grid Margin="0,0,0,10">
                       <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                       <TextBlock Text="Shader replacements folder" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Top"
-                                 ToolTip="Leave empty to use the built-in shader-replace folder. A folder of your own is passed as REBAR_SHADER_REPLACE."/>
+                                 ToolTip="Leave empty to use the built-in shader folder."/>
                       <StackPanel Grid.Column="1">
-                        <TextBlock x:Name="ShaderReplaceText" FontSize="12.5" TextWrapping="Wrap" Text="Built-in shader-replace folder."/>
+                        <TextBlock x:Name="ShaderReplaceText" FontSize="12.5" TextWrapping="Wrap" Text="Built-in folder"/>
                         <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                           <Button x:Name="ShaderReplaceBrowse" Content="Choose folder..." Padding="12,0" MinHeight="30" Height="30" VerticalAlignment="Center"
                                   ToolTip="Use a shader replacements folder of your own"/>
@@ -1060,11 +1060,11 @@
                   </StackPanel>
                   <StackPanel x:Name="UpscalingAddonsPanel" Visibility="Collapsed">
                     <TextBlock Style="{StaticResource Caption}" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,10"
-                               Text="Optional upscaler and neural rendering runtimes: DLSS 5 Neural Rendering, DLSS Ray Reconstruction, DLSS INT8 (RTX 20/30), and Intel XeSS. Neural Rendering on or off, and its resolution, are the rows below."/>
+                               Text="DLSS, FSR, XeSS, Neural Rendering, and Ray Reconstruction."/>
                     <Grid Margin="0,0,0,10">
                       <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                       <TextBlock Text="DLSS 5 Neural Rendering" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Top"
-                                 ToolTip="Experimental DLSS 5 Neural Rendering (310.9.16, ~745 MB). After downloading, turn Neural Rendering on or off and pick its resolution in the rows below. RTX 50 uses the NVIDIA signed build; RTX 20/30/40 uses openNR beside rebar.exe."/>
+                                 ToolTip="Experimental DLSS 5 Neural Rendering, about 745 MB. Download it, then turn it on below."/>
                       <StackPanel Grid.Column="1">
                         <TextBlock x:Name="UpscalingDlssNrText" FontSize="12.5" TextWrapping="Wrap" Text="-"/>
                         <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
@@ -1115,7 +1115,7 @@
                   </StackPanel>
                   <StackPanel x:Name="FrameGenAddonsPanel" Visibility="Collapsed">
                     <TextBlock Style="{StaticResource Caption}" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,10"
-                               Text="Frame generation &amp; low-latency add-ons: MFG-Unlocker (RTX 20/30/40 Multi Frame Generation), Intel XeSS Frame Generation, NVIDIA Reflex 2 Frame Warp, and optional OptiScaler."/>
+                               Text="Frame generation, Reflex, Frame Warp, and OptiScaler."/>
                     <Grid Margin="0,0,0,10">
                       <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                       <TextBlock Text="Universal MFG-Unlocker" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Top"
@@ -1128,16 +1128,16 @@
                           <Button x:Name="FrameGenMfgBrowse" Content="Custom DLL..." Padding="12,0" MinHeight="30" Height="30" Margin="8,0,0,0" VerticalAlignment="Center"
                                   ToolTip="Choose a custom MFG-Unlocker DLL file"/>
                           <Button x:Name="FrameGenMfgClear" Content="Clear custom" Padding="10,0" MinHeight="30" Height="30" Margin="8,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"
-                                  ToolTip="Stop using a custom MFGUnlocker.dll path and return to auto-detection"/>
+                                  ToolTip="Stop using a custom unlocker and return to auto-detection"/>
                           <Button x:Name="FrameGenMfgRemove" Content="Remove" Padding="12,0" MinHeight="30" Height="30" Margin="8,0,0,0" VerticalAlignment="Center"
-                                  ToolTip="Deletes every MFG Unlocker rebar.exe would find"/>
+                                  ToolTip="Removes every MFG Unlocker this build can find"/>
                         </StackPanel>
                       </StackPanel>
                     </Grid>
                     <Grid Margin="0,0,0,10">
                       <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                       <TextBlock Text="Streamline" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Top"
-                                 ToolTip="NVIDIA Streamline 2.14.16: sl.interposer.dll and its plugins, signed by NVIDIA"/>
+                                 ToolTip="NVIDIA Streamline 2.14.16, signed by NVIDIA"/>
                       <StackPanel Grid.Column="1">
                         <TextBlock x:Name="FrameGenStreamlineText" FontSize="12.5" TextWrapping="Wrap" Text="-"/>
                         <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
@@ -1173,20 +1173,20 @@
                     <Grid Margin="0,0,0,10">
                       <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                       <TextBlock Text="OptiScaler (optional)" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Top"
-                                 ToolTip="OptiScaler 10 or newer (the nightly Rebar downloads), github.com/optiscaler/OptiScaler/releases (GPL-3.0). Its OptiScaler.dll goes beside rebar.exe as dxgi.dll."/>
+                                 ToolTip="Optional OptiScaler frame generation, up to 6x. GPL-3.0."/>
                       <StackPanel Grid.Column="1">
                         <TextBlock x:Name="FrameGenOptiText" FontSize="12.5" TextWrapping="Wrap" Text="-"/>
                         <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                           <Button x:Name="FrameGenOptiDownload" Content="Download OptiScaler" Style="{StaticResource Primary}" Padding="12,0" MinHeight="30" Height="30" Margin="0,0,8,0" VerticalAlignment="Center"
-                                  ToolTip="One click: downloads the OptiScaler build Rebar's setup uses from GitHub (checked against its SHA-256), installs it beside rebar.exe, sets up OptiScaler.ini (DLSS and Streamline only, up to 6x), puts Streamline's files in OptiScaler\streamline\, installs MFG Unlocker as its plugin and sets Rebar to DLSS frame generation at 2x, which OptiScaler multiplies"/>
+                                  ToolTip="Downloads and sets up OptiScaler for this build, up to 6x."/>
                           <Button x:Name="FrameGenOptiInstall" Content="Install from folder..." Padding="12,0" MinHeight="30" Height="30" VerticalAlignment="Center"
-                                  ToolTip="Pick the folder an OptiScaler release unpacked to: its files are copied beside rebar.exe, OptiScaler.dll as dxgi.dll"/>
+                                  ToolTip="Pick the folder an OptiScaler release was unpacked to."/>
                           <ComboBox x:Name="FrameGenOptiMultiplier" MinHeight="36" Height="36" FontSize="12" MinWidth="90" Margin="8,0,0,0" VerticalAlignment="Center"
-                                    ToolTip="Frame generation multiplier written to OptiScaler.ini: 1x is off, up to 6x. 5x and 6x load MFG Unlocker as an OptiScaler plugin."/>
+                                    ToolTip="1x is off, up to 6x. 5x and 6x use MFG Unlocker."/>
                           <Button x:Name="FrameGenOptiSetup" Content="Configure OptiScaler" Style="{StaticResource Primary}" Padding="12,0" MinHeight="30" Height="30" Margin="8,0,0,0" VerticalAlignment="Center"
-                                  ToolTip="Write OptiScaler.ini for Rebar (DLSS and Streamline only, FGNvngxReplacement MFGUnlocker) and set Rebar to DLSS frame generation at 2x, which OptiScaler multiplies to the multiplier chosen."/>
+                                  ToolTip="Writes OptiScaler settings for Rebar and sets frame generation to 2x."/>
                           <Button x:Name="FrameGenOptiRemove" Content="Remove" Padding="12,0" MinHeight="30" Height="30" Margin="8,0,0,0" VerticalAlignment="Center"
-                                  ToolTip="Removes OptiScaler from rebar.exe's folder"/>
+                                  ToolTip="Removes OptiScaler from this build"/>
                         </StackPanel>
                       </StackPanel>
                     </Grid>
@@ -1230,7 +1230,7 @@
           </Grid.RowDefinitions>
           <StackPanel Margin="2,0,0,16">
             <TextBlock Style="{StaticResource PageTitle}" Text="Game Files"/>
-            <TextBlock Style="{StaticResource PageLede}" Text="Verify your game files against the known-good reference list. Read-only; nothing is modified."/>
+            <TextBlock Style="{StaticResource PageLede}" Text="Checks your game files. Nothing is changed."/>
           </StackPanel>
           <ScrollViewer x:Name="PageGameFilesScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0" Padding="0,0,12,0"
                         CanContentScroll="False" PanningMode="VerticalOnly">
@@ -1292,7 +1292,7 @@
                                       Background="{StaticResource OkSoft}" BorderBrush="#663DDC97">
                                 <TextBlock x:Name="ChipText" Text="{Binding Result}" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource Ok}"/>
                               </Border>
-                              <TextBlock Grid.Column="1" Text="{Binding Path}" FontSize="12.5" TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}"/>
+                              <TextBlock Grid.Column="1" Text="{Binding Path}" FontSize="12.5" TextTrimming="CharacterEllipsis" ToolTip="{Binding FullPath}"/>
                               <TextBlock Grid.Column="2" Text="{Binding SizeText}" Style="{StaticResource Mono}" HorizontalAlignment="Right" Margin="0,0,14,0"/>
                               <Button Grid.Column="3" Style="{StaticResource Ghost}" Padding="6,2" HorizontalAlignment="Left" Tag="{Binding Sha256}"
                                       ToolTip="{Binding HashTip}" Cursor="Hand">
@@ -1325,7 +1325,7 @@
                   <StackPanel x:Name="CheckEmpty" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,30">
                     <TextBlock Style="{StaticResource Icon}" Text="&#xE9D5;" FontSize="30" Foreground="{StaticResource LineHot}" HorizontalAlignment="Center"/>
                     <TextBlock x:Name="CheckEmptyText" Style="{StaticResource Caption}" Margin="0,10,0,0" HorizontalAlignment="Center" TextAlignment="Center"
-                               Text="Click Check game files to verify."/>
+                               Text="Check Files to verify this install."/>
                   </StackPanel>
                 </Grid>
               </Border>
@@ -1343,7 +1343,7 @@
           </Grid.RowDefinitions>
           <StackPanel Margin="2,0,0,16">
             <TextBlock Style="{StaticResource PageTitle}" Text="Build &amp; Tools"/>
-            <TextBlock Style="{StaticResource PageLede}" Text="Compile Rebar from source, preload shader pipelines, and manage runtimes."/>
+            <TextBlock Style="{StaticResource PageLede}" Text="Compile, preload shaders, and manage runtimes."/>
           </StackPanel>
           <ScrollViewer x:Name="PageToolsScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0" Padding="0,0,12,0"
                         CanContentScroll="False" PanningMode="VerticalOnly">
@@ -1375,7 +1375,7 @@
                   <DockPanel>
                     <Button x:Name="CompileSourceEdit" DockPanel.Dock="Right" Content="Change" Padding="12,0" Margin="8,0,0,0" VerticalAlignment="Center"/>
                     <Border Style="{StaticResource Well}" Height="36" Padding="10,0" VerticalAlignment="Center">
-                      <TextBlock x:Name="CompileSource" Style="{StaticResource Mono}" Text="not set" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                      <TextBlock x:Name="CompileSource" FontSize="12.5" FontWeight="SemiBold" Text="Not set" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                     </Border>
                   </DockPanel>
                   <DockPanel Margin="0,16,0,6">
@@ -1442,15 +1442,15 @@
                       </StackPanel>
                     </Button>
                     <ComboBox x:Name="PrepareModePicker" MinWidth="106" MinHeight="36" Height="36" FontSize="11.5" Margin="0,0,6,6" VerticalAlignment="Center"
-                              ToolTip="Shader preparation mode for rebar.exe prepare-shaders (Full, Balanced, Fast)"/>
+                              ToolTip="Full, Balanced, or Fast shader preparation"/>
                     <Button x:Name="PrepareShadersStart" Content="Prepare shaders" Padding="12,0" Margin="0,0,8,6" MinHeight="36" Height="36"
-                            ToolTip="Run rebar.exe prepare-shaders with the selected preparation mode on the game folder"/>
-                    <Button x:Name="PreloadBrowseGame" Content="Browse game folder..." Padding="10,0" Margin="0,0,0,6" ToolTip="Select the folder containing game_scarlett_master.exe"/>
+                            ToolTip="Prepare shaders for the game folder"/>
+                    <Button x:Name="PreloadBrowseGame" Content="Browse game folder..." Padding="10,0" Margin="0,0,0,6" ToolTip="Select the game folder"/>
                   </WrapPanel>
                   <ProgressBar x:Name="PreloadProgress" Maximum="1" Value="0" Margin="0,14,0,0"/>
                   <TextBlock x:Name="PreloadStatus" Style="{StaticResource Caption}" Margin="0,8,0,0"/>
                   <TextBlock Style="{StaticResource Caption}" FontSize="11" Margin="0,8,0,0" Foreground="{StaticResource Dim}"
-                             Text="Preloading compiles shader pipelines ahead of time so your first play session starts without stutter."/>
+                             Text="Preload compiles shaders before you play."/>
                   <TextBlock Style="{StaticResource Label}" Text="EVERY BUILD" Margin="0,18,0,6"/>
                 </StackPanel>
                 <Border Style="{StaticResource Well}" Padding="10,8">
@@ -1505,7 +1505,7 @@
                     <Button x:Name="ToolOpenData" Content="Open data" Padding="12,0" Margin="0,0,6,0"/>
                     <Button x:Name="ToolOpenLogs" Content="Open logs" Padding="12,0" Margin="0,0,6,0"/>
                   </StackPanel>
-                  <TextBlock x:Name="ToolArgv" Style="{StaticResource Mono}" FontSize="11" Margin="0,10,0,0" TextWrapping="Wrap" Text=""/>
+                  <TextBlock x:Name="ToolArgv" FontSize="12" FontWeight="SemiBold" Margin="0,10,0,0" TextWrapping="Wrap" Text=""/>
                   <TextBox x:Name="ToolOutput" MinHeight="120" MaxHeight="220" Margin="0,8,0,0" IsReadOnly="True" TextWrapping="Wrap"
                            VerticalContentAlignment="Top" Tag="Command output will appear here..."
                            VerticalScrollBarVisibility="Auto" FontFamily="{StaticResource MonoFont}" FontSize="11"/>
@@ -1559,7 +1559,7 @@
           </Grid.RowDefinitions>
           <StackPanel Margin="2,0,0,16">
             <TextBlock Style="{StaticResource PageTitle}" Text="Logs"/>
-            <TextBlock Style="{StaticResource PageLede}" Text="View past runs, monitor live FPS, and export shareable crash reports."/>
+            <TextBlock Style="{StaticResource PageLede}" Text="Past runs, live FPS, and crash reports."/>
             <Border Style="{StaticResource Well}" Margin="0,10,0,0" Padding="12,8">
               <StackPanel Orientation="Horizontal">
                 <TextBlock Style="{StaticResource Label}" Text="LIVE" FontSize="10" VerticalAlignment="Center" Margin="0,0,12,0"/>
@@ -1579,7 +1579,7 @@
                 <StackPanel>
                   <TextBlock Text="Save run logs on this PC" FontWeight="SemiBold"/>
                   <TextBlock x:Name="KeepLogsNote" Style="{StaticResource Caption}" FontSize="11" Margin="0,2,0,0"
-                             Text="Keeps a log folder for each run. Turn on before Advanced logging. Files stay on this PC."/>
+                             Text="Keeps a log folder for each run. Turn this on before Advanced logging. Files stay on this PC."/>
                 </StackPanel>
               </CheckBox>
               <Border Height="1" Background="{StaticResource Line}" Margin="0,12,0,10" Opacity="0.7"/>
@@ -1592,7 +1592,7 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
                   <TextBlock Text="Logs folder" FontWeight="SemiBold"/>
-                  <TextBlock Style="{StaticResource Caption}" FontSize="11" Text="Defaults to your game folder\logs when that path is set."/>
+                  <TextBlock Style="{StaticResource Caption}" FontSize="11" Text="Uses the game folder until you pick another."/>
                 </StackPanel>
                 <TextBox x:Name="LogsDirBox" Grid.Column="1" VerticalAlignment="Center" Tag="Path to logs folder (defaults to game folder\logs)"/>
                 <Button x:Name="LogsDirBrowse" Grid.Column="2" Content="Browse..." Padding="12,0" Margin="8,0,0,0" VerticalAlignment="Center"/>
@@ -1648,7 +1648,7 @@
                         </Border>
                         <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icon}" Text="&#xE8B7;" FontSize="15" Foreground="{StaticResource Pink}" Margin="2,0,14,0"/>
                         <StackPanel Margin="0,0,12,0">
-                          <TextBlock Text="{Binding Name}" FontFamily="{StaticResource MonoFont}" FontWeight="SemiBold" FontSize="12.5"/>
+                          <TextBlock Text="{Binding Label}" FontWeight="SemiBold" FontSize="12.5" ToolTip="{Binding Name}"/>
                           <TextBlock Text="{Binding Summary}" Style="{StaticResource Caption}" FontSize="11.5" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
                         </StackPanel>
                       </DockPanel>
@@ -1765,7 +1765,7 @@
                       <Button x:Name="UpdateCheck" Content="Check for updates" MinHeight="30" Height="30" Padding="12,0" FontSize="12"
                               ToolTip="Query GitHub for UncleTyrone/Rebar-Desktop releases tagged Rebar-v*"/>
                       <Button x:Name="UpdateInstall" Style="{StaticResource Primary}" Content="Install update" MinHeight="30" Height="30" Padding="12,0" FontSize="12" Margin="8,0,0,0"
-                              ToolTip="Download the latest GitHub release zip, extract it, and install it into C:\Rebar\builds"/>
+                              ToolTip="Download and install the latest release"/>
                       <Button x:Name="UpdateOpen" Content="Open release" MinHeight="30" Height="30" Padding="12,0" FontSize="12" Margin="8,0,0,0"
                               ToolTip="Open the release page"/>
                     </StackPanel>
@@ -1867,7 +1867,7 @@
                       <TextBlock Style="{StaticResource Caption}" FontSize="11" Text="Active saves folder"/>
                     </StackPanel>
                     <Border Grid.Column="1" Style="{StaticResource Well}" Height="36" Padding="10,0" VerticalAlignment="Center">
-                      <TextBlock x:Name="SavesPath" Style="{StaticResource Mono}" Text="-" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                      <TextBlock x:Name="SavesPath" Text="-" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding ToolTip, RelativeSource={RelativeSource Self}}"/>
                     </Border>
                     <Button x:Name="SavesOpen" Grid.Column="2" Content="Open saves" Padding="11,0" Margin="8,0,0,0" VerticalAlignment="Center" ToolTip="Open saves folder"/>
                     <Button x:Name="OpenBuilds" Grid.Column="3" Content="Builds" Padding="11,0" Margin="6,0,0,0" VerticalAlignment="Center" ToolTip="Open builds folder"/>
@@ -1925,7 +1925,7 @@
                         <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
                           <Button x:Name="SwitchAdd" Content="Add row"/>
                           <Button x:Name="SwitchRemove" Content="Remove" Margin="8,0,0,0"/>
-                          <Button x:Name="SwitchImportSettings" Content="Import Settings..." Margin="8,0,0,0" ToolTip="Import REBAR_* lines from rebar-settings.txt"/>
+                          <Button x:Name="SwitchImportSettings" Content="Import Settings..." Margin="8,0,0,0" ToolTip="Import switch lines from a settings file"/>
                           <Button x:Name="SwitchExportPreset" Content="Export preset" Margin="8,0,0,0" ToolTip="Export current switches as JSON"/>
                         </StackPanel>
                         <Button x:Name="SwitchReset" DockPanel.Dock="Right" Content="Reset to preset" Padding="12,0" HorizontalAlignment="Right"/>
@@ -1945,7 +1945,8 @@
                       <Border Style="{StaticResource Well}" Padding="4">
                         <DataGrid x:Name="SwitchGrid" MinHeight="210" MaxHeight="232" CanUserAddRows="False" CanUserDeleteRows="True">
                           <DataGrid.Columns>
-                            <DataGridTextColumn Header="NAME" Binding="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Width="3*" EditingElementStyle="{StaticResource GridEdit}"/>
+                            <DataGridTextColumn Header="SETTING" Binding="{Binding Label}" Width="2*" IsReadOnly="True"/>
+                            <DataGridTextColumn Header="SWITCH" Binding="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Width="2*" EditingElementStyle="{StaticResource GridEdit}"/>
                             <DataGridTextColumn Header="VALUE" Binding="{Binding Value, UpdateSourceTrigger=PropertyChanged}" Width="*" EditingElementStyle="{StaticResource GridEdit}"/>
                           </DataGrid.Columns>
                         </DataGrid>
@@ -1962,8 +1963,9 @@
                     <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
                       <DockPanel>
                         <Button x:Name="LockRemove" DockPanel.Dock="Right" Content="Remove" Padding="12,0" Margin="6,0,0,0" ToolTip="Stop watching the selected lock file"/>
-                        <Button x:Name="LockAdd" DockPanel.Dock="Right" Content="Add" Padding="12,0" Margin="8,0,0,0" ToolTip="Watch this lock file (a full path)"/>
-                        <TextBox x:Name="LockNew" Tag="Full path to lock file (e.g. C:\jobs\busy.lock)" ToolTip="Full path of a lock file, like C:\jobs\busy.lock"/>
+                        <Button x:Name="LockAdd" DockPanel.Dock="Right" Content="Add" Padding="12,0" Margin="8,0,0,0" ToolTip="Watch the chosen lock file"/>
+                        <Button x:Name="LockBrowse" DockPanel.Dock="Right" Content="Browse" Padding="12,0" Margin="8,0,0,0" ToolTip="Choose a lock file"/>
+                        <TextBox x:Name="LockNew" Tag="Lock file" ToolTip="Choose a lock file, or paste its full path"/>
                       </DockPanel>
                       <TextBlock x:Name="LockProblems" Style="{StaticResource Caption}" FontSize="11" Margin="0,8,0,0" Text="Launch and preload also take a lock in the work folder while they run."/>
                     </StackPanel>
@@ -1977,7 +1979,7 @@
                         </ListBox.ItemContainerStyle>
                         <ListBox.ItemTemplate>
                           <DataTemplate>
-                            <TextBlock Text="{Binding}" Style="{StaticResource Mono}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding Label}" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}"/>
                           </DataTemplate>
                         </ListBox.ItemTemplate>
                       </ListBox>

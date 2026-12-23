@@ -587,7 +587,8 @@ function Add-InstalledModConfigPanel($App, $HostPanel, $Entry) {
     $chosen = $null
     foreach ($p in $paths) {
         $item = New-Object System.Windows.Controls.ComboBoxItem
-        $item.Content = [IO.Path]::GetFileName($p)
+        $item.Content = Get-RebarFriendlyName ([IO.Path]::GetFileName($p))
+        $item.ToolTip = [IO.Path]::GetFileName($p)
         $item.Tag = $p
         [void]$pick.Items.Add($item)
         if ($want -ne "" -and $p -ieq $want) { $chosen = $item }

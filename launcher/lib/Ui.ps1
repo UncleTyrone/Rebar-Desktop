@@ -488,6 +488,102 @@ function Format-Bytes([double]$Bytes) {
 
 function Get-Dot { [string][char]0x00B7 }
 
+function Get-RebarPathLabel([string]$Path) {
+    # The folder or file name people recognize. The full path stays on the tooltip.
+    $raw = ([string]$Path).Trim().Trim('"').TrimEnd('\')
+    if ($raw -eq "") { return "" }
+    $leaf = ""
+    try { $leaf = [IO.Path]::GetFileName($raw) } catch { $leaf = "" }
+    if ($leaf -eq "") { return $raw }
+    $leaf
+}
+
+function Get-UiFolderBoxStore($App) {
+    if ($null -eq $App.FolderBoxPaths) { $App.FolderBoxPaths = @{} }
+    $App.FolderBoxPaths
+}
+
+function Set-UiFolderBox($App, $Box, [string]$Path) {
+    if ($null -eq $Box) { return }
+    $full = [string]$Path
+    $store = Get-UiFolderBoxStore $App
+    $store[[string]$Box.Name] = $full
+    $Box.ToolTip = if ($full -eq "") { $null } else { $full }
+    $exists = $false
+    if ($full -ne "") { try { $exists = [IO.Directory]::Exists($full) } catch { $exists = $false } }
+    try { $Box.BorderBrush = Get-UiBrush $App $(if ($full -eq "") { "Line" } elseif ($exists) { "Ok" } else { "Bad" }) } catch { }
+    $shown = if ($Box.IsKeyboardFocusWithin -or $full -eq "") { $full } else { Get-RebarPathLabel $full }
+    if ([string]$Box.Text -eq $shown) { return }
+    $was = [bool]$App.Loading
+    $App.Loading = $true
+    try { $Box.Text = $shown } finally { $App.Loading = $was }
+}
+
+function Get-UiFolderBoxPath($App, $Box) {
+    if ($null -eq $Box) { return "" }
+    $typed = ([string]$Box.Text).Trim()
+    $stored = ""
+    $store = Get-UiFolderBoxStore $App
+    if ($store.ContainsKey([string]$Box.Name)) { $stored = [string]$store[[string]$Box.Name] }
+    if ($Box.IsKeyboardFocusWithin) { return (Format-FolderPath $typed) }
+    if ($stored -ne "" -and [string]::Equals($typed, (Get-RebarPathLabel $stored), [StringComparison]::OrdinalIgnoreCase)) {
+        return (Format-FolderPath $stored)
+    }
+    Format-FolderPath $typed
+}
+
+function Invoke-UiFolderBoxFocus($App, $Control, $Info) {
+    if ($null -eq $Control) { return }
+    $store = Get-UiFolderBoxStore $App
+    if (-not $store.ContainsKey([string]$Control.Name)) { return }
+    $full = [string]$store[[string]$Control.Name]
+    if ($full -eq "") { return }
+    $was = [bool]$App.Loading
+    $App.Loading = $true
+    try {
+        $Control.Text = $full
+        try { $Control.SelectAll() } catch { }
+    } finally { $App.Loading = $was }
+}
+
+function Invoke-UiFolderBoxBlur($App, $Control, $Info) {
+    if ($null -eq $Control -or [bool]$App.Loading) { return }
+    $typed = ([string]$Control.Text).Trim()
+    $store = Get-UiFolderBoxStore $App
+    $stored = if ($store.ContainsKey([string]$Control.Name)) { [string]$store[[string]$Control.Name] } else { "" }
+    $label = if ($stored -eq "") { "" } else { Get-RebarPathLabel $stored }
+    if (-not [string]::Equals($typed, $label, [StringComparison]::OrdinalIgnoreCase) -and -not [string]::Equals($typed, $stored, [StringComparison]::OrdinalIgnoreCase)) {
+        $store[[string]$Control.Name] = $typed
+        $stored = $typed
+    } elseif ([string]::Equals($typed, $stored, [StringComparison]::OrdinalIgnoreCase)) {
+        $stored = $typed
+    }
+    Set-UiFolderBox $App $Control $stored
+}
+
+function Set-UiPathCaption($App, $Block, [string]$Path, [string]$Ready, [string]$Missing) {
+    if ($null -eq $Block) { return }
+    $full = [string]$Path
+    if ($full -eq "") {
+        $Block.Text = $Missing
+        $Block.ToolTip = $Missing
+        try { $Block.Foreground = Get-UiBrush $App "Muted" } catch { }
+        return
+    }
+    $Block.Text = $Ready
+    $Block.ToolTip = $full
+    try { $Block.Foreground = Get-UiBrush $App "Text" } catch { }
+}
+
+function Get-UiRuntimeNote([string]$Note, [bool]$Present) {
+    $n = ([string]$Note).Trim()
+    if ($n -match '^(?i)found:') { return "Ready" }
+    if ($n -match '^(?i)(not found|not installed|missing:)') { return "Not found" }
+    if ($n.Length -gt 72) { return $(if ($Present) { "Ready" } else { "Not installed" }) }
+    if ($n -eq "") { return $(if ($Present) { "Ready" } else { "Not found" }) }
+    $n
+}
+
 function Get-CachedSha256([string]$Path, $Cache) {
     # The SHA-256 Get-FileSha256 has cached for this file as it is now (its key: full path, size,
     # last write time), or "" when it is not hashed yet. Never hashes, so it is safe on the UI thread.
@@ -614,7 +710,7 @@ function Get-D3d12NoticeText($D3d12Result) {
     $lines.Add("1. Update Windows 10 or Windows 11 via Windows Update (Direct3D 12 is built into Windows).")
     $lines.Add("2. Install the latest GPU driver from amd.com/en/support, nvidia.com/drivers, or intel.com/download.")
     $lines.Add("3. Run dxdiag (Display tab) to verify Feature Levels include 12_0 or higher.")
-    $lines.Add("On Windows 10, rebar get-d3d12 fetches Microsoft's newer runtime into %LOCALAPPDATA%\rebar\d3d12 (same home as DLSS / FSR) and keeps the file only when Microsoft signed it. Play copies it beside rebar.exe so Windows can load it. The question is skipped under Wine.")
+    $lines.Add("On Windows 10, Play can fetch Microsoft's newer Direct3D 12 runtime and keep it only when Microsoft signed it. The question is skipped under Wine.")
     $lines -join "`r`n"
 }
 
@@ -678,9 +774,9 @@ function Update-RuntimeSdkStatus($App, [switch]$WithScript, [switch]$Cached) {
         } elseif ($missing.Count -eq 0) {
             $e.RuntimeSdkLede.Text = "All runtimes are installed and ready for the selected build."
         } elseif ($canFetch -and $fetchable.Count -gt 0) {
-            $e.RuntimeSdkLede.Text = "$($missing.Count) of $(@($status.Items | Where-Object { $null -eq $_.PSObject.Properties["Addon"] }).Count) runtimes are missing. Click Download Missing to install them automatically."
+            $e.RuntimeSdkLede.Text = "$($missing.Count) runtimes missing. Download Missing installs them."
         } else {
-            $e.RuntimeSdkLede.Text = "$($missing.Count) of $(@($status.Items | Where-Object { $null -eq $_.PSObject.Properties["Addon"] }).Count) runtimes are missing for the selected build."
+            $e.RuntimeSdkLede.Text = "$($missing.Count) runtimes missing for this build."
         }
     }
     if ($e.ContainsKey("RuntimeSdkFetch")) {
@@ -710,20 +806,27 @@ function Update-RuntimeSdkStatus($App, [switch]$WithScript, [switch]$Cached) {
         $title = New-Object System.Windows.Controls.TextBlock
         $title.FontSize = 12; $title.FontWeight = "SemiBold"
         $isAddon = $null -ne $item.PSObject.Properties["Addon"]
-        $state = if ($isAddon) { if ($item.Present) { "installed" } else { "not installed" } } elseif ($item.Present) { "present" } else { "missing" }
-        $title.Text = "$($item.Label)  -  $state ($($item.Needed))"
+        $state = if ($item.Present) { "Ready" } elseif ($isAddon) { "Not installed" } else { "Missing" }
+        $title.Text = [string]$item.Label
+        $title.Foreground = Get-UiBrush $App "Text"
         [void]$stack.Children.Add($title)
-        $lines = New-Object System.Collections.Generic.List[string]
-        $lines.Add([string]$item.Note)
-        if (-not $item.Present -and [string]$item.Cost -ne "") { $lines.Add("Without it: $($item.Cost)") }
-        # get-runtimes.ps1 -Status text (Refresh): a second, often contradicting, line per runtime. Kept as a tooltip only.
-        if ($item.PSObject.Properties["Script"] -and [string]$item.Script -ne "") { $stack.ToolTip = "get-runtimes.ps1 -Status: " + [string]$item.Script }
-        foreach ($text in $lines) {
+        $badge = New-Object System.Windows.Controls.TextBlock
+        $badge.Text = $state
+        $badge.FontSize = 10.5
+        $badge.FontWeight = "SemiBold"
+        $badge.Foreground = Get-UiBrush $App $(if ($item.Present) { "Ok" } elseif ($item.Needed -eq "needed") { "Bad" } else { "Orange" })
+        [void]$stack.Children.Add($badge)
+        $note = Get-UiRuntimeNote ([string]$item.Note) ([bool]$item.Present)
+        $tip = [string]$item.Note
+        if (-not $item.Present -and [string]$item.Cost -ne "") { $tip = ($tip + "`n" + [string]$item.Cost).Trim() }
+        if ($item.PSObject.Properties["Script"] -and [string]$item.Script -ne "") { $tip = ($tip + "`n" + [string]$item.Script).Trim() }
+        if ($tip -ne "") { $stack.ToolTip = $tip }
+        if ($note -ne "" -and $note -ne $state) {
             $tb = New-Object System.Windows.Controls.TextBlock
             $tb.Style = $App.Root.FindResource("Caption")
             $tb.FontSize = 10.5
             $tb.TextWrapping = "Wrap"
-            $tb.Text = $text
+            $tb.Text = $note
             [void]$stack.Children.Add($tb)
         }
         [void]$row.Children.Add($stack)
@@ -750,9 +853,9 @@ function Update-RuntimeSdkStatus($App, [switch]$WithScript, [switch]$Cached) {
             $abtn.Margin = New-Object System.Windows.Thickness(10, 0, 0, 0)
             $abtn.VerticalAlignment = "Top"
             $abtn.ToolTip = switch ([string]$item.Action) {
-                "optiscaler-download" { "Download the OptiScaler build Rebar's setup uses (with MFG Unlocker as its plugin, for up to 6x), check it and install it beside rebar.exe" }
-                "optiscaler-mfg" { "Download MFG Unlocker and put it in OptiScaler\plugins\ where OptiScaler loads it: 5x and 6x need nothing else" }
-                "optiscaler-nvidia" { "Put the Streamline DLLs OptiScaler loads (sl.interposer.dll, sl.common.dll, sl.dlss_g.dll, sl.reflex.dll, sl.pcl.dll) and nvngx_dlssg.dll in OptiScaler\streamline\, and nvngx_dlss.dll beside rebar.exe so OptiScaler detects DLSS" }
+                "optiscaler-download" { "Download and install OptiScaler for this build, up to 6x" }
+                "optiscaler-mfg" { "Download MFG Unlocker so OptiScaler can use 5x and 6x" }
+                "optiscaler-nvidia" { "Add the Streamline files OptiScaler needs for DLSS" }
                 default { "" }
             }
             [System.Windows.Controls.Grid]::SetColumn($abtn, 2)
@@ -1231,22 +1334,33 @@ function Update-UpscalingAddonsPanel($App) {
 
     if ($e.ContainsKey("UpscalingDlssNrText")) {
         $parts = New-Object System.Collections.Generic.List[string]
-        if ($null -ne $nr -and $nr.Present) { $parts.Add("RTX 50 signed present ($($nr.Where))") }
-        if ($null -ne $nrc -and $nrc.Present) { $parts.Add("RTX 20/30/40 openNR present ($($nrc.Where))") }
-        $e.UpscalingDlssNrText.Text = if ($parts.Count -gt 0) { ($parts -join "; ") + ". Turn Neural Rendering on or off, and pick its resolution, in the rows below." } else { "Not downloaded (~745 MB, experimental). Pick RTX 50 signed or RTX 20/30/40 openNR, then turn Neural Rendering on below." }
+        if ($null -ne $nr -and $nr.Present) { $parts.Add("RTX 50 signed ready") }
+        if ($null -ne $nrc -and $nrc.Present) { $parts.Add("RTX 20/30/40 openNR ready") }
+        $e.UpscalingDlssNrText.Text = if ($parts.Count -gt 0) { ($parts -join "  $(Get-Dot)  ") } else { "Not downloaded" }
+        $nrTip = @()
+        if ($null -ne $nr -and $nr.Present) { $nrTip += [string]$nr.Where }
+        if ($null -ne $nrc -and $nrc.Present) { $nrTip += [string]$nrc.Where }
+        $e.UpscalingDlssNrText.ToolTip = if ($nrTip.Count -gt 0) { $nrTip -join "`n" } else { "About 745 MB. Pick the download for this GPU, then turn Neural Rendering on below." }
+        $e.UpscalingDlssNrText.Foreground = Get-UiBrush $App $(if ($parts.Count -gt 0) { "Ok" } else { "Muted" })
     }
     if ($e.ContainsKey("UpscalingDlssNrFetch")) { $e.UpscalingDlssNrFetch.IsEnabled = $haveDir -and ($null -eq $nr -or -not $nr.Present) }
     if ($e.ContainsKey("UpscalingDlssNrCompatFetch")) { $e.UpscalingDlssNrCompatFetch.IsEnabled = $haveDir -and ($null -eq $nrc -or -not $nrc.Present) }
     if ($e.ContainsKey("UpscalingDlssRrText")) {
-        $e.UpscalingDlssRrText.Text = if ($null -eq $rr) { "Not checked." } elseif ($rr.Present) { "Installed ($($rr.Where))." } else { "Not installed - download for DLSS Ray Reconstruction." }
+        $e.UpscalingDlssRrText.Text = if ($null -eq $rr) { "Not checked" } elseif ($rr.Present) { "Installed" } else { "Not installed" }
+        $e.UpscalingDlssRrText.ToolTip = if ($null -ne $rr -and $rr.Present) { [string]$rr.Where } else { "Download for DLSS Ray Reconstruction" }
+        $e.UpscalingDlssRrText.Foreground = Get-UiBrush $App $(if ($null -ne $rr -and $rr.Present) { "Ok" } else { "Muted" })
     }
     if ($e.ContainsKey("UpscalingDlssRrFetch")) { $e.UpscalingDlssRrFetch.IsEnabled = $haveDir -and ($null -eq $rr -or -not $rr.Present) }
     if ($e.ContainsKey("UpscalingDlssInt8Text")) {
-        $e.UpscalingDlssInt8Text.Text = if ($null -eq $i8) { "Not checked." } elseif ($i8.Present) { "Installed ($($i8.Where))." } else { "Not installed - optional INT8 acceleration for RTX 20/30 GPUs." }
+        $e.UpscalingDlssInt8Text.Text = if ($null -eq $i8) { "Not checked" } elseif ($i8.Present) { "Installed" } else { "Not installed" }
+        $e.UpscalingDlssInt8Text.ToolTip = if ($null -ne $i8 -and $i8.Present) { [string]$i8.Where } else { "Optional INT8 acceleration for RTX 20/30" }
+        $e.UpscalingDlssInt8Text.Foreground = Get-UiBrush $App $(if ($null -ne $i8 -and $i8.Present) { "Ok" } else { "Muted" })
     }
     if ($e.ContainsKey("UpscalingDlssInt8Fetch")) { $e.UpscalingDlssInt8Fetch.IsEnabled = $haveDir -and ($null -eq $i8 -or -not $i8.Present) }
     if ($e.ContainsKey("UpscalingXessText")) {
-        $e.UpscalingXessText.Text = if ($null -eq $xe) { "Not checked." } elseif ($xe.Present) { "Installed ($($xe.Where))." } else { "Not installed - download for Intel XeSS upscaling and Frame Generation." }
+        $e.UpscalingXessText.Text = if ($null -eq $xe) { "Not checked" } elseif ($xe.Present) { "Installed" } else { "Not installed" }
+        $e.UpscalingXessText.ToolTip = if ($null -ne $xe -and $xe.Present) { [string]$xe.Where } else { "Download for Intel XeSS" }
+        $e.UpscalingXessText.Foreground = Get-UiBrush $App $(if ($null -ne $xe -and $xe.Present) { "Ok" } else { "Muted" })
     }
     if ($e.ContainsKey("UpscalingXessFetch")) { $e.UpscalingXessFetch.IsEnabled = $haveDir -and ($null -eq $xe -or -not $xe.Present) }
     Update-UiFetchButtons $App
@@ -1333,9 +1447,19 @@ function Update-ShaderReplacePanel($App) {
     $dir = ""
     if ($App.Settings.Contains("ShaderReplaceDir")) { $dir = ([string]$App.Settings.ShaderReplaceDir).Trim() }
     if ($e.ContainsKey("ShaderReplaceText")) {
-        if ($dir -eq "") { $e.ShaderReplaceText.Text = "Built-in shader-replace folder." }
-        elseif ([IO.Directory]::Exists($dir)) { $e.ShaderReplaceText.Text = "Using $dir" }
-        else { $e.ShaderReplaceText.Text = "Folder missing: $dir" }
+        if ($dir -eq "") {
+            $e.ShaderReplaceText.Text = "Built-in folder"
+            $e.ShaderReplaceText.ToolTip = "Rebar's own shader replacements"
+            $e.ShaderReplaceText.Foreground = Get-UiBrush $App "Ok"
+        } elseif ([IO.Directory]::Exists($dir)) {
+            $e.ShaderReplaceText.Text = "Custom folder ready"
+            $e.ShaderReplaceText.ToolTip = $dir
+            $e.ShaderReplaceText.Foreground = Get-UiBrush $App "Ok"
+        } else {
+            $e.ShaderReplaceText.Text = "Custom folder missing"
+            $e.ShaderReplaceText.ToolTip = $dir
+            $e.ShaderReplaceText.Foreground = Get-UiBrush $App "Bad"
+        }
     }
     if ($e.ContainsKey("ShaderReplaceClear")) { $e.ShaderReplaceClear.IsEnabled = $dir -ne "" }
 }
@@ -1421,13 +1545,19 @@ function Update-FrameGenAddonsPanel($App) {
     $found = Find-FrameGenAddons $dir $(if ($null -ne $rebarHomeDir) { [string]$rebarHomeDir } else { "" })
     $App.FrameGenAddons = $found
     $text = Get-FrameGenAddonsText $found
-    $e.FrameGenOptiText.Text = $text.OptiScaler
+    $e.FrameGenOptiText.Text = if ([string]$found.OptiScaler -eq "") { "Not installed" } else { "Installed" }
+    $e.FrameGenOptiText.ToolTip = [string]$text.OptiScaler
+    $e.FrameGenOptiText.Foreground = Get-UiBrush $App $(if ([string]$found.OptiScaler -eq "") { "Muted" } else { "Ok" })
     $customMfg = if ($App.Settings.Contains("MfgUnlockerPath")) { ([string]$App.Settings.MfgUnlockerPath).Trim() } else { "" }
     if ($customMfg -ne "") {
-        $existsTag = if ([IO.File]::Exists($customMfg)) { "custom DLL selected" } else { "custom path missing" }
-        $e.FrameGenMfgText.Text = "Custom ($existsTag): $customMfg"
+        $mfgOk = [IO.File]::Exists($customMfg)
+        $e.FrameGenMfgText.Text = if ($mfgOk) { "Custom file ready" } else { "Custom file missing" }
+        $e.FrameGenMfgText.ToolTip = $customMfg
+        $e.FrameGenMfgText.Foreground = Get-UiBrush $App $(if ($mfgOk) { "Ok" } else { "Bad" })
     } else {
-        $e.FrameGenMfgText.Text = $text.Mfg
+        $e.FrameGenMfgText.Text = if ([string]$found.Mfg -eq "") { "Not found" } else { "Ready" }
+        $e.FrameGenMfgText.ToolTip = [string]$text.Mfg
+        $e.FrameGenMfgText.Foreground = Get-UiBrush $App $(if ([string]$found.Mfg -eq "") { "Muted" } else { "Ok" })
     }
     if ($e.ContainsKey("FrameGenMfgClear")) {
         $e.FrameGenMfgClear.Visibility = if ($customMfg -ne "") { "Visible" } else { "Collapsed" }
@@ -1435,12 +1565,18 @@ function Update-FrameGenAddonsPanel($App) {
     $sl = Get-RuntimeItemById $App "streamline"
     $lw = Get-RuntimeItemById $App "dlss-latewarp"
     $xe = Get-RuntimeItemById $App "xess"
-    $e.FrameGenStreamlineText.Text = if ($null -eq $sl) { "Not checked (no build selected)." } elseif ($sl.Present) { "Installed ($($sl.Where))." } else { "Not installed - needed for DLSS Frame Generation and MFG-Unlocker." }
+    $e.FrameGenStreamlineText.Text = if ($null -eq $sl) { "Not checked" } elseif ($sl.Present) { "Installed" } else { "Not installed" }
+    $e.FrameGenStreamlineText.ToolTip = if ($null -ne $sl -and $sl.Present) { [string]$sl.Where } else { "Needed for DLSS Frame Generation" }
+    $e.FrameGenStreamlineText.Foreground = Get-UiBrush $App $(if ($null -ne $sl -and $sl.Present) { "Ok" } else { "Muted" })
     if ($e.ContainsKey("FrameGenLatewarpText")) {
-        $e.FrameGenLatewarpText.Text = if ($null -eq $lw) { "Not checked." } elseif ($lw.Present) { "Installed ($($lw.Where))." } else { "Not installed - download for NVIDIA Reflex 2 Frame Warp." }
+        $e.FrameGenLatewarpText.Text = if ($null -eq $lw) { "Not checked" } elseif ($lw.Present) { "Installed" } else { "Not installed" }
+        $e.FrameGenLatewarpText.ToolTip = if ($null -ne $lw -and $lw.Present) { [string]$lw.Where } else { "Download for Reflex 2 Frame Warp" }
+        $e.FrameGenLatewarpText.Foreground = Get-UiBrush $App $(if ($null -ne $lw -and $lw.Present) { "Ok" } else { "Muted" })
     }
     if ($e.ContainsKey("FrameGenXessText")) {
-        $e.FrameGenXessText.Text = if ($null -eq $xe) { "Not checked." } elseif ($xe.Present) { "Installed ($($xe.Where))." } else { "Not installed - download Intel XeSS for XeSS Frame Generation." }
+        $e.FrameGenXessText.Text = if ($null -eq $xe) { "Not checked" } elseif ($xe.Present) { "Installed" } else { "Not installed" }
+        $e.FrameGenXessText.ToolTip = if ($null -ne $xe -and $xe.Present) { [string]$xe.Where } else { "Download for XeSS Frame Generation" }
+        $e.FrameGenXessText.Foreground = Get-UiBrush $App $(if ($null -ne $xe -and $xe.Present) { "Ok" } else { "Muted" })
     }
     if ($e.FrameGenOptiMultiplier.Items.Count -eq 0) {
         foreach ($m in 1, 2, 3, 4, 5, 6) {
@@ -1466,10 +1602,10 @@ function Update-FrameGenAddonsPanel($App) {
     if ($e.ContainsKey("FrameGenLatewarpFetch")) { $e.FrameGenLatewarpFetch.IsEnabled = $haveDir -and ($null -eq $lw -or -not $lw.Present) }
     if ($e.ContainsKey("FrameGenXessFetch")) { $e.FrameGenXessFetch.IsEnabled = $haveDir -and ($null -eq $xe -or -not $xe.Present) }
     $notes = New-Object System.Collections.Generic.List[string]
-    if (-not $haveDir) { $notes.Add("Select a build on Play to manage frame generation add-ons.") }
-    if ([string]$text.Other -ne "") { $notes.Add($text.Other) }
+    if (-not $haveDir) { $notes.Add("Select a build on Play.") }
+    if ([string]$text.Other -ne "") { $notes.Add("Another mod is using the graphics proxy.") }
 
-    if ($haveOpti -and [string]$found.Route -eq "streamline") { $notes.Add("In F10 leave Upscaler DLSS, Frame generator DLSS and Frame generation 2x: Rebar's DLSS frame generation is the request OptiScaler multiplies (up to 6x, MFG Unlocker included). Press Insert in-game to open OptiScaler.") }
+    if ($haveOpti -and [string]$found.Route -eq "streamline") { $notes.Add("Leave DLSS frame generation at 2x. Press Insert in-game for OptiScaler.") }
     if ($haveOpti) { $needs = Get-OptiScalerNeedsText $found ([string]$found.ExeDir); if ($needs -ne "") { $notes.Add($needs) } }
     if ($haveOpti -and $null -ne $found.Ini -and [bool]$found.Ini.PresetOverride) { $notes.Add("OptiScaler is overriding the DLSS preset, which can cause surface shimmer. Click Configure OptiScaler to restore automatic selection.") }
     $e.FrameGenAddonsNote.Text = ($notes -join " ")
@@ -1519,7 +1655,7 @@ function Invoke-UiOptiScalerInstall($App, $Control, $Info) {
     elseif (-not $App.Headless) {
         $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
         try {
-            $dlg.Description = "Select the folder an OptiScaler release (0.9.5 or newer) was unpacked to: it holds OptiScaler.dll and OptiScaler.ini"
+            $dlg.Description = "Select the folder an OptiScaler release was unpacked to"
             $dlg.ShowNewFolderButton = $false
             if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { $source = $dlg.SelectedPath }
         } finally { $dlg.Dispose() }
@@ -1529,10 +1665,10 @@ function Invoke-UiOptiScalerInstall($App, $Control, $Info) {
     if (-not $r.Ok) { [void](Show-RebarDialog -Title "OptiScaler not installed" -Kind "warn" -Buttons @("OK") -Message $r.Message); Update-FrameGenAddonsPanel $App; return }
     Set-UiOptiScalerRebarSettings $App
     Update-FrameGenAddonsPanel $App
-    $answer = Show-RebarDialog -Title "OptiScaler installed" -Kind "question" -Buttons @("Set up OptiScaler.ini", "Later") `
-        -Message "$($r.Message)`r`n`r`nSet up its OptiScaler.ini for rebar now (DLSS and Streamline only, $([string]$App.El.FrameGenOptiMultiplier.SelectedItem.Content), with Rebar's DLSS frame generation at 2x as the request)? Configure downloads the Streamline files and the MFG Unlocker plugin it needs."
-    if ($answer -eq "Set up OptiScaler.ini") { Invoke-UiOptiScalerSetup $App $null $null }
-    Set-Status $App "OptiScaler installed beside rebar.exe." "ok"
+    $answer = Show-RebarDialog -Title "OptiScaler installed" -Kind "question" -Buttons @("Set up OptiScaler", "Later") `
+        -Message "$($r.Message)`r`n`r`nSet up OptiScaler for Rebar now ($([string]$App.El.FrameGenOptiMultiplier.SelectedItem.Content), with Rebar's DLSS frame generation at 2x)? This also downloads the Streamline files and MFG Unlocker it needs."
+    if ($answer -eq "Set up OptiScaler") { Invoke-UiOptiScalerSetup $App $null $null }
+    Set-Status $App "OptiScaler installed." "ok"
 }
 
 function Set-UiOptiScalerRebarSettings($App) {
@@ -1662,7 +1798,7 @@ function Complete-UiOptiScalerDownload($App, $Result, [string]$ErrorText) {
 function Invoke-UiOptiScalerSetup($App, $Control, $Info, [string]$Lead = "") {
     $found = $App.FrameGenAddons
     if ($null -eq $found -or [string]$found.OptiScaler -eq "") { Update-FrameGenAddonsPanel $App; $found = $App.FrameGenAddons }
-    if ($null -eq $found -or [string]$found.OptiScaler -eq "") { Set-Status $App "OptiScaler is not beside rebar.exe: install it first." "warn"; return }
+    if ($null -eq $found -or [string]$found.OptiScaler -eq "") { Set-Status $App "Install OptiScaler first." "warn"; return }
     $item = $App.El.FrameGenOptiMultiplier.SelectedItem
     $mult = if ($null -ne $item) { [int]$item.Tag } else { 2 }
     $ini = [IO.Path]::Combine([string]$found.ExeDir, "OptiScaler.ini")
@@ -1676,10 +1812,10 @@ function Invoke-UiOptiScalerSetup($App, $Control, $Info, [string]$Lead = "") {
     $lead = if ($Lead -ne "") { "$Lead " } else { "" }
     if ($warns.Count -gt 0) {
         Set-Status $App "${lead}OptiScaler ${mult}x set up (DLSS and Streamline only; Rebar is set to DLSS frame generation at 2x, which OptiScaler multiplies). $($warns -join ' ')" "warn"
-        if ($Lead -ne "") { [void](Show-RebarDialog -Title "OptiScaler installed" -Kind "info" -Buttons @("OK") -Message "${Lead}`r`n`r`nIts OptiScaler.ini is set up for rebar (DLSS and Streamline only, OptiScaler ${mult}x, Rebar set to DLSS frame generation at 2x).`r`n`r`n$($warns -join "`r`n`r`n")") }
+        if ($Lead -ne "") { [void](Show-RebarDialog -Title "OptiScaler installed" -Kind "info" -Buttons @("OK") -Message "${Lead}`r`n`r`nOptiScaler is set up for Rebar at ${mult}x, with DLSS frame generation at 2x.`r`n`r`n$($warns -join "`r`n`r`n")") }
         return
     }
-    if ($mult -le 1) { Set-Status $App "${lead}OptiScaler.ini: frame generation turned off (1x)." "ok"; return }
+    if ($mult -le 1) { Set-Status $App "${lead}OptiScaler frame generation is off." "ok"; return }
     Set-Status $App "${lead}OptiScaler ${mult}x is on (DLSS and Streamline only). Rebar is set to DLSS frame generation at 2x, which it multiplies." "ok"
 }
 
@@ -1688,7 +1824,8 @@ function Invoke-UiOptiScalerRemove($App, $Control, $Info) {
     if ($dir -eq "") { return }
     if (-not (Test-UiAddonsChangeAllowed $App "remove OptiScaler")) { return }
     $answer = Show-RebarDialog -Title "Remove OptiScaler" -Kind "question" -Buttons @("Remove", "Cancel") `
-        -Message "Delete OptiScaler from $dir (its dxgi.dll, OptiScaler.ini, Intel's XeSS files, OptiScaler\ with its plugins and streamline\ folder, and what the launcher copied in)?"
+        -Message "Remove OptiScaler from this build?"
+        -Details $dir
     if ($answer -ne "Remove") { return }
     $gone = @(Remove-OptiScaler $dir)
     Update-FrameGenAddonsPanel $App
@@ -1699,7 +1836,7 @@ function Invoke-UiMfgUnlockerRemove($App, $Control, $Info) {
     $dir = Get-UiRebarExeDir $App
     if (-not (Test-UiAddonsChangeAllowed $App "remove MFG Unlocker")) { return }
     $answer = Show-RebarDialog -Title "Remove MFG Unlocker" -Kind "question" -Buttons @("Remove", "Cancel") `
-        -Message "Delete every MFG Unlocker rebar.exe would find (beside it, mfg\, %LOCALAPPDATA%\rebar\mfg)?"
+        -Message "Remove every MFG Unlocker this build can find?"
     if ($answer -ne "Remove") { return }
     $rebarHomeDir = Get-AppOverride $App "RebarHome"
     $gone = @(Remove-MfgUnlocker $dir $(if ($null -ne $rebarHomeDir) { [string]$rebarHomeDir } else { "" }))
@@ -1742,21 +1879,21 @@ function Get-UiRecommendRun($App, [switch]$Apply) {
 
 function Invoke-UiRebarRecommend($App, $Control, $Info) {
     $exe = [string]$App.Settings.Exe
-    if (($exe -eq "" -or -not [IO.File]::Exists($exe)) -and $null -eq (Get-AppOverride $App "RecommendRunner")) { Set-Status $App "Select a rebar.exe first: it makes the recommendation." "warn"; return }
+    if (($exe -eq "" -or -not [IO.File]::Exists($exe)) -and $null -eq (Get-AppOverride $App "RecommendRunner")) { Set-Status $App "Select a build on Play first." "warn"; return }
     $r = Get-UiRecommendRun $App
     $out = ([string]$r.StdOut).Trim()
     if ($r.TimedOut -or $r.ExitCode -ne 0 -or $out -eq "") {
-        [void](Show-RebarDialog -Title "No recommendation" -Kind "warn" -Buttons @("OK") -Message "rebar.exe recommend gave nothing (exit $($r.ExitCode)). This build may be older than the recommend command (v1.3.1)." -Details ([string]$r.StdErr).Trim())
+        [void](Show-RebarDialog -Title "No recommendation" -Kind "warn" -Buttons @("OK") -Message "This build did not return recommended settings (exit $($r.ExitCode)). It may be older than this launcher." -Details ([string]$r.StdErr).Trim())
         return
     }
     $answer = Show-RebarDialog -Title "Recommended settings for this PC" -Kind "question" -Buttons @("Apply", "Cancel") `
-        -Message "What rebar.exe proposes for this PC, each line with its current value and its reason. Apply writes the in-game lines to settings.ini, as F10's Recommend settings for my PC does; an option a switch fixes is left alone." -Details $out
+        -Message "Suggested in-game settings for this PC, each with its current value and reason. Apply saves them. Options a switch controls are left alone." -Details $out
     if ($answer -ne "Apply") { return }
     if (-not (Test-UiAddonsChangeAllowed $App "apply the recommendation")) { return }
     $done = Get-UiRecommendRun $App -Apply
-    if ($done.ExitCode -ne 0) { Set-Status $App "rebar.exe recommend --apply failed (exit $($done.ExitCode))." "bad"; return }
+    if ($done.ExitCode -ne 0) { Set-Status $App "Could not apply the recommendation (exit $($done.ExitCode))." "bad"; return }
     Load-GameSettingsIntoUi $App
-    Set-Status $App "Recommended settings written to settings.ini." "ok"
+    Set-Status $App "Recommended settings saved." "ok"
 }
 
 function Invoke-UiShaderHeapRefresh($App, $Control, $Info) {
@@ -1969,33 +2106,33 @@ function Get-RuntimeQuestionText([string]$Id, [string]$Label, [bool]$WithStreaml
         "dlss" {
             if ($WithStreamline) {
                 return [pscustomobject]@{ Title = "NVIDIA DLSS and Streamline are missing"; What = "DLSS and Streamline together"
-                    Body = "The NVIDIA DLSS files, and Streamline that comes with them, were not found for the selected rebar.exe.`r`n`r`nWithout DLSS there is no DLSS upscaling (the game's own upscaler runs instead) and no DLSS frame generation. $slLoss" }
+                    Body = "DLSS and Streamline were not found for this build.`r`n`r`nWithout DLSS there is no DLSS upscaling (the game's own upscaler runs instead) and no DLSS frame generation. $slLoss" }
             }
             return [pscustomobject]@{ Title = "NVIDIA DLSS is missing"; What = "DLSS"
-                Body = "The NVIDIA DLSS files were not found for the selected rebar.exe.`r`n`r`nWithout them there is no DLSS upscaling (the game's own upscaler runs instead) and no DLSS frame generation, on either backend." }
+                Body = "DLSS was not found for this build.`r`n`r`nWithout it there is no DLSS upscaling (the game's own upscaler runs instead) and no DLSS frame generation, on either backend." }
         }
         "streamline" {
             return [pscustomobject]@{ Title = "Streamline is missing"; What = "Streamline"
-                Body = "NVIDIA Streamline was not found for the selected rebar.exe. It runs DLSS frame generation and spaces the generated frames out evenly.`r`n`r`n$slLoss" }
+                Body = "Streamline was not found for this build. It runs DLSS frame generation and spaces the generated frames out evenly.`r`n`r`n$slLoss" }
         }
         "fsr" {
             return [pscustomobject]@{ Title = "AMD FSR is missing"; What = "FSR"
-                Body = "The AMD FSR files were not found for the selected rebar.exe.`r`n`r`nWithout them there is no FSR upscaling and no FSR frame generation." }
+                Body = "FSR was not found for this build.`r`n`r`nWithout it there is no FSR upscaling and no FSR frame generation." }
         }
         "d3d12" {
             return [pscustomobject]@{ Title = "D3D12 Agility SDK is missing"; What = "the Agility SDK"
-                Body = "rebar.exe is built for Microsoft's D3D12 Agility SDK, which goes in a D3D12 folder beside it, and it was not found there.`r`n`r`nWithout it rebar.exe falls back to the D3D12 runtime that comes with Windows, which can lack features the layer uses: the picture can be wrong, or the game can crash." }
+                Body = "This build needs Microsoft's D3D12 Agility SDK, and it was not found.`r`n`r`nWithout it the game falls back to the D3D12 runtime that comes with Windows, which can lack features the layer uses: the picture can be wrong, or the game can crash." }
         }
         "shader-replace" {
             return [pscustomobject]@{ Title = "Replacement shaders are missing"; What = "the replacement shaders"
-                Body = "The replacement shaders were not found for the selected rebar.exe.`r`n`r`nWithout them every shader runs as translated, and ray traced shadows and reflections are missing." }
+                Body = "Replacement shaders were not found for this build.`r`n`r`nWithout them every shader runs as translated, and ray traced shadows and reflections are missing." }
         }
         "mfg" {
             return [pscustomobject]@{ Title = "MFG unlocker is missing"; What = "the MFG unlocker"
-                Body = "REBAR_MFG_UNLOCKER is on, but the unlocker it loads was not found.`r`n`r`nWithout it, frame generation above 2x is not unlocked." }
+                Body = "MFG Unlocker is on, but it was not found.`r`n`r`nWithout it, frame generation above 2x is not unlocked." }
         }
     }
-    [pscustomobject]@{ Title = "$Label is missing"; What = $Label; Body = "$Label was not found for the selected rebar.exe." }
+    [pscustomobject]@{ Title = "$Label is missing"; What = $Label; Body = "$Label was not found for this build." }
 }
 
 function Get-FrameGenerationQuestion($App, $SysRecs, $Facts) {
@@ -2394,7 +2531,7 @@ function New-RebarWindow {
         RuntimeSdks = $null; RuntimeSdksNotified = $false; RuntimeFetch = $null; OptiScalerBusy = $false; OptiScalerMfgBusy = $false; OptiScalerNvidiaBusy = $false; RuntimeFetchIds = @(); RuntimeFetchCommand = ""; RuntimeFetchNames = ""; RuntimeFetchLog = ""
         Run = $null; Memory = $null; Preload = $null; PreloadRunning = $false; PreloadTick = 0; Warmup = $null; LaunchAfterWarmup = $false; Compile = $null; Prereqs = $null
         Elevated = $null; ContainmentLog = ""; ContainmentCommand = ""; Jobs = (New-Object System.Collections.Generic.List[object])
-        Loading = $false; Page = ""; PageBusy = $false; PageBusySince = $null; PagePending = ""; PageDataPending = ""; PageNavSync = $false
+        Loading = $false; FolderBoxPaths = @{}; Page = ""; PageBusy = $false; PageBusySince = $null; PagePending = ""; PageDataPending = ""; PageNavSync = $false
         PageLoadName = ""; PageLoadSteps = @(); PageLoadIndex = 0; PageLoadBusy = $false; PageLoadScheduled = $false; PageLoadState = @{}; PageLoadTimer = $null
         PhotosLoading = $false; ModsPageSyncing = $false; RelNotesFill = $null; AmbientStarted = $false; AmbientPrepared = $false; AmbientHeld = $null; HeldAnimations = $null; PlayBackgroundSet = $false; BootSlice = 0
         ShowingError = $false; SwitchTable = $null
@@ -2491,8 +2628,9 @@ function New-RebarWindow {
     $app.El.SaveChoice.ItemsSource = @((Get-SaveChoices).Values)
     if ($app.El.ContainsKey("StemTier")) { $app.El.StemTier.ItemsSource = @(Get-StemTiers); $app.El.StemTier.SelectedIndex = 0 }
     $table = New-Object System.Data.DataTable "Switches"
-    [void]$table.Columns.Add("Name", [string])
+        [void]$table.Columns.Add("Name", [string])
     [void]$table.Columns.Add("Value", [string])
+    [void]$table.Columns.Add("Label", [string])
     $app.SwitchTable = $table
     $app.El.SwitchGrid.ItemsSource = $table.DefaultView
     if ($app.El.ContainsKey("VersionText")) { $app.El.VersionText.Text = "version $(Get-RebarVersion)" }
@@ -2870,8 +3008,14 @@ function Connect-RebarHandlers($App) {
     if ($e.ContainsKey("PlayBrowse_SourceDir")) { Add-UiHandler $e.PlayBrowse_SourceDir "Click" "Invoke-UiPlayFolderBrowse" }
     if ($e.ContainsKey("PlayOpen_GameDir")) { Add-UiHandler $e.PlayOpen_GameDir "Click" "Invoke-UiPlayFolderOpen" }
     if ($e.ContainsKey("PlayOpen_SourceDir")) { Add-UiHandler $e.PlayOpen_SourceDir "Click" "Invoke-UiPlayFolderOpen" }
-    if ($e.ContainsKey("PlayFolder_GameDir")) { Add-UiHandler $e.PlayFolder_GameDir "LostFocus" "Invoke-UiPlayFolderCommit" }
-    if ($e.ContainsKey("PlayFolder_SourceDir")) { Add-UiHandler $e.PlayFolder_SourceDir "LostFocus" "Invoke-UiPlayFolderCommit" }
+    if ($e.ContainsKey("PlayFolder_GameDir")) {
+        Add-UiHandler $e.PlayFolder_GameDir "GotFocus" "Invoke-UiFolderBoxFocus"
+        Add-UiHandler $e.PlayFolder_GameDir "LostFocus" "Invoke-UiPlayFolderCommit"
+    }
+    if ($e.ContainsKey("PlayFolder_SourceDir")) {
+        Add-UiHandler $e.PlayFolder_SourceDir "GotFocus" "Invoke-UiFolderBoxFocus"
+        Add-UiHandler $e.PlayFolder_SourceDir "LostFocus" "Invoke-UiPlayFolderCommit"
+    }
 
     # Game files (Hash Check)
     Add-UiHandler $e.CheckRun "Click" "Invoke-UiCheckRun"
@@ -2895,7 +3039,11 @@ function Connect-RebarHandlers($App) {
     Add-UiHandler $e.KeepLogs "Unchecked" "Invoke-UiKeepLogsChanged"
     if ($e.ContainsKey("LogsDirBrowse")) { Add-UiHandler $e.LogsDirBrowse "Click" "Invoke-UiLogsDirBrowse" }
     if ($e.ContainsKey("LogsDirSave")) { Add-UiHandler $e.LogsDirSave "Click" "Invoke-UiSaveLogsDir" }
-    if ($e.ContainsKey("LogsDirBox")) { Add-UiHandler $e.LogsDirBox "TextChanged" "Invoke-UiLogsDirTextChanged" }
+    if ($e.ContainsKey("LogsDirBox")) {
+        Add-UiHandler $e.LogsDirBox "TextChanged" "Invoke-UiLogsDirTextChanged"
+        Add-UiHandler $e.LogsDirBox "GotFocus" "Invoke-UiFolderBoxFocus"
+        Add-UiHandler $e.LogsDirBox "LostFocus" "Invoke-UiFolderBoxBlur"
+    }
     Add-UiHandler $e.RunsOpen "Click" "Invoke-UiRunsOpen"
     Add-UiHandler $e.RunsOpenLog "Click" "Invoke-UiRunsOpenLog"
     Add-UiHandler $e.RunsOpenLast "Click" "Invoke-UiRunsOpenLast"
@@ -2920,6 +3068,8 @@ function Connect-RebarHandlers($App) {
         Add-UiHandler $e["Browse_$key"] "Click" "Invoke-UiFolderBrowse"
         Add-UiHandler $e["Open_$key"] "Click" "Invoke-UiFolderOpen"
         Add-UiHandler $e["Folder_$key"] "TextChanged" "Invoke-UiFolderTextChanged"
+        Add-UiHandler $e["Folder_$key"] "GotFocus" "Invoke-UiFolderBoxFocus"
+        Add-UiHandler $e["Folder_$key"] "LostFocus" "Invoke-UiFolderBoxBlur"
     }
     Add-UiHandler $e.SavesOpen "Click" "Invoke-UiSavesOpen"
     Add-UiHandler $e.OpenBuilds "Click" "Invoke-UiOpenBuilds"
@@ -2935,6 +3085,7 @@ function Connect-RebarHandlers($App) {
     Add-UiHandler $e.GuardGB "LostFocus" "Invoke-UiSafetyChanged"
     Add-UiHandler $e.BackupKeep "LostFocus" "Invoke-UiSafetyChanged"
     Add-UiHandler $e.LockAdd "Click" "Invoke-UiLockAdd"
+    if ($e.ContainsKey("LockBrowse")) { Add-UiHandler $e.LockBrowse "Click" "Invoke-UiLockBrowse" }
     Add-UiHandler $e.LockRemove "Click" "Invoke-UiLockRemove"
     Add-UiHandler $e.SwitchAdd "Click" "Invoke-UiSwitchAdd"
     Add-UiHandler $e.SwitchRemove "Click" "Invoke-UiSwitchRemove"
@@ -3375,6 +3526,7 @@ function Invoke-UiBootSlice($App) {
             1 {
                 Update-D3d12Status $App
                 Update-RuntimeSdkStatus $App
+
             }
             2 { Start-UiModsSync $App }
             3 {
@@ -3525,7 +3677,7 @@ function Invoke-UiWindowClosing($App, $Control, $Info) {
     Stop-IntroMusic $App
     if ($null -ne $App.Run -and $App.Run.Started -and -not $App.Run.Completed) {
         $answer = Show-RebarDialog -Title "The game is still running" -Kind "warn" -Buttons @("End it and close", "Keep it running") `
-            -Message ("Closing Rebar ends the game and every process it started" + $(if ($App.Run.Dir -ne "") { ", then writes the run's result.json." } else { "." }))
+            -Message ("Closing Rebar ends the game and every process it started" + $(if ($App.Run.Dir -ne "") { ", then saves the run result." } else { "." }))
         if ($answer -ne "End it and close") { $Info.Cancel = $true; return }
         # The timer keeps ticking under the dialog: the game may have ended meanwhile.
         if (-not $App.Run.Completed) {
@@ -4060,7 +4212,7 @@ function Update-BuildList($App, [string]$Select = "") {
     $builds = @(Get-RebarBuilds $paths.BuildsDir ([string]$App.Settings.Exe) ([string]$App.Folders.SourceDir))
     $items = @($builds | ForEach-Object {
             $where = "builds\"
-            if (-not $_.Listed) { $where = [IO.Path]::GetDirectoryName($_.Exe) }
+            if (-not $_.Listed) { $where = "Other folder" }
             [pscustomobject]@{ Name = $_.Name; Exe = $_.Exe; Listed = $_.Listed; Detail = ("{0:yyyy-MM-dd HH:mm}  {1}  {2}  {1}  {3}" -f $_.Date, $dot, (Format-Bytes $_.Size), $where) }
         })
     $App.Builds = $items
@@ -4094,18 +4246,19 @@ function Update-BuildDetails($App) {
     $exe = [string]$App.Settings.Exe
     $t = $App.El.BuildSha
     if ($exe -eq "") {
-        $msg = "Select a Rebar build and your game folder to launch."
-        $t.Text = $msg
-        $t.ToolTip = "Compile a build in Build & Tools (or browse to one) and set your game folder in Settings."
+        $t.Text = "Select a build"
+        $t.Foreground = Get-UiBrush $App "Muted"
+        $t.ToolTip = "Compile a build in Build and Tools, or browse to one, and set your game folder."
         return
     }
     $sha = Get-CachedSha256 $exe $App.HashCache
     $dot = Get-Dot
     $dpi = "high-DPI fix added at launch"
     if ($null -ne $App.Containment -and $App.Containment.Dpi) { $dpi = "high-DPI fix on" }
-    if ($sha -eq "") { $t.Text = "SHA-256 hashing...  $dot  $dpi" }
-    else { $t.Text = "SHA-256 $($sha.Substring(0, 16))  $dot  $dpi" }
-    $t.ToolTip = "$exe`nSHA-256 $sha"
+    if ($sha -eq "") { $t.Text = "Checking this build" }
+    else { $t.Text = "Build ready" }
+    $t.Foreground = Get-UiBrush $App $(if ($sha -eq "") { "Muted" } else { "Ok" })
+    $t.ToolTip = "$exe`nSHA-256 $sha`n$dpi"
 }
 
 function Update-Containment($App) {
@@ -4190,10 +4343,10 @@ function Update-HwProbe($App) {
         $hw = Get-HwProbeText ([string]$App.Settings.Exe)
         $ref = Get-Reference
         $id = Get-RecommendedProfile $ref $facts ([string]$App.Settings.Preset)
-        if ($id -ne "") { $App.El.HwProbe.Text = "$hw | Suits: $((Get-ReferenceProfile $ref $id).Label)" }
+        if ($id -ne "") { $App.El.HwProbe.Text = "$hw  $(Get-Dot)  $((Get-ReferenceProfile $ref $id).Label)" }
         else { $App.El.HwProbe.Text = $hw }
     }
-    catch { $App.El.HwProbe.Text = "HW: probe failed" }
+    catch { $App.El.HwProbe.Text = "Hardware check failed" }
 }
 
 function Update-ArgvPreview($App) {
@@ -4201,10 +4354,13 @@ function Update-ArgvPreview($App) {
     try {
         Read-PlayView $App
         $argv = Get-GameArguments $App.Settings $App.Folders
-        $App.El.ArgvPreview.Text = $argv
+        $App.El.ArgvPreview.Text = "Launch command ready"
         $App.El.ArgvPreview.ToolTip = $argv
+        $App.El.ArgvPreview.Foreground = Get-UiBrush $App "Ok"
     } catch {
-        $App.El.ArgvPreview.Text = "(argv unavailable)"
+        $App.El.ArgvPreview.Text = "Launch command unavailable"
+        $App.El.ArgvPreview.ToolTip = "Launch command unavailable"
+        $App.El.ArgvPreview.Foreground = Get-UiBrush $App "Muted"
     }
 }
 function Invoke-UiBuildPicked($App, $Control, $Info) {
@@ -4217,7 +4373,7 @@ function Invoke-UiBuildPicked($App, $Control, $Info) {
     Update-Containment $App
     Sync-AppCatalog $App
     Update-RuntimeSdkStatus $App
-    Set-Status $App "Build: $($item.Name)" "info"
+    Set-Status $App "Build: $(Get-RebarFriendlyName ([string]$item.Name))" "info"
 }
 
 function Set-SelectedBuildExe($App, [string]$ExePath) {
@@ -4250,7 +4406,7 @@ function Invoke-UiBuildBrowse($App, $Control, $Info) {
         return
     }
     if ([string]::Equals([IO.Path]::GetFileName($pick.FileName), (Get-GameExeName), [StringComparison]::OrdinalIgnoreCase)) {
-        [void](Show-RebarDialog -Title "That is the Xbox game exe" -Kind "warn" -Message "game_scarlett_master.exe belongs in Settings -> Game folder, not as the Build exe.`r`n`r`nPick your locally built rebar.exe instead.")
+        [void](Show-RebarDialog -Title "That is the game" -Kind "warn" -Message "That file is the game itself. Choose it as the game folder instead, and pick a Rebar build here.")
         return
     }
     Set-SelectedBuildExe $App $pick.FileName
@@ -4299,7 +4455,7 @@ function Invoke-UiContainBlock($App, $Control, $Info) {
     # (Complete-ContainmentBlock) checks again and says how it ended.
     $exe = [string]$App.Settings.Exe
     if ($exe -eq "" -or -not [IO.File]::Exists($exe)) {
-        [void](Show-RebarDialog -Title "No build selected" -Kind "warn" -Buttons @("OK") -Message "Pick a build on Play first: the firewall rules are for that rebar.exe.")
+        [void](Show-RebarDialog -Title "No build selected" -Kind "warn" -Buttons @("OK") -Message "Pick a build on Play first. The firewall rules are for that build.")
         return
     }
     $script = [IO.Path]::Combine($App.AppRoot, "Set-RebarContainment.ps1")
@@ -4328,9 +4484,9 @@ function Invoke-UiContainBlock($App, $Control, $Info) {
         return
     }
     $App.Elevated = $p
-    Set-Status $App "Adding the firewall rules for $exe..." "info"
+    Set-Status $App "Adding the firewall rules for this build..." "info"
     [void](Show-RebarDialog -Title "Blocking the network" -Kind "info" -Buttons @("OK") `
-        -Message "The launcher is adding two Windows Firewall rules that block this build inbound and outbound:`r`n$exe`r`n`r`nIt takes a few seconds. You can keep using the launcher; it checks the firewall again and tells you when it is done.")
+        -Message "The launcher is adding two Windows Firewall rules that block this build inbound and outbound.`r`n`r`nIt takes a few seconds. You can keep using the launcher; it checks the firewall again and tells you when it is done.")
 }
 
 function Complete-ContainmentBlock($App) {
@@ -4398,8 +4554,8 @@ function Set-PlayView($App) {
 }
 function Update-PlayFolderBoxes($App) {
     $e = $App.El
-    if ($e.ContainsKey("PlayFolder_GameDir")) { $e.PlayFolder_GameDir.Text = [string]$App.Folders.GameDir }
-    if ($e.ContainsKey("PlayFolder_SourceDir")) { $e.PlayFolder_SourceDir.Text = [string]$App.Folders.SourceDir }
+    if ($e.ContainsKey("PlayFolder_GameDir")) { Set-UiFolderBox $App $e.PlayFolder_GameDir ([string]$App.Folders.GameDir) }
+    if ($e.ContainsKey("PlayFolder_SourceDir")) { Set-UiFolderBox $App $e.PlayFolder_SourceDir ([string]$App.Folders.SourceDir) }
 }
 
 # ---------------------------------------------------------------- Game Settings: full F1 (rebar-settings.txt)
@@ -4930,7 +5086,7 @@ function Load-GameSettingEntries($App, [string[]]$Keys, $Base) {
             $now = if ($null -ne $App.IniValues -and $App.IniValues.ContainsKey($iniKey)) { [string]$App.IniValues[$iniKey] } else { "" }
             Set-GameSettingHidden $entry ""
             Set-GameSettingValue $entry $now
-            $text = if ([string]$entry.Held -ne "") { "In settings.ini: $($entry.Held)" } else { "Default (the game's own)" }
+            $text = if ([string]$entry.Held -ne "") { "Saved value: $($entry.Held)" } else { "Default (the game's own)" }
             Set-GameSettingDefaultLabel $entry $text
             continue
         }
@@ -5010,7 +5166,7 @@ function Save-UiIniSettings($App, $Ini) {
     try { $running = @(Get-RunningRuntimeProcesses) } catch { }
     if ($running.Count -gt 0) {
         $answer = Show-RebarDialog -Title "The game is running" -Kind "question" -Buttons @("Save anyway", "Cancel") `
-            -Message "rebar.exe is running. Its F10 menu writes settings.ini too, and a change saved there later can put these lines back. Most in-game options also take effect only when the game reads the file. Save to settings.ini anyway?"
+            -Message "The game is running. Its F10 menu can overwrite these settings later. Most options also take effect only after the next launch. Save anyway?"
         if ($answer -ne "Save anyway") { return -1 }
     }
     $n = Save-GameSettingsIni (Get-GameSettingsIniPath $App.Folders) $Ini.Changes $Ini.Sections
@@ -5156,7 +5312,7 @@ function Invoke-UiGameSettingsSave($App, $Control, $Info) {
         $iniDone = Save-UiIniSettings $App $ini
         try { Update-VramFitUi $App } catch { }
         try { Update-ProfilesUi $App } catch { }
-        $iniNote = if ($iniDone -lt 0) { " settings.ini was left as it is." } elseif (@($ini.Changes.Keys).Count -gt 0) { " $(@($ini.Changes.Keys).Count) in settings.ini." } else { "" }
+        $iniNote = if ($iniDone -lt 0) { " In-game settings were left as they are." } elseif (@($ini.Changes.Keys).Count -gt 0) { " $(@($ini.Changes.Keys).Count) in-game settings saved." } else { "" }
         if ($App.El.ContainsKey("GameSettingsSave")) { Set-SaveButtonState $App $App.El.GameSettingsSave $(if ($iniDone -lt 0) { "idle" } else { "ok" }) }
         if ($App.El.ContainsKey("GameSettingsStatus")) { $App.El.GameSettingsStatus.Text = "Saved ($(@($changes.Keys).Count + [Math]::Max(0, @($ini.Changes.Keys).Count * [int]($iniDone -ge 0))) changed).$iniNote" }
         Set-Status $App "Game settings saved.$iniNote" "ok"
@@ -5205,7 +5361,8 @@ function Update-VramFitUi($App) {
     }
     if ($null -ne $barBrush) { $e.VramFitBar.Foreground = $barBrush }
     $parts = @($fit.Segments | ForEach-Object { "{0}: {1:N2} GB" -f $_.Label, $_.Gb })
-    $e.VramFitBreakdown.Text = ($parts -join "  |  ")
+    $dot = Get-Dot
+    $e.VramFitBreakdown.Text = ($parts -join "  $dot  ")
     if (@($fit.Advisories).Count -gt 0) {
         $e.VramFitAdvisory.Text = ($fit.Advisories -join " ")
         $e.VramFitAdvisory.Visibility = "Visible"
@@ -5382,7 +5539,7 @@ function Invoke-UiProfileExport($App, $Control, $Info) {
     if ($path -eq "") { return }
     try {
         [void](Export-NamedProfileJson $active $snap $path)
-        Set-Status $App "Exported profile '$active' to $path." "ok"
+        Set-Status $App "Profile exported." "ok"
     } catch { Set-Status $App "Export failed: $($_.Exception.Message)" "bad" }
 }
 
@@ -5441,7 +5598,7 @@ function Invoke-UiGameBrowseBindings($App, $Control, $Info) {
     Set-SwitchValue $App.Settings "REBAR_MNK_BINDINGS" ([string]$dlg.FileName)
     Save-RebarSettings $App.Settings $App.SettingsPath
     if ($App.GameF1Built) { Update-GameSettingsView $App }
-    Set-Status $App ("REBAR_MNK_BINDINGS set to " + [string]$dlg.FileName) "ok"
+    Set-Status $App ("Bindings file: " + (Get-RebarFriendlyName ([string]$dlg.FileName))) "ok"
 }
 function Read-PlayView($App) {
     $s = $App.Settings
@@ -5479,7 +5636,7 @@ function Update-PlayDerived($App) {
     $e.PresetNote.Text = $note
     if ($note -eq "") { $e.PresetNote.Visibility = "Collapsed" } else { $e.PresetNote.Visibility = "Visible" }
     if (Test-PresetModified $s) { $e.PresetModified.Visibility = "Visible" } else { $e.PresetModified.Visibility = "Collapsed" }
-    $e.PresetModified.ToolTip = "Your switches or console differ from this profile's recommendation; result.json records preset_modified."
+    $e.PresetModified.ToolTip = "Your switches or console differ from this profile's recommendation."
     # Logging settings only take effect with Save run logs on (Logs page); they keep their values.
     $keep = [bool]$s.KeepLogs
     $e.AdvancedLogging.IsEnabled = $keep
@@ -5597,7 +5754,7 @@ function Invoke-UiExportLaunchScript($App, [string]$Kind) {
     if ($pick.ShowDialog($App.Window) -ne $true) { return }
     try {
         [void](Export-LaunchScript $App.Settings $App.Folders $pick.FileName $Kind)
-        Set-Status $App "Wrote $($pick.FileName)." "ok"
+        Set-Status $App "Launch script saved." "ok"
     } catch {
         [void](Show-RebarDialog -Title "Export failed" -Kind "error" -Message $_.Exception.Message)
     }
@@ -5812,11 +5969,11 @@ function Invoke-StartRun($App) {
         return
     }
     $App.Run = $state
-    $App.El.RunName.Text = $state.Name
+    Set-UiRunCaption $App ([string]$state.Name)
     $App.El.PeakMem.Text = "-"
     $notes = ""
     if (@($state.Notes).Count -gt 0) { $notes = " (" + (@($state.Notes) -join "; ") + ")" }
-    Set-Status $App "Running $($state.Name)$notes." "run"
+    Set-Status $App "Running $(Get-RunLabel ([string]$state.Name))$notes." "run"
     Update-ReadyState $App
     Update-RunView $App
     Set-WindowForRun $App $true
@@ -5840,9 +5997,9 @@ function Set-WindowForRun($App, [bool]$Running) {
 function Invoke-UiStop($App, $Control, $Info) {
     if ($null -eq $App.Run -or $App.Run.Completed) { return }
     $kept = ""
-    if ($App.Run.Dir -ne "") { $kept = " The run's logs and result.json are kept." }
+    if ($App.Run.Dir -ne "") { $kept = " The run logs are kept." }
     $answer = Show-RebarDialog -Title "End the game now?" -Kind "question" -Buttons @("End the game", "Keep playing") `
-        -Message "Stop ends rebar.exe and every process it started.$kept"
+        -Message "Stop ends the game and every process it started.$kept"
     if ($answer -eq "End the game" -and -not $App.Run.Completed) {
         Stop-Run $App.Run "stopped from the launcher"
         Set-Status $App "Stopping the game..." "warn"
@@ -5911,7 +6068,7 @@ function Complete-RunView($App) {
         if ($null -ne $r.Clock) { $elapsed = Format-Elapsed $r.Clock.Elapsed }
         $kind = "ok"
         if ($r.StopReason -like "memory guard*" -or ($r.StopReason -eq "exited" -and $null -ne $r.ExitCode -and $r.ExitCode -ne 0)) { $kind = "warn" }
-        Set-Status $App "Run $($r.Name) ended: $($r.StopReason), exit code $($r.ExitCode)  $dot  $elapsed" $kind
+        Set-Status $App "Run $(Get-RunLabel ([string]$r.Name)) ended: $($r.StopReason), exit $r.ExitCode  $dot  $elapsed" $kind
         $ended = @($r.Errors.ToArray()) + @(if ([string]$r.Diagnosis -ne "") { [string]$r.Diagnosis })
         if ($ended.Count -gt 0) { Set-LaunchProblems $App ([string[]]$ended) }
         if ($App.Settings.Contains("AutoOpenLog") -and [bool]$App.Settings.AutoOpenLog -and [bool]$App.Settings.KeepLogs -and [string]$r.Dir -ne "") {
@@ -5962,7 +6119,7 @@ function Get-OwnLockText($Lock) {
 
 function Invoke-UiLockCheck($App, $Control, $Info) {
     Update-LockState $App -Force
-    if (@($App.HeldLocks).Count -gt 0) { Set-Status $App "The PC is still busy: $(@($App.HeldLocks)[0].Path) is held." "warn" }
+    if (@($App.HeldLocks).Count -gt 0) { Set-Status $App "The PC is still busy. A lock file is held." "warn" }
     else { Set-Status $App "No machine lock is held." "ok" }
 }
 
@@ -6038,7 +6195,7 @@ function Start-UiGameCheck($App) {
     if ($null -ne $App.CheckJob) { return $false }
     if ($null -eq $App.Reference) {
         Update-GameFilesStatus $App
-        [void](Show-RebarDialog -Title "No reference list" -Kind "error" -Message "data\known-good.json could not be read, so there is nothing to check against: $($App.ReferenceError)")
+        [void](Show-RebarDialog -Title "No reference list" -Kind "error" -Message "The reference list could not be read, so there is nothing to check against." -Details ([string]$App.ReferenceError))
         return $false
     }
     $App.CheckError = ""
@@ -6066,7 +6223,9 @@ function ConvertTo-CheckRow($Row) {
     if ([string]$Row.Sha256 -eq "") { $tip = "not hashed" }
     if ([string]$Row.ExpectedSha256 -ne "" -and $Row.ExpectedSha256 -ne $Row.Sha256) { $tip += "`nexpected $($Row.ExpectedSha256)" }
     $tip += "`nClick to copy."
-    [pscustomobject]@{ Result = $Row.Result; Path = $Row.Path; SizeText = $size; Short = $short; Sha256 = [string]$Row.Sha256; HashTip = $tip; Detail = [string]$Row.Detail }
+    $shown = [string]$Row.Path
+    try { if ($shown -ne "") { $shown = [IO.Path]::GetFileName($shown) } } catch { }
+    [pscustomobject]@{ Result = $Row.Result; Path = $shown; FullPath = [string]$Row.Path; SizeText = $size; Short = $short; Sha256 = [string]$Row.Sha256; HashTip = $tip; Detail = [string]$Row.Detail }
 }
 
 function Update-CheckJob($App) {
@@ -6081,7 +6240,10 @@ function Update-CheckJob($App) {
         $App.CheckShown = $rows.Count
         $App.El.CheckRows.ItemsSource = @($rows | ForEach-Object { ConvertTo-CheckRow $_ })
     }
-    if ([string]$p.Current -ne "") { $App.El.CheckCurrent.Text = "Hashing $($p.Current)  ($([Math]::Min([int]$p.Done + 1, $total)) of $total)" }
+    if ([string]$p.Current -ne "") {
+        $App.El.CheckCurrent.Text = "Checking file $([Math]::Min([int]$p.Done + 1, $total)) of $total"
+        $App.El.CheckCurrent.ToolTip = [string]$p.Current
+    }
     if (-not $job.Handle.IsCompleted) { return }
 
     $result = Stop-GameCheckJob $job 2000
@@ -6115,14 +6277,18 @@ function Set-CheckView($App) {
     $ref = $App.Reference
     $dot = Get-Dot
     if ($null -eq $ref) {
-        $e.CheckReference.Text = "data\known-good.json could not be read: $($App.ReferenceError)"
+        $e.CheckReference.Text = "The reference list could not be read."
+        $e.CheckReference.ToolTip = [string]$App.ReferenceError
         $e.CheckRun.IsEnabled = $false
         Update-GameFilesStatus $App
         return
     }
     $title = $ref.Title
     if ($title -eq "") { $title = "Reference" }
-    $e.CheckReference.Text = "$title $($ref.Version)  $dot  title id $($ref.TitleId)  $dot  $(@($ref.Files).Count) files listed  $dot  $($App.Folders.GameDir)"
+    $gameLabel = Get-RebarPathLabel ([string]$App.Folders.GameDir)
+    if ($gameLabel -eq "") { $gameLabel = "No game folder" }
+    $e.CheckReference.Text = "$title $($ref.Version)  $dot  $($ref.TitleId)  $dot  $(@($ref.Files).Count) files  $dot  $gameLabel"
+    $e.CheckReference.ToolTip = [string]$App.Folders.GameDir
     if ($null -ne $App.CheckJob) { Update-GameFilesStatus $App; return }
     $r = $App.CheckResult
     if ($null -ne $r) {
@@ -6185,7 +6351,15 @@ function Get-CompileProfile($App) { if ($App.El.ProfileRelease.IsChecked) { "rel
 function Update-ToolsView($App, [switch]$Recheck) {
     $e = $App.El
     $src = [string]$App.Folders.SourceDir
-    if ($src -eq "") { $e.CompileSource.Text = "Not set (choose a source folder in Settings)" } else { $e.CompileSource.Text = $src }
+    if ($src -eq "") {
+        $e.CompileSource.Text = "Not set"
+        $e.CompileSource.ToolTip = "Choose a source folder in Settings"
+        $e.CompileSource.Foreground = Get-UiBrush $App "Muted"
+    } else {
+        $e.CompileSource.Text = Get-RebarPathLabel $src
+        $e.CompileSource.ToolTip = $src
+        $e.CompileSource.Foreground = Get-UiBrush $App "Text"
+    }
     if ($Recheck -or $null -eq $App.Prereqs -or $App.Prereqs.Source -ne $src) {
         # Reads files and asks vswhere (a quick, read-only lookup).
         $App.Prereqs = @{ Source = $src; Missing = @(Get-CompileMissing $src) }
@@ -6273,7 +6447,9 @@ function Update-ToolAbout($App) {
         $extra = ""
         if ($App.El.ContainsKey("ToolExtraArgs")) { $extra = [string]$App.El.ToolExtraArgs.Text }
         if ($extra.Trim() -eq "" -and [string]$item.Args -ne "") { $extra = [string]$item.Args }
-        $App.El.ToolArgv.Text = Get-ToolCommandLine $exe $item.Name $extra
+        $line = Get-ToolCommandLine $exe $item.Name $extra
+        $App.El.ToolArgv.Text = "Command ready"
+        $App.El.ToolArgv.ToolTip = $line
     }
 }
 
@@ -6304,13 +6480,17 @@ function Invoke-UiToolRun($App, $Control, $Info) {
     if ($null -eq $item) { Set-Status $App "Pick a tool command first." "warn"; return }
     $exe = [string]$App.Settings.Exe
     if ($exe -eq "" -or -not [IO.File]::Exists($exe)) {
-        [void](Show-RebarDialog -Title "No build" -Kind "warn" -Message "Select a rebar.exe build on Play first.")
+        [void](Show-RebarDialog -Title "No build" -Kind "warn" -Message "Select a build on Play first.")
         return
     }
     $extra = ""
     if ($App.El.ContainsKey("ToolExtraArgs")) { $extra = [string]$App.El.ToolExtraArgs.Text }
     if ($extra.Trim() -eq "" -and [string]$item.Args -ne "") { $extra = [string]$item.Args }
-    if ($App.El.ContainsKey("ToolArgv")) { $App.El.ToolArgv.Text = Get-ToolCommandLine $exe $item.Name $extra }
+    if ($App.El.ContainsKey("ToolArgv")) {
+        $line = Get-ToolCommandLine $exe $item.Name $extra
+        $App.El.ToolArgv.Text = "Command ready"
+        $App.El.ToolArgv.ToolTip = $line
+    }
     if ($item.Admin) {
         # The driver profile needs administrator rights: run it elevated in its own window.
         $line = Get-ToolCommandLine $exe $item.Name $extra
@@ -6368,8 +6548,8 @@ function Update-CompileUse($App) {
     $out = ""
     if ($src -ne "") { $out = Get-CompileOutput $src (Get-CompileProfile $App) }
     $App.El.CompileUse.IsEnabled = $out -ne "" -and [IO.File]::Exists($out)
-    if ($App.El.CompileUse.IsEnabled) { $App.El.CompileUse.ToolTip = "Copy $out into builds\ and select it" }
-    else { $App.El.CompileUse.ToolTip = "Enabled once cargo has written rebar.exe" }
+    if ($App.El.CompileUse.IsEnabled) { $App.El.CompileUse.ToolTip = "Copy this build in and select it" }
+    else { $App.El.CompileUse.ToolTip = "Available after the compile finishes" }
 }
 
 function Invoke-UiCompileRecheck($App, $Control, $Info) { Update-ToolsView $App -Recheck; Set-Status $App "Checked the compile prerequisites." "info" }
@@ -6513,7 +6693,7 @@ function Invoke-UiCompileStart($App, $Control, $Info) {
         return
     }
     $App.Compile = @{ Process = $r.Process; Output = $r.Output; Profile = $profile }
-    $App.El.CompileStatus.Text = "cargo builds in its own window. When it says Finished, press Use this build."
+    $App.El.CompileStatus.Text = "Compile is running. When it finishes, press Use this build."
     Set-Status $App "Compiling ($profile) in its own console." "run"
 }
 
@@ -6521,7 +6701,7 @@ function Invoke-UiCompileUse($App, $Control, $Info) {
     $src = [string]$App.Folders.SourceDir
     $profile = Get-CompileProfile $App
     $App.El.CompileUse.IsEnabled = $false
-    $App.El.CompileStatus.Text = "Copying the build into builds\ ..."
+    $App.El.CompileStatus.Text = "Copying the build..."
     [void](Start-UiJob $App "import" 'param($Src, $Profile, $Builds) Import-CompiledBuild $Src $Profile $Builds' @($src, $profile, (Get-RebarPaths $App.Folders).BuildsDir) "Complete-ImportBuild")
 }
 
@@ -6537,9 +6717,11 @@ function Complete-ImportBuild($App, $Result, [string]$ErrorText) {
     Update-BuildList $App $Result.Exe
     $what = "Copied to"
     if ($Result.Reused) { $what = "Already in" }
-    $App.El.CompileStatus.Text = "$what builds\$($Result.Name). It is selected on Play."
+    $buildLabel = Get-RebarFriendlyName ([string]$Result.Name)
+    $App.El.CompileStatus.Text = "$what $buildLabel. It is selected on Play."
+    $App.El.CompileStatus.ToolTip = [string]$Result.Name
     Show-Page $App "Play"
-    Set-Status $App "$what builds\$($Result.Name). It is not blocked yet: press Block network (admin)." "warn"
+    Set-Status $App "$what $buildLabel. It is not blocked yet: press Block network (admin)." "warn"
 }
 
 function Update-PrepareModeUi($App) {
@@ -6587,7 +6769,7 @@ function Invoke-UiPrepareModePicked($App, $Control, $Info) {
 function Invoke-UiPrepareShadersStart($App, $Control, $Info) {
     $exe = [string]$App.Settings.Exe
     $gameDir = [string]$App.Folders.GameDir
-    if ($exe -eq "" -or -not [IO.File]::Exists($exe)) { Set-Status $App "Select a rebar.exe build on Play first." "warn"; return }
+    if ($exe -eq "" -or -not [IO.File]::Exists($exe)) { Set-Status $App "Select a build on Play first." "warn"; return }
     if ($gameDir -eq "" -or -not [IO.Directory]::Exists($gameDir)) { Set-Status $App "Select the game folder first." "warn"; return }
     $mode = if ($App.Settings.Contains("PrepareMode") -and [string]$App.Settings.PrepareMode -ne "") { [string]$App.Settings.PrepareMode } else { "balanced" }
     $console = if ($App.Settings.Contains("Console") -and [string]$App.Settings.Console -ne "") { [string]$App.Settings.Console } else { "series-s" }
@@ -6595,7 +6777,7 @@ function Invoke-UiPrepareShadersStart($App, $Control, $Info) {
     if ($App.Headless) { $App.Opened.Add("prepare-shaders: $argLine"); Set-Status $App "Prepared shaders ($mode)." "ok"; return }
     try {
         Start-Process -FilePath $exe -ArgumentList $argLine -WorkingDirectory ([IO.Path]::GetDirectoryName($exe)) | Out-Null
-        Set-Status $App "Started rebar.exe $argLine." "ok"
+        Set-Status $App "Shader preparation started." "ok"
     } catch { Set-Status $App "Could not start prepare-shaders: $($_.Exception.Message)" "bad" }
 }
 
@@ -6636,7 +6818,8 @@ function Update-PreloadView($App) {
     }
     $foreign = @($App.HeldLocks | Where-Object { -not $_.Mine })
     if ($foreign.Count -gt 0 -and -not $App.PreloadRunning) {
-        $e.PreloadStatus.Text = "The PC is busy: $($foreign[0].Path) is held by '$($foreign[0].Holder)'. Preload waits until it is gone."
+        $e.PreloadStatus.Text = "The PC is busy. Preload waits until the lock is gone."
+        $e.PreloadStatus.ToolTip = "$($foreign[0].Path) is held by '$($foreign[0].Holder)'."
     } elseif ($null -ne $App.Containment -and -not $App.Containment.Contained -and $mine.Count -gt 0) {
         $e.PreloadStatus.Text = "This build is not contained yet: preload runs only a build cut off from the network (Block network on Play)."
     } elseif (-not $App.PreloadRunning) {
@@ -6651,7 +6834,7 @@ function Show-WarmupOverlay($App, [string]$BuildName) {
     if ($e.ContainsKey("WarmupBuild")) { $e.WarmupBuild.Text = $BuildName }
     if ($e.ContainsKey("WarmupStep")) { $e.WarmupStep.Text = "Preloading pipelines..." }
     if ($e.ContainsKey("WarmupBar")) { $e.WarmupBar.IsIndeterminate = $true; $e.WarmupBar.Minimum = 0; $e.WarmupBar.Maximum = 100; $e.WarmupBar.Value = 0 }
-    if ($e.ContainsKey("WarmupDetail")) { $e.WarmupDetail.Text = "Starting rebar.exe with REBAR_PRELOAD=1..." }
+    if ($e.ContainsKey("WarmupDetail")) { $e.WarmupDetail.Text = "Starting preload" }
     if ($e.ContainsKey("WarmupElapsed")) { $e.WarmupElapsed.Text = "0:00:00" }
     $e.WarmupHost.Visibility = "Visible"
 }
@@ -6774,6 +6957,53 @@ function Update-PreloadJob($App) {
 }
 # ---------------------------------------------------------------- Logs
 
+function Get-RunLabel([string]$Name) {
+    # 20261128-101500-play reads as the time people recognize. The folder name stays on the tooltip.
+    $raw = [string]$Name
+    if ($raw -match '^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})(?:-(.+))?$') {
+        $when = "$($Matches[1])-$($Matches[2])-$($Matches[3]) $($Matches[4]):$($Matches[5])"
+        $kind = [string]$Matches[7]
+        if ($kind -eq "") { return $when }
+        return "$when  $(Get-Dot)  $(Get-RebarFriendlyName $kind)"
+    }
+    if ($raw -eq "") { return "No run yet" }
+    Get-RebarFriendlyName $raw
+}
+
+function Set-UiRunCaption($App, [string]$Name) {
+    if ($null -eq $App -or -not $App.El.ContainsKey("RunName")) { return }
+    $raw = [string]$Name
+    if ($raw -eq "") {
+        $App.El.RunName.Text = "No run yet"
+        $App.El.RunName.ToolTip = $null
+        return
+    }
+    $App.El.RunName.Text = Get-RunLabel $raw
+    $App.El.RunName.ToolTip = $raw
+}
+
+function Get-UiSwitchLabel([string]$Name) {
+    $key = ([string]$Name).Trim()
+    if ($key -eq "") { return "" }
+    $names = Get-SwitchRowNames
+    if ($names.ContainsKey($key)) { return [string]$names[$key] }
+    if ($key.StartsWith("REBAR_")) { return (Format-SwitchLabel $key) }
+    $key
+}
+
+function Update-SwitchGridLabels($App) {
+    if ($null -eq $App.SwitchTable -or -not $App.SwitchTable.Columns.Contains("Label")) { return }
+    $was = [bool]$App.Loading
+    $App.Loading = $true
+    try {
+        foreach ($r in $App.SwitchTable.Rows) {
+            if ($r.RowState -eq [System.Data.DataRowState]::Deleted -or $r.RowState -eq [System.Data.DataRowState]::Detached) { continue }
+            $want = Get-UiSwitchLabel ([string]$r["Name"])
+            if ([string]$r["Label"] -ne $want) { $r["Label"] = $want }
+        }
+    } finally { $App.Loading = $was }
+}
+
 function Get-RunRows([string]$RunsDir) {
     # Every run folder, newest first, with what its result.json says.
     if (-not [IO.Directory]::Exists($RunsDir)) { return @() }
@@ -6783,7 +7013,7 @@ function Get-RunRows([string]$RunsDir) {
         $name = [IO.Path]::GetFileName($dir)
         $when = $name
         if ($name -match '^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})') { $when = "$($Matches[1])-$($Matches[2])-$($Matches[3]) $($Matches[4]):$($Matches[5])" }
-        $stop = "no result"; $summary = "$when  $dot  running, or ended without result.json"; $good = $true
+        $stop = "no result"; $summary = "$when  $dot  still running, or ended without a result"; $good = $true
         $resultPath = [IO.Path]::Combine($dir, "result.json")
         if ([IO.File]::Exists($resultPath)) {
             try {
@@ -6807,11 +7037,11 @@ function Get-RunRows([string]$RunsDir) {
                 if ($null -ne $code) { $parts += "exit $code" }
                 $summary = $parts -join "  $dot  "
             } catch {
-                $stop = "unreadable"; $summary = "$when  $dot  result.json could not be read"; $good = $false
+                $stop = "unreadable"; $summary = "$when  $dot  the run result could not be read"; $good = $false
             }
         }
         if ($stop -eq "") { $stop = "?" }
-        $rows.Add([pscustomobject]@{ Name = $name; Dir = $dir; Stop = $stop; Summary = $summary; Good = $good })
+        $rows.Add([pscustomobject]@{ Name = $name; Label = (Get-RunLabel $name); Dir = $dir; Stop = $stop; Summary = $summary; Good = $good })
     }
     $rows.ToArray()
 }
@@ -6822,7 +7052,7 @@ function Update-LogsDirBox($App) {
     $suggested = Get-SuggestedLogsDir $App.Folders $App.Settings
     $wasLoading = $App.Loading
     $App.Loading = $true
-    try { $e.LogsDirBox.Text = $suggested } finally { $App.Loading = $wasLoading }
+    try { Set-UiFolderBox $App $e.LogsDirBox $suggested } finally { $App.Loading = $wasLoading }
     if ($e.ContainsKey("LogsDirSave") -and [string]$App.Settings.LogsDir -eq "") {
         Set-SaveButtonState $App $e.LogsDirSave "idle"
     }
@@ -6844,7 +7074,7 @@ function Invoke-UiLogsDirBrowse($App, $Control, $Info) {
     try {
         $pick.Description = "Select folder for saved run logs"
         $pick.ShowNewFolderButton = $true
-        $cur = if ($e.ContainsKey("LogsDirBox")) { Format-FolderPath $e.LogsDirBox.Text } else { "" }
+        $cur = if ($e.ContainsKey("LogsDirBox")) { Get-UiFolderBoxPath $App $e.LogsDirBox } else { "" }
         if ($cur -ne "" -and [IO.Directory]::Exists($cur)) { $pick.SelectedPath = $cur }
         elseif ([IO.Directory]::Exists([string]$App.Folders.GameDir)) { $pick.SelectedPath = [string]$App.Folders.GameDir }
         if ($pick.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK -and $e.ContainsKey("LogsDirBox")) {
@@ -6856,8 +7086,7 @@ function Invoke-UiLogsDirBrowse($App, $Control, $Info) {
 
 function Invoke-UiSaveLogsDir($App, $Control = $null, $Info = $null) {
     $e = $App.El
-    $raw = if ($e.ContainsKey("LogsDirBox")) { [string]$e.LogsDirBox.Text } else { "" }
-    $dir = Format-FolderPath $raw
+    $dir = if ($e.ContainsKey("LogsDirBox")) { Get-UiFolderBoxPath $App $e.LogsDirBox } else { "" }
     if ($dir -eq "" -or -not (Test-FullFolderPath $dir)) {
         if ($e.ContainsKey("LogsDirSave")) { Set-SaveButtonState $App $e.LogsDirSave "error" }
         if ($e.ContainsKey("LogsDirStatus")) {
@@ -6886,16 +7115,17 @@ function Invoke-UiSaveLogsDir($App, $Control = $null, $Info = $null) {
     if ($e.ContainsKey("LogsDirBox")) {
         $wasLoading = $App.Loading
         $App.Loading = $true
-        try { $e.LogsDirBox.Text = $dir } finally { $App.Loading = $wasLoading }
+        try { Set-UiFolderBox $App $e.LogsDirBox $dir } finally { $App.Loading = $wasLoading }
     }
     if ($e.ContainsKey("LogsDirSave")) { Set-SaveButtonState $App $e.LogsDirSave "ok" }
     if ($e.ContainsKey("LogsDirStatus")) {
-        $e.LogsDirStatus.Text = "Saved: $dir"
+        $e.LogsDirStatus.Text = "Saved"
+        $e.LogsDirStatus.ToolTip = $dir
         $e.LogsDirStatus.Foreground = Get-UiBrush $App "Ok"
         $e.LogsDirStatus.Visibility = "Visible"
     }
     Update-LogsView $App
-    Set-Status $App "Logs folder saved: $dir" "ok"
+    Set-Status $App "Logs folder saved." "ok"
     $true
 }
 
@@ -6940,7 +7170,7 @@ function Set-KeepLogs($App, [bool]$On) {
     if ($On -and $null -ne $App.Run -and $App.Run.Started -and -not $App.Run.Completed -and $App.Run.Dir -eq "") {
         try { $opened = Open-RunLogs $App.Run (Get-RunsDir $App.Folders $App.Settings) }
         catch { $openError = $_.Exception.Message }
-        if ($opened -ne "") { $App.El.RunName.Text = $App.Run.Name }
+        if ($opened -ne "") { Set-UiRunCaption $App ([string]$App.Run.Name) }
     }
     Update-PlayDerived $App
     Set-SettingsView $App
@@ -7029,7 +7259,8 @@ function Invoke-UiDumpLogs($App, $Control, $Info) {
     $App.El.DumpProgress.Visibility = "Visible"
     $App.El.DumpProgress.Value = 1
     Set-Shimmer $App.El.DumpProgress $true 900
-    $App.El.DumpStatus.Text = "Writing $($preview.ZipPath) ..."
+    $App.El.DumpStatus.Text = "Writing the log zip"
+    $App.El.DumpStatus.ToolTip = [string]$preview.ZipPath
     $App.El.DumpLogs.IsEnabled = $false
     $script = 'param($RunDir, $Folders, $Shots, $Dest, $Summary) Write-LogBundle -RunDir $RunDir -Folders $Folders -IncludeScreenshots:$Shots -DestinationDir $Dest -GameCheckSummary $Summary'
     [void](Start-UiJob $App "bundle" $script @($dir, $App.Folders, $shots, $App.BundleDir, $summary) "Complete-DumpLogs")
@@ -7046,8 +7277,10 @@ function Complete-DumpLogs($App, $Result, [string]$ErrorText) {
     }
     $App.LastBundle = $Result.Path
     $t = $Result.Redacted
-    $App.El.DumpStatus.Text = "Wrote $($Result.Path): $(@($Result.Files).Count) files, redacted profile path $($t.profile)x, user name $($t.user)x, PC name $($t.pc)x."
-    Set-Status $App "Logs written to $($Result.Path)" "ok"
+    $App.El.DumpStatus.Text = "Log zip ready  $(Get-Dot)  $(@($Result.Files).Count) files"
+    $App.El.DumpStatus.ToolTip = [string]$Result.Path
+    $App.El.DumpStatus.Foreground = Get-UiBrush $App "Ok"
+    Set-Status $App "Logs saved." "ok"
     if (-not $App.Headless) { Show-LogBundle -ZipPath $Result.Path }
 }
 
@@ -7098,7 +7331,12 @@ function Render-PcSetupChecks($App, $Checks) {
     }
     foreach ($c in $list) {
         $row = New-Object System.Windows.Controls.Border
-        $row.Padding = New-Object System.Windows.Thickness 0, 0, 0, 12
+        $row.Background = Get-UiBrush $App "Field"
+        $row.BorderBrush = Get-PcSetupStatusBrush $App ([string]$c.Status)
+        $row.BorderThickness = New-Object System.Windows.Thickness 1
+        $row.CornerRadius = New-Object System.Windows.CornerRadius 8
+        $row.Padding = New-Object System.Windows.Thickness 12, 10, 12, 10
+        $row.Margin = New-Object System.Windows.Thickness 0, 0, 0, 8
         $grid = New-Object System.Windows.Controls.Grid
         $c0 = New-Object System.Windows.Controls.ColumnDefinition; $c0.Width = [System.Windows.GridLength]::Auto
         $c1 = New-Object System.Windows.Controls.ColumnDefinition; $c1.Width = New-Object System.Windows.GridLength 1, ([System.Windows.GridUnitType]::Star)
@@ -7212,10 +7450,12 @@ function Set-PcSetupSavePickerItems($App, $Sources, [string]$Extra = "") {
     foreach ($s in $list) {
         $newestVal = if ($null -ne $s.PSObject.Properties["Newest"]) { $s.Newest } else { $null }
         $when = if ($null -ne $newestVal) { ([datetime]$newestVal).ToLocalTime().ToString("yyyy-MM-dd") } else { "?" }
-        $label = "{0} - {1} slots - {2} - {3}" -f [string]$s.Label, [int]$s.Slots, $when, [string]$s.DataDir
+        $dot = Get-Dot
+        $label = "{0}  $dot  {1} slots  $dot  {2}" -f [string]$s.Label, [int]$s.Slots, $when
         $cbi = New-Object System.Windows.Controls.ComboBoxItem
         $cbi.Content = $label
         $cbi.Tag = [string]$s.DataDir
+        $cbi.ToolTip = [string]$s.DataDir
         [void]$picker.Items.Add($cbi)
         $count++
     }
@@ -7385,7 +7625,10 @@ function Update-ModsView($App, [switch]$SkipSync) {
     $App.Loading = $true
     try {
         if ($App.El.ContainsKey("ModsDisableAll")) { $App.El.ModsDisableAll.IsChecked = [bool]$noMods }
-        if ($App.El.ContainsKey("ModsExtraDirBox")) { $App.El.ModsExtraDirBox.Text = $extraDir }
+        if ($App.El.ContainsKey("ModsExtraDirBox")) {
+            $App.El.ModsExtraDirBox.Text = if ($extraDir -eq "") { "" } else { Get-RebarPathLabel $extraDir }
+            $App.El.ModsExtraDirBox.ToolTip = if ($extraDir -eq "") { "No extra mods folder linked" } else { $extraDir }
+        }
         if ($App.El.ContainsKey("ModsExtraDirClear")) { $App.El.ModsExtraDirClear.IsEnabled = ($extraDir -ne "") }
         if ($App.El.ContainsKey("ModsUpdateStatus")) {
             $checking = $App.ContainsKey("ModsUpdateChecking") -and [bool]$App.ModsUpdateChecking
@@ -7408,14 +7651,14 @@ function Update-ModsView($App, [switch]$SkipSync) {
         $App.El.ModsRows.Children.Clear()
         foreach ($m in $entries) {
             $isManaged = ([string]$m.Kind -eq "managed")
-            $displayName = [string]$m.Name
+            $displayName = if ($isManaged) { [string]$m.Name } else { Get-RebarFriendlyName ([string]$m.Name) }
             $configKey = Get-InstalledModConfigKey $m
 
             $card = New-Object System.Windows.Controls.Border
             $card.Padding = New-Object System.Windows.Thickness 12, 9, 12, 9
             $card.Margin = New-Object System.Windows.Thickness 0, 0, 0, 8
             $card.BorderThickness = New-Object System.Windows.Thickness 1
-            $card.BorderBrush = Get-UiBrush $App "Line"
+            $card.BorderBrush = Get-UiBrush $App $(if ($m.Enabled -and -not $noMods) { "Ok" } else { "Line" })
             $card.Background = Get-UiBrush $App "Field"
 
             $stack = New-Object System.Windows.Controls.StackPanel
@@ -7428,6 +7671,7 @@ function Update-ModsView($App, [switch]$SkipSync) {
             $head = New-Object System.Windows.Controls.WrapPanel
             $title = New-Object System.Windows.Controls.TextBlock
             $title.Text = $displayName; $title.FontWeight = "SemiBold"; $title.FontSize = 12.5
+            if (-not $isManaged) { $title.ToolTip = [string]$m.Name }
             $title.Margin = New-Object System.Windows.Thickness 0, 0, 8, 0
             [void]$head.Children.Add($title)
 
@@ -7469,7 +7713,7 @@ function Update-ModsView($App, [switch]$SkipSync) {
             if ($isManaged) {
                 $note = [string]$m.Detail
             } else {
-                $note = "$($m.Name) $(Get-Dot) $((Format-ModSize $m.Size)) $(Get-Dot) $($m.Folder)"
+                $note = "$((Format-ModSize $m.Size)) $(Get-Dot) $($m.Folder)"
                 if ($m.Shadowed) { $note += " (overridden by earlier folder)" }
                 if ($m.Duplicate) { $note += " (duplicate copy)" }
             }
@@ -7553,7 +7797,7 @@ function Update-ModsView($App, [switch]$SkipSync) {
         }
         if ($entries.Count -eq 0) {
             $none = New-Object System.Windows.Controls.TextBlock
-            $none.Text = "No mods installed yet. Switch to the Catalog tab to browse 1-click community mods, or click Install Archive above."
+            $none.Text = "No mods installed. Open Catalog, or install an archive."
             $none.FontSize = 11.5; $none.TextWrapping = "Wrap"
             $none.Foreground = Get-UiBrush $App "Muted"; $none.Margin = New-Object System.Windows.Thickness 0, 2, 0, 6
             [void]$App.El.ModsRows.Children.Add($none)
@@ -7561,11 +7805,33 @@ function Update-ModsView($App, [switch]$SkipSync) {
         if ($App.El.ContainsKey("ModsFolderRows")) {
             $App.El.ModsFolderRows.Children.Clear()
             foreach ($f in $folders) {
-                $line = New-Object System.Windows.Controls.TextBlock
-                $line.Text = "$($f.Path)  ($($f.Label)$(if (-not $f.Exists) { ', not created yet' }))"
-                $line.FontSize = 11; $line.TextWrapping = "Wrap"; $line.Margin = New-Object System.Windows.Thickness 0, 0, 0, 4
-                $line.Foreground = Get-UiBrush $App "Muted"
-                [void]$App.El.ModsFolderRows.Children.Add($line)
+                $card = New-Object System.Windows.Controls.Border
+                $card.Background = Get-UiBrush $App "Field"
+                $card.BorderBrush = Get-UiBrush $App $(if ($f.Exists) { "Ok" } else { "Line" })
+                $card.BorderThickness = New-Object System.Windows.Thickness 1
+                $card.CornerRadius = New-Object System.Windows.CornerRadius 8
+                $card.Padding = New-Object System.Windows.Thickness 10, 8, 10, 8
+                $card.Margin = New-Object System.Windows.Thickness 0, 0, 0, 6
+                $card.Tag = [string]$f.Path
+                $card.ToolTip = [string]$f.Path
+                $row = New-Object System.Windows.Controls.DockPanel
+                $state = New-Object System.Windows.Controls.TextBlock
+                $state.Text = if ($f.Exists) { "Ready" } else { "Not created" }
+                $state.FontSize = 11
+                $state.FontWeight = "SemiBold"
+                $state.Foreground = Get-UiBrush $App $(if ($f.Exists) { "Ok" } else { "Muted" })
+                $state.VerticalAlignment = "Center"
+                [System.Windows.Controls.DockPanel]::SetDock($state, "Right")
+                $label = New-Object System.Windows.Controls.TextBlock
+                $label.Text = [string]$f.Label
+                $label.FontSize = 12
+                $label.FontWeight = "SemiBold"
+                $label.Foreground = Get-UiBrush $App "Text"
+                $label.VerticalAlignment = "Center"
+                [void]$row.Children.Add($state)
+                [void]$row.Children.Add($label)
+                $card.Child = $row
+                [void]$App.El.ModsFolderRows.Children.Add($card)
             }
         }
         if ($App.El.ContainsKey("ModsSummary")) { $App.El.ModsSummary.Text = Get-InstalledModsPageSummary $entries $noMods }
@@ -7580,17 +7846,17 @@ function Invoke-UiModToggled($App, $Control, $Info) {
         if ($tag -is [string]) {
             [void](Set-InstalledFileModEnabled $App ([string]$tag) $want)
             $leaf = [IO.Path]::GetFileName([string]$tag)
-            if ($want) { Set-Status $App "Mod turned on: $($leaf -replace '\.off$', ''). It loads at the next start." "ok" }
-            else { Set-Status $App "Mod turned off: $leaf. It is parked as $leaf.off." "ok" }
+            if ($want) { Set-Status $App "$(Get-RebarFriendlyName $leaf) is on for the next launch." "ok" }
+            else { Set-Status $App "$(Get-RebarFriendlyName $leaf) is off. It stays installed." "ok" }
         } elseif ([string]$tag.Kind -eq "managed") {
             [void](Set-ManagedModEnabled ([string]$tag.Id) $want ([string]$App.Settings.Exe))
-            if ($want) { Set-Status $App "Mod turned on: $($tag.Name). It loads at the next start." "ok" }
-            else { Set-Status $App "Mod turned off: $($tag.Name). It stays installed and can be turned back on." "ok" }
+            if ($want) { Set-Status $App "$($tag.Name) is on for the next launch." "ok" }
+            else { Set-Status $App "$($tag.Name) is off. It stays installed." "ok" }
         } else {
             [void](Set-InstalledFileModEnabled $App ([string]$tag.Path) $want)
             $leaf = [IO.Path]::GetFileName([string]$tag.Path)
-            if ($want) { Set-Status $App "Mod turned on: $($leaf -replace '\.off$', ''). It loads at the next start." "ok" }
-            else { Set-Status $App "Mod turned off: $leaf. It is parked as $leaf.off." "ok" }
+            if ($want) { Set-Status $App "$(Get-RebarFriendlyName $leaf) is on for the next launch." "ok" }
+            else { Set-Status $App "$(Get-RebarFriendlyName $leaf) is off. It stays installed." "ok" }
         }
     } catch {
         Set-Status $App $_.Exception.Message "warn"
@@ -7645,7 +7911,7 @@ function Invoke-UiInstalledModConfigSave($App, $Control, $Info) {
         Update-ModsIniPicker $App
         Update-ModsView $App -SkipSync
         Update-ModsPrereqBanner $App
-        Set-Status $App "Saved $([IO.Path]::GetFileName($p)). The build copy is updated." "ok"
+        Set-Status $App "Config saved." "ok"
     } catch {
         Set-Status $App "Could not save config: $($_.Exception.Message)" "bad"
     }
@@ -7812,7 +8078,7 @@ function Invoke-UiModsExtraDirBrowse($App, $Control, $Info) {
     elseif (-not $App.Headless) {
         $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
         try {
-            $dlg.Description = "Choose an extra mods folder (REBAR_MODS_DIR)"
+            $dlg.Description = "Choose an extra mods folder"
             if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { $chosen = [string]$dlg.SelectedPath }
         } finally { $dlg.Dispose() }
     }
@@ -7827,7 +8093,7 @@ function Invoke-UiModsExtraDirClear($App, $Control, $Info) {
     $App.Settings.ModsDir = ""
     Save-RebarSettings $App.Settings (Get-RebarPaths $App.Folders).SettingsPath
     Update-ModsView $App
-    Set-Status $App "Cleared extra mods folder." "ok"
+    Set-Status $App "Extra mods folder cleared." "ok"
 }
 
 function Update-SavesView($App, [ValidateSet("All", "Paths", "Backup")][string]$Part = "All") {
@@ -7837,18 +8103,18 @@ function Update-SavesView($App, [ValidateSet("All", "Paths", "Backup")][string]$
     $title = Get-PcSetupTitleId
     $saves = if ($data -ne "") { [IO.Path]::Combine($data, $title, "saves") } else { "" }
     if ($App.El.ContainsKey("SavesPageDataPath")) {
-        $App.El.SavesPageDataPath.Text = if ($data -ne "") { $data } else { "(set Data folder in Settings)" }
+        Set-UiPathCaption $App $App.El.SavesPageDataPath $data "Data folder ready" "Set the data folder in Settings"
     }
     if ($App.El.ContainsKey("SavesPageSavesPath")) {
-        $App.El.SavesPageSavesPath.Text = if ($saves -ne "") { $saves } else { "-" }
+        Set-UiPathCaption $App $App.El.SavesPageSavesPath $saves "Saves ready" "Saves folder unknown"
     }
     if ($App.El.ContainsKey("SavesPageSlotStatus")) {
         $story = Get-StorySaveSlots $saves
         $App.El.SavesPageSlotStatus.Text = if ([int]$story.Slots -le 0) {
             "No story save slots in this install yet."
         } else {
-            $when = if ($null -ne $story.Newest) { ([datetime]$story.Newest).ToLocalTime().ToString("yyyy-MM-dd HH:mm") } else { "?" }
-            "{0} story save slot(s); newest {1}." -f [int]$story.Slots, $when
+            $when = if ($null -ne $story.Newest) { ([datetime]$story.Newest).ToLocalTime().ToString("yyyy-MM-dd HH:mm") } else { "unknown" }
+            "{0} story saves  {1}  newest {2}" -f [int]$story.Slots, (Get-Dot), $when
         }
     }
     if ([bool]$App.Headless) { Update-PcSetupSavePicker $App } else { Start-UiSaveSourcesLoad $App }
@@ -7972,8 +8238,11 @@ function Invoke-UiSetupSaveImport($App, $Control, $Info) {
     $src = if ($null -ne $item -and $item -is [System.Windows.Controls.ComboBoxItem]) { [string]$item.Tag } elseif ($null -ne $item) { [string]$item.DataDir } else { "" }
     if ($src -eq "") { Set-Status $App "Choose a save source first." "warn"; return }
     $dest = [string]$App.Folders.DataDir
+    $srcLabel = Get-RebarPathLabel $src
+    if ($srcLabel -eq "") { $srcLabel = "the chosen folder" }
     $answer = Show-RebarDialog -Title "Import saves?" -Kind "question" -Buttons @("Import", "Cancel") `
-        -Message "Import story saves from:`r`n$src`r`n`r`ninto:`r`n$dest`r`n`r`nCurrent saves are moved aside first."
+        -Message "Import story saves from $srcLabel. Current saves are backed up first." `
+        -Details "$src`r`n$dest"
     if ($answer -ne "Import") { return }
     try {
         $msg = Import-PcSetupSaves $src $dest
@@ -8117,8 +8386,8 @@ function Start-UiUpdateInstall($App, [bool]$Confirmed) {
     if ([string]$info.AssetUrl -eq "" -or [string]$info.AssetUrl -notmatch '(?i)\.zip($|\?)') { Set-Status $App "The latest release has no zip to install." "warn"; return }
     if (-not $Confirmed) {
         $ans = Show-RebarDialog -Title "Install update" -Kind "question" `
-            -Message "Install Rebar $($info.LatestVersion) into $(Get-RebarInstallRoot)?" `
-            -Details "This downloads the latest GitHub release, extracts the zip, and copies rebar.exe, README.txt, and INSTALL.bat. An existing desktop shortcut is updated to the new build." `
+            -Message "Install Rebar $($info.LatestVersion)?" `
+            -Details "This downloads the latest release and installs it. An existing desktop shortcut is updated to the new build." `
             -Buttons @("Install", "Cancel")
         if ($ans -ne "Install") { return }
     }
@@ -8178,14 +8447,18 @@ function Set-SettingsView($App) {
     $s = $App.Settings
     $App.Loading = $true
     try {
-        foreach ($key in Get-FolderKeys) { $e["Folder_$key"].Text = [string]$App.Folders[$key] }
+        foreach ($key in Get-FolderKeys) { Set-UiFolderBox $App $e["Folder_$key"] ([string]$App.Folders[$key]) }
         $e.Evidence.IsChecked = [bool]$s.Evidence
         $e.ShotEvery.Text = [string]$s.ShotEvery
         $e.GuardOn.IsChecked = [bool]$s.GuardOn
         $e.GuardGB.Text = ([double]$s.GuardGB).ToString([Globalization.CultureInfo]::InvariantCulture)
         $e.BackupOn.IsChecked = [bool]$s.BackupOn
         $e.BackupKeep.Text = [string]$s.BackupKeep
-        $e.LockList.ItemsSource = [string[]]@(@($s.LockFiles) | ForEach-Object { [string]$_ })
+        $e.LockList.SelectedValuePath = "Path"
+        $e.LockList.ItemsSource = @(@($s.LockFiles) | ForEach-Object {
+            $lockPath = [string]$_
+            [pscustomobject]@{ Path = $lockPath; Label = (Get-RebarPathLabel $lockPath) }
+        })
     } finally { $App.Loading = $false }
     # Evidence is written to the run folder, so it needs Save run logs (Logs page).
     $e.Evidence.IsEnabled = [bool]$s.KeepLogs
@@ -8194,12 +8467,11 @@ function Set-SettingsView($App) {
     $e.GuardGB.IsEnabled = [bool]$s.GuardOn
     $e.BackupKeep.IsEnabled = [bool]$s.BackupOn
     $saves = Get-SavesDir ([string]$App.Folders.DataDir) (Get-TitleId ([string]$App.Folders.GameDir))
-    if ($saves -eq "") { $e.SavesPath.Text = "unknown: no title id in the game folder's MicrosoftGame.config"; $e.SavesOpen.IsEnabled = $false }
-    else { $e.SavesPath.Text = $saves; $e.SavesOpen.IsEnabled = $true }
-    $e.SavesPath.ToolTip = $e.SavesPath.Text
+    if ($saves -eq "") { Set-UiPathCaption $App $e.SavesPath "" "Saves ready" "Saves folder unknown"; $e.SavesOpen.IsEnabled = $false }
+    else { Set-UiPathCaption $App $e.SavesPath $saves "Saves ready" "Saves folder unknown"; $e.SavesOpen.IsEnabled = $true }
     $e.LockProblems.Text = "Launch and preload also hold an automatic lock while running."
     $e.LockProblems.Foreground = Get-UiBrush $App "Dim"
-    $e.FoldersProblems.Text = "Saved in $($App.FoldersPath)"
+    $e.FoldersProblems.Text = ""
     $e.FoldersProblems.Foreground = Get-UiBrush $App "Dim"
     Update-PlayFolderBoxes $App
     Update-BackupPicker $App
@@ -8235,28 +8507,44 @@ function Set-LockProblem($App, [string]$Text) {
     $App.El.LockProblems.Foreground = Get-UiBrush $App "Bad"
 }
 
+function Invoke-UiLockBrowse($App, $Control, $Info) {
+    $pick = Get-AppOverride $App "PickFile"
+    $chosen = ""
+    if ($null -ne $pick) { $chosen = [string](& $pick "Lock file") }
+    elseif (-not $App.Headless) {
+        $dlg = New-Object Microsoft.Win32.OpenFileDialog
+        $dlg.Title = "Choose a lock file"
+        $dlg.CheckFileExists = $true
+        $dlg.Filter = "Lock files (*.lock)|*.lock|All files (*.*)|*.*"
+        if ($dlg.ShowDialog($App.Window) -eq $true) { $chosen = [string]$dlg.FileName }
+    }
+    if ($chosen -eq "") { return }
+    $App.El.LockNew.Text = $chosen
+}
+
 function Invoke-UiLockAdd($App, $Control, $Info) {
     $path = Format-FolderPath $App.El.LockNew.Text
     $list = [string[]]@(@($App.Settings.LockFiles) | ForEach-Object { [string]$_ })
     if (-not (Test-FullFolderPath $path)) { Set-LockProblem $App "'$path' is not a full path on a drive (like C:\jobs\busy.lock)."; return }
-    if (@($list | Where-Object { [string]::Equals($_, $path, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0) { Set-LockProblem $App "$path is already in the list."; return }
+    if (@($list | Where-Object { [string]::Equals($_, $path, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0) { Set-LockProblem $App "$(Get-RebarPathLabel $path) is already in the list."; return }
     if ($list.Count -ge (Get-MaxLockFiles)) { Set-LockProblem $App "At most $(Get-MaxLockFiles) lock files."; return }
     $App.Settings.LockFiles = [string[]]@($list + $path)
     $App.El.LockNew.Text = ""
     Save-AppSettings $App
     Set-SettingsView $App
     Update-LockState $App -Force
-    Set-Status $App "Watching $path." "info"
+    Set-Status $App "Watching $(Get-RebarPathLabel $path)." "info"
 }
 
 function Invoke-UiLockRemove($App, $Control, $Info) {
-    $pick = [string]$App.El.LockList.SelectedItem
+    $sel = $App.El.LockList.SelectedItem
+    $pick = if ($null -eq $sel) { "" } elseif ($sel -is [string]) { [string]$sel } else { [string]$sel.Path }
     if ($pick -eq "") { Set-LockProblem $App "Pick a lock file in the list first."; return }
     $App.Settings.LockFiles = [string[]]@(@($App.Settings.LockFiles) | Where-Object { [string]$_ -cne $pick } | ForEach-Object { [string]$_ })
     Save-AppSettings $App
     Set-SettingsView $App
     Update-LockState $App -Force
-    Set-Status $App "No longer watching $pick." "info"
+    Set-Status $App "No longer watching $(Get-RebarPathLabel $pick)." "info"
 }
 
 function Invoke-UiFolderBrowse($App, $Control, $Info) {
@@ -8266,7 +8554,8 @@ function Invoke-UiFolderBrowse($App, $Control, $Info) {
     $pick = New-Object System.Windows.Forms.FolderBrowserDialog
     try {
         $pick.ShowNewFolderButton = $true
-        if ([IO.Directory]::Exists($box.Text)) { $pick.SelectedPath = $box.Text }
+        $browseFrom = Get-UiFolderBoxPath $App $box
+        if ([IO.Directory]::Exists($browseFrom)) { $pick.SelectedPath = $browseFrom }
         if ($pick.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
             $box.Text = $pick.SelectedPath
             if ($key -eq "GameDir") {
@@ -8284,7 +8573,7 @@ function Invoke-UiFolderBrowse($App, $Control, $Info) {
 
 function Invoke-UiFolderOpen($App, $Control, $Info) {
     $key = [string]$Control.Tag
-    $path = Format-FolderPath $App.El["Folder_$key"].Text
+    $path = Get-UiFolderBoxPath $App $App.El["Folder_$key"]
     Open-UiFolder $App $path -Create:($key -in "Root", "DataDir", "CacheDir") -What "folder"
 }
 
@@ -8295,7 +8584,7 @@ function Invoke-UiSavesOpen($App, $Control, $Info) {
 
 function Read-FolderBoxes($App) {
     $folders = [ordered]@{}
-    foreach ($key in Get-FolderKeys) { $folders[$key] = Format-FolderPath $App.El["Folder_$key"].Text }
+    foreach ($key in Get-FolderKeys) { $folders[$key] = Get-UiFolderBoxPath $App $App.El["Folder_$key"] }
     Resolve-FolderDefaults $folders
 }
 
@@ -8339,7 +8628,7 @@ function Set-AppGameDir($App, [string]$NewGameDir, [switch]$AutoCheck) {
     foreach ($k in Get-FolderKeys) { $folders[$k] = $App.Folders[$k] }
     $folders.GameDir = $clean
     Set-AppFolders $App $folders
-    Set-Status $App "Game folder set to $clean." "ok"
+    Set-Status $App "Game folder set." "ok"
     if ($AutoCheck -and [IO.File]::Exists((Get-RebarPaths $App.Folders).GameExe)) {
         [void](Start-UiGameCheck $App)
     }
@@ -8364,7 +8653,7 @@ function Set-AppSourceDir($App, [string]$NewSourceDir) {
     foreach ($k in Get-FolderKeys) { $folders[$k] = $App.Folders[$k] }
     $folders.SourceDir = $clean
     Set-AppFolders $App $folders
-    Set-Status $App "Branch folder set to $clean." "ok"
+    Set-Status $App "Branch folder set." "ok"
     $true
 }
 
@@ -8398,23 +8687,22 @@ function Invoke-UiPlayFolderOpen($App, $Control, $Info) {
 function Invoke-UiPlayFolderCommit($App, $Control, $Info) {
     if ($App.Loading) { return }
     $key = if ($Control.Name -like "*GameDir") { "GameDir" } else { "SourceDir" }
-    $path = Format-FolderPath ([string]$Control.Text)
+    $path = Get-UiFolderBoxPath $App $Control
     if ($key -eq "GameDir") {
         if ($path -ne "" -and -not [string]::Equals([string]$App.Folders.GameDir, $path, [StringComparison]::OrdinalIgnoreCase)) {
             [void](Set-AppGameDir $App $path -AutoCheck)
-        } else { Update-PlayFolderBoxes $App }
-    } else {
-        if (-not [string]::Equals([string]$App.Folders.SourceDir, $path, [StringComparison]::OrdinalIgnoreCase)) {
-            [void](Set-AppSourceDir $App $path)
-        } else { Update-PlayFolderBoxes $App }
+        }
+    } elseif (-not [string]::Equals([string]$App.Folders.SourceDir, $path, [StringComparison]::OrdinalIgnoreCase)) {
+        [void](Set-AppSourceDir $App $path)
     }
+    Update-PlayFolderBoxes $App
 }
 
 function Invoke-UiPickGameDir($App, [switch]$AutoCheck) {
     if ($App.Headless) { return }
     $pick = New-Object System.Windows.Forms.FolderBrowserDialog
     try {
-        $pick.Description = "Select the game folder (containing game_scarlett_master.exe)"
+        $pick.Description = "Select the game folder"
         $pick.ShowNewFolderButton = $false
         if ([IO.Directory]::Exists([string]$App.Folders.GameDir)) { $pick.SelectedPath = [string]$App.Folders.GameDir }
         if ($pick.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
@@ -8479,7 +8767,7 @@ function Set-SwitchGrid($App) {
         $t = $App.SwitchTable
         $t.DefaultView.RowFilter = ""
         $t.Rows.Clear()
-        foreach ($row in @($App.Settings.Switches)) { [void]$t.Rows.Add([string]$row.Name, [string]$row.Value) }
+        foreach ($row in @($App.Settings.Switches)) { [void]$t.Rows.Add([string]$row.Name, [string]$row.Value, (Get-UiSwitchLabel ([string]$row.Name))) }
         $t.AcceptChanges()
     } finally { $App.Loading = $false }
     Apply-SwitchGridFilter $App
@@ -8510,12 +8798,13 @@ function Update-SwitchProblems($App) {
 function Invoke-UiSwitchRowsChanged($App, $Control, $Info) {
     if ($App.Loading -or -not $App.Ready) { return }
     Read-SwitchGrid $App
+    Update-SwitchGridLabels $App
     Update-SwitchProblems $App
     Save-AppSettings $App
 }
 
 function Invoke-UiSwitchAdd($App, $Control, $Info) {
-    [void]$App.SwitchTable.Rows.Add("REBAR_", "")
+    [void]$App.SwitchTable.Rows.Add("REBAR_", "", "")
     $grid = $App.El.SwitchGrid
     $last = $grid.Items[$grid.Items.Count - 1]
     $grid.SelectedItem = $last

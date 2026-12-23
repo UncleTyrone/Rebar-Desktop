@@ -2371,7 +2371,7 @@ function Get-HwProbeText([string]$Exe) {
     $f = Get-HardwareFacts
     $gpu = if ($f.Gpu -ne "") { $f.Gpu } else { "GPU unknown" }
     $v = if ($f.VramGb -gt 0) { "$($f.VramGb) GB VRAM" } else { "VRAM unknown" }
-    "HW: $gpu | $v | $($f.RamGb) GB RAM"
+    "$gpu  $(Get-Dot)  $v  $(Get-Dot)  $($f.RamGb) GB RAM"
 }
 
 function Get-ProfileMode([string]$Label) {
@@ -2478,7 +2478,7 @@ function Get-ShaderHeapView([string]$Gpu, [double]$VramGb, [int]$NowMb, $Recomme
     }
     if (-not $HasExe) {
         return [pscustomobject]@{ Now = "Unknown"; Recommended = $recText; Kind = "info"; CanApply = $false
-            Note = "Select a rebar.exe build on Play first: the heap is read and set with rebar.exe nv-profile." }
+            Note = "Select a build on Play first." }
     }
     if ($NowMb -lt 0) {
         return [pscustomobject]@{ Now = "Could not read it"; Recommended = $recText; Kind = "info"; CanApply = $true

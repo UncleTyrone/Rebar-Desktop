@@ -205,13 +205,14 @@ function Update-DiscordRichPresenceUi($App) {
     }
     if ($e.ContainsKey("DiscordRichPresenceStatus")) {
         if ($st.Installed) {
-            $e.DiscordRichPresenceStatus.Text = "GTA VI Rich Presence is installed. Live location, vehicles, and radio need the game running with VISE."
+            $e.DiscordRichPresenceStatus.Text = "Rich Presence ready"
+            $e.DiscordRichPresenceStatus.Foreground = Get-UiBrush $App "Ok"
         } elseif ($st.NeedsBuild) {
-            $e.DiscordRichPresenceStatus.Text = "GTA VI Rich Presence is not installed. Select a build on Play, then install it. It needs VISE. Until then, Rebar can use the application ID as a fallback."
-        } elseif (-not $st.ViseInstalled) {
-            $e.DiscordRichPresenceStatus.Text = "GTA VI Rich Presence is not installed. One click installs the PortWatch mod and VISE. Until then, Rebar can use the application ID as a fallback."
+            $e.DiscordRichPresenceStatus.Text = "Select a build, then install"
+            $e.DiscordRichPresenceStatus.Foreground = Get-UiBrush $App "Muted"
         } else {
-            $e.DiscordRichPresenceStatus.Text = "GTA VI Rich Presence is not installed. One click installs the PortWatch mod. Until then, Rebar can use the application ID as a fallback."
+            $e.DiscordRichPresenceStatus.Text = "Not installed"
+            $e.DiscordRichPresenceStatus.Foreground = Get-UiBrush $App "Muted"
         }
     }
 }
@@ -229,9 +230,10 @@ function Update-SocialAndStorageUi($App, [bool]$RunStorageScan = $false) {
         if ($RunStorageScan) {
             $bd = Get-RebarStorageBreakdown "" ([string]$App.Folders.CacheDir)
             $parts = @($bd.Buckets | Where-Object { $_.Bytes -gt 0 } | ForEach-Object { "$($_.Name): $($_.SizeMB) MB" })
-            $summary = if ($parts.Count -gt 0) { "Total: $($bd.TotalMB) MB  (" + ($parts -join " | ") + ")" } else { "Total launcher storage: 0 MB" }
+            $summary = if ($parts.Count -gt 0) { "$($bd.TotalMB) MB used" } else { "No launcher storage used" }
             $App.LastStorageSummary = $summary
             $e.StorageSummaryText.Text = $summary
+            $e.StorageSummaryText.ToolTip = if ($parts.Count -gt 0) { $parts -join "`n" } else { $summary }
         } elseif ([string]$App.LastStorageSummary -ne "") {
             $e.StorageSummaryText.Text = [string]$App.LastStorageSummary
         } elseif ([bool]$App.StorageScanLoading) {
@@ -262,9 +264,12 @@ function Complete-UiStorageScan($App, $Result, [string]$ErrorText) {
         return
     }
     $parts = @($Result.Buckets | Where-Object { $_.Bytes -gt 0 } | ForEach-Object { "$($_.Name): $($_.SizeMB) MB" })
-    $summary = if ($parts.Count -gt 0) { "Total: $($Result.TotalMB) MB  (" + ($parts -join " | ") + ")" } else { "Total launcher storage: 0 MB" }
+    $summary = if ($parts.Count -gt 0) { "$($Result.TotalMB) MB used" } else { "No launcher storage used" }
     $App.LastStorageSummary = $summary
-    if ($App.El.ContainsKey("StorageSummaryText")) { $App.El.StorageSummaryText.Text = $summary }
+    if ($App.El.ContainsKey("StorageSummaryText")) {
+        $App.El.StorageSummaryText.Text = $summary
+        $App.El.StorageSummaryText.ToolTip = if ($parts.Count -gt 0) { $parts -join "`n" } else { $summary }
+    }
 }
 
 function Invoke-UiScanStorage($App, $Control, $Info) {

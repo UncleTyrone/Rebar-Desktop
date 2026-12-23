@@ -47,7 +47,7 @@ function Get-RebarPhotos([string]$DataDir, [string]$TitleId = "7952987A") {
                 TakenUtc   = $f.LastWriteTimeUtc
                 TakenLabel = $f.LastWriteTime.ToString("yyyy-MM-dd HH:mm")
                 SizeKB     = [Math]::Ceiling($jpg.Length / 1KB)
-                Display    = "$($f.LastWriteTime.ToString('yyyy-MM-dd HH:mm'))  [Phone]  $($f.Name) ($([Math]::Ceiling($jpg.Length / 1KB)) KB)"
+                Display    = "$($f.LastWriteTime.ToString('yyyy-MM-dd HH:mm'))  Phone photo  $([Math]::Ceiling($jpg.Length / 1KB)) KB"
             })
         }
     }
@@ -64,7 +64,7 @@ function Get-RebarPhotos([string]$DataDir, [string]$TitleId = "7952987A") {
                 TakenUtc   = $f.LastWriteTimeUtc
                 TakenLabel = $f.LastWriteTime.ToString("yyyy-MM-dd HH:mm")
                 SizeKB     = [Math]::Ceiling($f.Length / 1KB)
-                Display    = "$($f.LastWriteTime.ToString('yyyy-MM-dd HH:mm'))  [Photo Mode]  $($f.Name) ($([Math]::Ceiling($f.Length / 1KB)) KB)"
+                Display    = "$($f.LastWriteTime.ToString('yyyy-MM-dd HH:mm'))  Photo Mode  $([Math]::Ceiling($f.Length / 1KB)) KB"
             })
         }
     }
