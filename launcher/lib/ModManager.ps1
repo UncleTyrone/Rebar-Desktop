@@ -2211,8 +2211,9 @@ function Update-ModDownloadsWatch($App) {
     try {
         $target = Get-RebarModsRoot
         $res = Install-ModArchiveOrFile $candidate.FullName $target $mod.Id $mod.Name "community" "community" $false "" $false
-        Update-ModsView $App
-        Update-ModsIniPicker $App
+        Request-UiModsSync $App
+        Update-ModsView $App -SkipSync -Force
+        Update-ModsIniPicker $App -Force
         Update-ModsCatalogList $App
         Set-Status $App "Installed $($mod.Name)." "ok"
     } catch {
@@ -2282,9 +2283,54 @@ function Invoke-UiModsSubTab($App, $Control, $Info) {
     Show-ModsSubTab $App $tab -SkipSync:(-not ([bool]$App.Headless -or $null -eq $App.Root))
 }
 
+function Get-ModsPageSnapshot([string]$Exe, [string]$ExtraModsDir = "") {
+    # Disk scan for the Mods page. The live window runs this in a background job.
+    $app = @{ Settings = @{ Exe = $Exe; ModsDir = $ExtraModsDir }; UnifiedModsCatalog = $null }
+    $folders = @(Get-ModFolders $Exe "" $ExtraModsDir)
+    if ($Exe -ne "") {
+        $exeDir = [IO.Path]::GetDirectoryName($Exe)
+        if ($exeDir) {
+            $plug = [IO.Path]::Combine($exeDir, "plugins")
+            if ([IO.Directory]::Exists($plug)) {
+                $hasPlug = @($folders | Where-Object { [string]::Equals([string]$_.Path, $plug, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0
+                if (-not $hasPlug) { $folders += [pscustomobject]@{ Path = $plug; Label = "VISE plugins"; Exists = $true } }
+            }
+        }
+    }
+    [pscustomobject]@{
+        Exe = $Exe
+        ModsDir = $ExtraModsDir
+        Entries = @(Get-InstalledModsPageEntries $app)
+        Inis = @(Get-ModIniFiles $Exe $ExtraModsDir)
+        Prereq = Get-ModPrerequisitesStatus $Exe
+        Folders = @($folders)
+    }
+}
+
+function Test-UiModsLive($App) {
+    -not ([bool]$App.Headless -or $null -eq $App.Root)
+}
+
+function Test-ModsPageSnapshotReady($App) {
+    if (-not $App.ContainsKey("ModsPageSnapshot") -or $null -eq $App.ModsPageSnapshot) { return $false }
+    if ($App.ContainsKey("ModsPageSnapshotStale") -and [bool]$App.ModsPageSnapshotStale) { return $false }
+    $exe = [string]$App.Settings.Exe
+    $extra = if ($null -ne $App.Settings -and $App.Settings.Contains("ModsDir")) { [string]$App.Settings.ModsDir } else { "" }
+    ([string]$App.ModsPageSnapshot.Exe -eq $exe) -and ([string]$App.ModsPageSnapshot.ModsDir -eq $extra)
+}
+
 function Update-ModsPrereqBanner($App) {
     $e = $App.El
-    $st = Get-ModPrerequisitesStatus ([string]$App.Settings.Exe)
+    if (Test-UiModsLive $App) {
+        if (-not [bool]$App.ModsPageApply -and -not (Test-ModsPageSnapshotReady $App)) {
+            if (Get-Command -Name Start-UiModsPageLoad -CommandType Function -ErrorAction SilentlyContinue) { Start-UiModsPageLoad $App }
+            return
+        }
+        if (Test-ModsPageSnapshotReady $App) { $st = $App.ModsPageSnapshot.Prereq }
+        else { $st = Get-ModPrerequisitesStatus ([string]$App.Settings.Exe) }
+    } else {
+        $st = Get-ModPrerequisitesStatus ([string]$App.Settings.Exe)
+    }
     if ($e.ContainsKey("ModsViseStatus")) {
         $e.ModsViseStatus.Text = if ($st.ViseInstalled) { "VISE: Ready" } elseif ($st.ProxyConflict) { "VISE: Conflict" } else { "VISE: Not installed" }
         $e.ModsViseStatus.Foreground = Get-UiBrush $App $(if ($st.ViseInstalled) { "Ok" } elseif ($st.ProxyConflict) { "Bad" } else { "Muted" })
@@ -2328,18 +2374,47 @@ function Complete-UiPrereqInstall($App, $Result, [string]$ErrorText) {
         [void](Show-RebarDialog -Owner $App.Window -Title "Install Failed" -Kind "warn" -Message $ErrorText)
         return
     }
-    if ($null -ne $App.Settings) { Sync-RebarManagedMods ([string]$App.Settings.Exe) }
+    Request-UiModsSync $App
     Update-ModsPrereqBanner $App
-    Update-ModsView $App
+    Update-ModsView $App -SkipSync -Force
     Set-Status $App "Mod loader installed and ready." "ok"
 }
 
 # ---------------------------------------------------------------- INI Editor UI Handlers (Visual + Raw)
 
-function Update-ModsIniPicker($App) {
+function Get-ModsIniListSignature($Inis) {
+    $bits = foreach ($ini in @($Inis)) {
+        $ticks = 0
+        try { $ticks = ([IO.File]::GetLastWriteTimeUtc([string]$ini.Path)).Ticks } catch { }
+        "{0}|{1}" -f [string]$ini.Path, $ticks
+    }
+    (@($bits) -join ";")
+}
+
+function Update-ModsIniPicker($App, [switch]$Force) {
     $e = $App.El
     if (-not $e.ContainsKey("ModsIniPicker")) { return }
-    $inis = @(Get-ModIniFiles ([string]$App.Settings.Exe) ([string]$App.Settings.ModsDir))
+    if (Test-UiModsLive $App) {
+        if (-not [bool]$App.ModsPageApply) {
+            if ($Force) { $App.ModsPageSnapshotStale = $true }
+            if (-not (Test-ModsPageSnapshotReady $App)) {
+                if (Get-Command -Name Start-UiModsPageLoad -CommandType Function -ErrorAction SilentlyContinue) { Start-UiModsPageLoad $App -Force:$Force }
+                return
+            }
+        }
+        if (Test-ModsPageSnapshotReady $App) { $inis = @($App.ModsPageSnapshot.Inis) }
+        else { $inis = @(Get-ModIniFiles ([string]$App.Settings.Exe) ([string]$App.Settings.ModsDir)) }
+    } else {
+        $inis = @(Get-ModIniFiles ([string]$App.Settings.Exe) ([string]$App.Settings.ModsDir))
+    }
+    $sig = Get-ModsIniListSignature $inis
+    if (-not $Force -and $App.ContainsKey("ModsIniListSig") -and [string]$App.ModsIniListSig -eq $sig -and $e.ModsIniPicker.Items.Count -gt 0) {
+        if (Get-Command -Name Test-ModsEditorDirty -CommandType Function -ErrorAction SilentlyContinue) {
+            if (Test-ModsEditorDirty $App) { return }
+        }
+        return
+    }
+    $App.ModsIniListSig = $sig
     $prev = [string]$App.ModsIniCurrentPath
     $wasLoading = $App.Loading
     $App.Loading = $true
@@ -2570,11 +2645,11 @@ function Invoke-UiModsIniSave($App, $Control, $Info) {
             [string]$App.El.ModsIniEditor.Text
         }
         [void](Save-ModIniFile $p $text ([string]$App.Settings.Exe))
-        try { Sync-RebarManagedMods ([string]$App.Settings.Exe) } catch { }
+        Request-UiModsSync $App
         $App.ModsIniOriginalText = $text
         if ($App.El.ContainsKey("ModsIniEditor")) { $App.El.ModsIniEditor.Text = $text }
-        Update-ModsIniPicker $App
-        Update-ModsView $App -SkipSync
+        Update-ModsIniPicker $App -Force
+        Update-ModsView $App -SkipSync -Force
         Update-ModsPrereqBanner $App
         Set-Status $App "Config saved." "ok"
     } catch {
@@ -2615,8 +2690,9 @@ function Invoke-UiModsInstallLocal($App, $Control, $Info) {
     $name = [IO.Path]::GetFileNameWithoutExtension($dlg.FileName)
     try {
         $res = Install-ModArchiveOrFile $dlg.FileName $target $name $name "local" "local" $false "" $false
-        Update-ModsView $App
-        Update-ModsIniPicker $App
+        Request-UiModsSync $App
+        Update-ModsView $App -SkipSync -Force
+        Update-ModsIniPicker $App -Force
         Update-ModsCatalogList $App
         Set-Status $App "Installed $(Get-RebarFriendlyName ([string]$res.Name))." "ok"
     } catch {
@@ -2652,12 +2728,14 @@ function Start-UiModsCatalogLoad($App, [switch]$Force, [switch]$Prefetch) {
 }
 
 function Request-ModsCatalogPrerender($App) {
-    # The catalog arrived while the user is not on the Catalog tab (it was prefetched when the Mods page
-    # opened): build its cards in the background, when the UI is idle, so the tab opens already full.
+    # Keep the catalog data ready, and build the cards only while the Catalog tab is on screen.
+    # Building them in the background interrupts Installed and the rest of the window.
     if ([bool]$App.Headless -or $null -eq $App.Root) { return }
+    if ([string]$App.Page -ne "Mods" -or [string]$App.ModsSubTab -ne "Catalog") { return }
     $App.Root.Dispatcher.BeginInvoke([System.Windows.Threading.DispatcherPriority]::ApplicationIdle, [Action]{
         $a = Get-RebarApp
         if ($null -eq $a -or [bool]$a.ModsCatalogLoading -or [bool]$a.ModsCatalogFresh) { return }
+        if ([string]$a.Page -ne "Mods" -or [string]$a.ModsSubTab -ne "Catalog") { return }
         Update-ModsCatalogList $a
     }) | Out-Null
 }
@@ -2674,7 +2752,10 @@ function Complete-UiModsCatalogLoad($App, $Result, [string]$ErrorText) {
         $App.UnifiedModsCatalog = $Result
     }
     if ($watching -or [bool]$App.Headless) { Update-ModsCatalogList $App } else { Request-ModsCatalogPrerender $App }
-    if (-not [bool]$App.Headless -and [string]$App.Page -eq "Mods") {
+    if (-not [bool]$App.Headless -and [string]$App.Page -eq "Mods" -and -not [bool]$App.ModsUpdateSawCatalog) {
+        # The first check can run before the catalog arrives, so catalog mods have no update source yet.
+        # Check once more after the catalog is in. Later catalog refreshes leave a finished check alone.
+        $App.ModsUpdateSawCatalog = $true
         $App.ModsUpdateChecked = $false
         Start-UiModsUpdateCheck $App -Force
     }
@@ -3014,10 +3095,10 @@ function Complete-UiCatalogModInstall($App, $Result, [string]$ErrorText) {
         }
         return
     }
-    if ($null -ne $App.Settings) { Sync-RebarManagedMods ([string]$App.Settings.Exe) }
+    Request-UiModsSync $App
     Update-ModsPrereqBanner $App
-    Update-ModsView $App
-    Update-ModsIniPicker $App
+    Update-ModsView $App -SkipSync -Force
+    Update-ModsIniPicker $App -Force
     Update-ModsCatalogList $App
     if ([string]$Result.Mod.Id -eq "gta-vi-rich-presence") {
         Stop-RebarDiscordPresence
@@ -3031,9 +3112,10 @@ function Complete-UiCatalogModInstall($App, $Result, [string]$ErrorText) {
 function Invoke-UiCatalogModRemove($App, $Control, $Info) {
     $id = [string]$Control.Tag
     $n = Uninstall-ManagedMod $id ([string]$App.Settings.Exe) ([string]$App.Folders.DataDir)
+    Request-UiModsSync $App
     Update-ModsPrereqBanner $App
-    Update-ModsView $App
-    Update-ModsIniPicker $App
+    Update-ModsView $App -SkipSync -Force
+    Update-ModsIniPicker $App -Force
     Update-ModsCatalogList $App
     Set-Status $App "Mod removed." "ok"
 }
@@ -3064,9 +3146,10 @@ function Invoke-UiInstalledModRemoveFile($App, $Control, $Info) {
         } elseif ([IO.File]::Exists($filePath)) {
             [IO.File]::Delete($filePath)
         }
+        Request-UiModsSync $App
         Update-ModsPrereqBanner $App
-        Update-ModsView $App
-        Update-ModsIniPicker $App
+        Update-ModsView $App -SkipSync -Force
+        Update-ModsIniPicker $App -Force
         Update-ModsCatalogList $App
         Update-SocialAndStorageUi $App
         Set-Status $App "Removed $displayName." "ok"

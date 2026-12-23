@@ -2381,13 +2381,28 @@ function Get-RebarLibFunctions([string]$AppRoot) {
         })
 }
 
+function Get-RebarJobSessionState([string]$AppRoot) {
+    # Serializing every lib function is slow. Do it once, then each job reuses that session state.
+    if (-not (Get-Variable -Name RebarJobSessionState -Scope Script -ErrorAction SilentlyContinue)) {
+        $script:RebarJobSessionState = $null
+        $script:RebarJobSessionRoot = ""
+    }
+    if ($null -ne $script:RebarJobSessionState -and [string]$script:RebarJobSessionRoot -eq $AppRoot) {
+        return $script:RebarJobSessionState
+    }
+    $iss = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
+    foreach ($fn in Get-RebarLibFunctions $AppRoot) {
+        $iss.Commands.Add((New-Object System.Management.Automation.Runspaces.SessionStateFunctionEntry $fn.Name, $fn.ScriptBlock.ToString()))
+    }
+    $script:RebarJobSessionState = $iss
+    $script:RebarJobSessionRoot = $AppRoot
+    $iss
+}
+
 function Start-UiJob($App, [string]$Name, [string]$Script, [object[]]$Arguments, [string]$OnDone) {
     # Runs $Script (text with a param block) in its own runspace with the lib functions loaded.
     # Update-UiJobs calls $OnDone ($App, $Output, $ErrorText) on the UI thread when it ends.
-    $iss = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
-    foreach ($fn in Get-RebarLibFunctions $App.AppRoot) {
-        $iss.Commands.Add((New-Object System.Management.Automation.Runspaces.SessionStateFunctionEntry $fn.Name, $fn.ScriptBlock.ToString()))
-    }
+    $iss = Get-RebarJobSessionState ([string]$App.AppRoot)
     $runspace = [runspacefactory]::CreateRunspace($iss)
     $runspace.Open()
     $ps = [powershell]::Create()
@@ -2533,7 +2548,7 @@ function New-RebarWindow {
         Elevated = $null; ContainmentLog = ""; ContainmentCommand = ""; Jobs = (New-Object System.Collections.Generic.List[object])
         Loading = $false; FolderBoxPaths = @{}; Page = ""; PageBusy = $false; PageBusySince = $null; PagePending = ""; PageDataPending = ""; PageNavSync = $false
         PageLoadName = ""; PageLoadSteps = @(); PageLoadIndex = 0; PageLoadBusy = $false; PageLoadScheduled = $false; PageLoadState = @{}; PageLoadTimer = $null
-        PhotosLoading = $false; ModsPageSyncing = $false; RelNotesFill = $null; AmbientStarted = $false; AmbientPrepared = $false; AmbientHeld = $null; HeldAnimations = $null; PlayBackgroundSet = $false; BootSlice = 0
+        PhotosLoading = $false; ModsPageSyncing = $false; ModsSyncAgain = $false; RelNotesFill = $null; AmbientStarted = $false; AmbientPrepared = $false; AmbientHeld = $null; HeldAnimations = $null; PlayBackgroundSet = $false; BootSlice = 0
         ShowingError = $false; SwitchTable = $null
         DialogQueue = (New-Object System.Collections.Generic.List[object]); DialogBusy = $false
         BootStatusPending = $false; StartupUiPending = $false
@@ -2562,6 +2577,7 @@ function New-RebarWindow {
         ModsCatalogSource = "all"; ModsCatalogCategory = "all"; ModsCatalogLimit = 80
         ModsIniMode = "visual"; ModsIniCurrentPath = ""; ModsIniOriginalText = ""; ModsIniControls = @()
         ModsUpdateMap = @{}; ModsUpdateChecking = $false; ModsUpdateChecked = $false; ModsUpdateTargets = @()
+        ModsPageSnapshot = $null; ModsPageLoading = $false; ModsPageLoadAgain = $false; ModsPageSnapshotStale = $false; ModsPageApply = $false
         ModsOpenConfigKey = ""; ModsCardIniPath = ""; ModsCardIniMode = "visual"; ModsCardIniOriginal = ""; ModsCardIniRawText = ""
         ModsCardIniControls = @(); ModsCardIniStructure = $null; ModsCardIniBox = $null
         DownloadsWatch = $null
@@ -3526,7 +3542,7 @@ function Invoke-UiBootSlice($App) {
             1 {
                 Update-D3d12Status $App
                 Update-RuntimeSdkStatus $App
-
+                try { [void](Get-RebarJobSessionState ([string]$App.AppRoot)) } catch { }
             }
             2 { Start-UiModsSync $App }
             3 {
@@ -3588,20 +3604,29 @@ function Start-UiModsSync($App) {
         try { Sync-RebarManagedMods $exe } catch { }
         return
     }
-    if ([bool]$App.ModsPageSyncing) { return }
-    if ($null -ne $App.Jobs -and @($App.Jobs.ToArray() | Where-Object { [string]$_.Name -like "install-*" }).Count -gt 0) { return }
+    if ([bool]$App.ModsPageSyncing) { $App.ModsSyncAgain = $true; return }
+    if ($null -ne $App.Jobs -and @($App.Jobs.ToArray() | Where-Object { [string]$_.Name -like "install-*" }).Count -gt 0) { $App.ModsSyncAgain = $true; return }
     $App.ModsPageSyncing = $true
+    $App.ModsSyncAgain = $false
     [void](Start-UiJob $App "mods-sync" 'param($exePath) try { Sync-RebarManagedMods $exePath } catch { }; [pscustomobject]@{ Ok = $true }' @($exe) "Complete-UiModsSyncJob")
+}
+
+function Request-UiModsSync($App) {
+    if ($null -eq $App -or $null -eq $App.Settings) { return }
+    Start-UiModsSync $App
 }
 
 function Complete-UiModsSyncJob($App, $Result, [string]$ErrorText) {
     $App.ModsPageSyncing = $false
+    if ($null -ne $App -and $App.ContainsKey("ModsSyncAgain") -and [bool]$App.ModsSyncAgain) {
+        $App.ModsSyncAgain = $false
+        Start-UiModsSync $App
+    }
     if ($null -eq $App -or [string]$App.Page -ne "Mods") { return }
     try {
-        Update-ModsView $App -SkipSync
-        Update-ModsPrereqBanner $App
-        Update-ModsIniPicker $App
-        Start-UiModsUpdateCheck $App
+        $App.ModsPageSnapshotStale = $true
+        Start-UiModsPageLoad $App -Force
+        if (-not [bool]$App.ModsUpdateChecked -and -not [bool]$App.ModsUpdateChecking) { Start-UiModsUpdateCheck $App }
     } catch { }
 }
 
@@ -3826,6 +3851,7 @@ function Invoke-PageLoadStep($App, [string]$Name, [string]$Step) {
         "mods-banner" {
             $sub = if ($App.ContainsKey("ModsSubTab") -and [string]$App["ModsSubTab"] -ne "") { [string]$App["ModsSubTab"] } else { "Installed" }
             if ($live) {
+                Start-UiModsPageLoad $App
                 Show-ModsSubTab $App $sub -SkipSync -Part Banner
             } else {
                 Update-ModsView $App
@@ -3833,7 +3859,7 @@ function Invoke-PageLoadStep($App, [string]$Name, [string]$Step) {
             }
         }
         "mods-view" {
-            # The file sync runs in the background (mods-sync); rows show at once.
+            # Rows, the update check, and the file sync all stay off the UI thread.
             if ($live) {
                 Show-ModsSubTab $App "Installed" -SkipSync -Part View
                 Start-UiModsUpdateCheck $App
@@ -7607,20 +7633,91 @@ function Get-ModsFolders($App) {
     $base
 }
 
-function Update-ModsView($App, [switch]$SkipSync) {
+function Get-ModsViewSignature($App, $Entries, [bool]$NoMods, [string]$ExtraDir, [string]$OpenKey) {
+    $parts = New-Object System.Collections.Generic.List[string]
+    $parts.Add([string]$App.Settings.Exe)
+    $parts.Add($ExtraDir)
+    $parts.Add($(if ($NoMods) { "1" } else { "0" }))
+    $parts.Add($OpenKey)
+    $parts.Add($(if ($App.ContainsKey("ModsCardIniPath")) { [string]$App.ModsCardIniPath } else { "" }))
+    $parts.Add($(if ($App.ContainsKey("ModsCardIniMode")) { [string]$App.ModsCardIniMode } else { "" }))
+    $parts.Add($(if ($App.ContainsKey("ModsUpdateChecking") -and [bool]$App.ModsUpdateChecking) { "1" } else { "0" }))
+    foreach ($m in @($Entries)) {
+        $cfg = ""
+        if ($null -ne $m.PSObject.Properties["ConfigPaths"]) { $cfg = (@($m.ConfigPaths) -join ",") }
+        $parts.Add(("{0}|{1}|{2}|{3}|{4}|{5}|{6}" -f [string]$m.Kind, [string]$m.Id, [string]$m.Name, [string]$m.Version, [bool]$m.Enabled, [string]$m.Path, $cfg))
+    }
+    if ($App.ContainsKey("ModsUpdateMap") -and $null -ne $App.ModsUpdateMap) {
+        foreach ($key in @($App.ModsUpdateMap.Keys | Sort-Object)) {
+            $row = $App.ModsUpdateMap[$key]
+            $parts.Add(("{0}|{1}|{2}|{3}" -f $key, [bool]$row.HasUpdate, [string]$row.Latest, [string]$row.Error))
+        }
+    }
+    ($parts -join "`n")
+}
+
+function Test-ModsEditorDirty($App) {
+    if ($App.ContainsKey("ModsOpenConfigKey") -and [string]$App.ModsOpenConfigKey -ne "") {
+        try {
+            $now = Read-InstalledModCardIniText $App
+            if ($null -ne $now -and [string]$now -ne [string]$App.ModsCardIniOriginal) { return $true }
+        } catch { }
+    }
+    if ($App.El.ContainsKey("ModsIniEditor") -and [string]$App.ModsIniCurrentPath -ne "") {
+        $text = if ([string]$App.ModsIniMode -eq "visual") {
+            try { [string](Read-ModsIniVisualText $App) } catch { [string]$App.El.ModsIniEditor.Text }
+        } else { [string]$App.El.ModsIniEditor.Text }
+        if ($text -ne "" -and $text -ne [string]$App.ModsIniOriginalText) { return $true }
+    }
+    $false
+}
+
+function Update-ModsView($App, [switch]$SkipSync, [switch]$Force) {
     if (-not $App.El.ContainsKey("ModsRows")) { return }
-    # Installed mods may have changed: the catalog cards (Install / Installed) are rebuilt before they are shown.
-    $App.ModsCatalogFresh = $false
+    $live = -not ([bool]$App.Headless -or $null -eq $App.Root)
+    # A live window syncs files in the background. Doing that copy on the UI thread freezes the page.
     $installBusy = $false
     if ($null -ne $App.Jobs) {
         $installBusy = @($App.Jobs.ToArray() | Where-Object { [string]$_.Name -like "install-*" }).Count -gt 0
     }
-    if (-not $SkipSync -and -not $installBusy) { try { Sync-RebarManagedMods ([string]$App.Settings.Exe) } catch { } }
-    $folders = @(Get-ModsFolders $App)
-    $entries = @(Get-InstalledModsPageEntries $App)
+    if (-not $live -and -not $SkipSync -and -not $installBusy) { try { Sync-RebarManagedMods ([string]$App.Settings.Exe) } catch { } }
+    if ($live) {
+        if (-not [bool]$App.ModsPageApply) {
+            if ($Force) { $App.ModsPageSnapshotStale = $true }
+            if (-not (Test-ModsPageSnapshotReady $App)) {
+                Start-UiModsPageLoad $App -Force:$Force
+                if ($App.El.ModsRows.Children.Count -eq 0) {
+                    $wait = New-Object System.Windows.Controls.TextBlock
+                    $wait.Text = "Loading installed mods..."
+                    $wait.FontSize = 11.5
+                    $wait.Foreground = Get-UiBrush $App "Muted"
+                    [void]$App.El.ModsRows.Children.Add($wait)
+                }
+                return
+            }
+        }
+        if (Test-ModsPageSnapshotReady $App) {
+            $folders = @($App.ModsPageSnapshot.Folders)
+            $entries = @($App.ModsPageSnapshot.Entries)
+        } else {
+            $folders = @(Get-ModsFolders $App)
+            $entries = @(Get-InstalledModsPageEntries $App)
+        }
+    } else {
+        $folders = @(Get-ModsFolders $App)
+        $entries = @(Get-InstalledModsPageEntries $App)
+    }
     $noMods = Test-SwitchWordOn (Get-SwitchValue $App.Settings "REBAR_NO_MODS")
     $extraDir = if ($null -ne $App.Settings -and $App.Settings.Contains("ModsDir")) { [string]$App.Settings.ModsDir } else { "" }
     $openKey = if ($App.ContainsKey("ModsOpenConfigKey")) { [string]$App.ModsOpenConfigKey } else { "" }
+    $sig = Get-ModsViewSignature $App $entries $noMods $extraDir $openKey
+    $installSig = (@($entries | ForEach-Object { "{0}|{1}|{2}" -f [string]$_.Id, [string]$_.Name, [bool]$_.Enabled }) -join ";")
+    $installSame = $App.ContainsKey("ModsInstallSig") -and [string]$App.ModsInstallSig -eq $installSig
+    if (-not $Force -and $installSame -and $App.ContainsKey("ModsViewSig") -and [string]$App.ModsViewSig -eq $sig -and $App.El.ModsRows.Children.Count -gt 0) { return }
+    if (-not $Force -and (Test-ModsEditorDirty $App)) { return }
+    if (-not $App.ContainsKey("ModsInstallSig") -or [string]$App.ModsInstallSig -ne $installSig) { $App.ModsCatalogFresh = $false }
+    $App.ModsViewSig = $sig
+    $App.ModsInstallSig = $installSig
 
     $App.Loading = $true
     try {
@@ -7640,14 +7737,15 @@ function Update-ModsView($App, [switch]$SkipSync) {
                 $App.El.ModsUpdateStatus.Text = ""
             }
         }
+        $updateBusy = [bool]$App.ModsUpdateChecking
         if ($App.El.ContainsKey("ModsUpdateAll")) {
             $ready = $false
             if ($App.ContainsKey("ModsUpdateMap") -and $null -ne $App.ModsUpdateMap) {
                 $ready = @($App.ModsUpdateMap.Values | Where-Object { [bool]$_.HasUpdate }).Count -gt 0
             }
-            $App.El.ModsUpdateAll.IsEnabled = $ready -and -not ([bool]$App.ModsUpdateChecking)
+            $App.El.ModsUpdateAll.IsEnabled = $ready -and -not $updateBusy
         }
-        if ($App.El.ContainsKey("ModsCheckUpdates")) { $App.El.ModsCheckUpdates.IsEnabled = -not ([bool]$App.ModsUpdateChecking) }
+        if ($App.El.ContainsKey("ModsCheckUpdates")) { $App.El.ModsCheckUpdates.IsEnabled = -not $updateBusy }
         $App.El.ModsRows.Children.Clear()
         foreach ($m in $entries) {
             $isManaged = ([string]$m.Kind -eq "managed")
@@ -7842,18 +7940,19 @@ function Invoke-UiModToggled($App, $Control, $Info) {
     if ($App.Loading) { return }
     $tag = $Control.Tag
     $want = [bool]$Control.IsChecked
+    $live = -not ([bool]$App.Headless -or $null -eq $App.Root)
     try {
         if ($tag -is [string]) {
-            [void](Set-InstalledFileModEnabled $App ([string]$tag) $want)
+            [void](Set-InstalledFileModEnabled $App ([string]$tag) $want -SkipSync:$live)
             $leaf = [IO.Path]::GetFileName([string]$tag)
             if ($want) { Set-Status $App "$(Get-RebarFriendlyName $leaf) is on for the next launch." "ok" }
             else { Set-Status $App "$(Get-RebarFriendlyName $leaf) is off. It stays installed." "ok" }
         } elseif ([string]$tag.Kind -eq "managed") {
-            [void](Set-ManagedModEnabled ([string]$tag.Id) $want ([string]$App.Settings.Exe))
+            [void](Set-ManagedModEnabled ([string]$tag.Id) $want ([string]$App.Settings.Exe) -SkipSync:$live)
             if ($want) { Set-Status $App "$($tag.Name) is on for the next launch." "ok" }
             else { Set-Status $App "$($tag.Name) is off. It stays installed." "ok" }
         } else {
-            [void](Set-InstalledFileModEnabled $App ([string]$tag.Path) $want)
+            [void](Set-InstalledFileModEnabled $App ([string]$tag.Path) $want -SkipSync:$live)
             $leaf = [IO.Path]::GetFileName([string]$tag.Path)
             if ($want) { Set-Status $App "$(Get-RebarFriendlyName $leaf) is on for the next launch." "ok" }
             else { Set-Status $App "$(Get-RebarFriendlyName $leaf) is off. It stays installed." "ok" }
@@ -7861,7 +7960,8 @@ function Invoke-UiModToggled($App, $Control, $Info) {
     } catch {
         Set-Status $App $_.Exception.Message "warn"
     }
-    Update-ModsView $App
+    if ($live) { Start-UiModsSync $App }
+    Update-ModsView $App -SkipSync -Force
     Update-ModsPrereqBanner $App
 }
 
@@ -7883,8 +7983,10 @@ function Invoke-UiInstalledModConfigPicked($App, $Control, $Info) {
     if ($App.Loading) { return }
     $sel = $Control.SelectedItem
     if ($null -eq $sel) { return }
-    $App.ModsCardIniPath = [string]$sel.Tag
-    Update-ModsView $App -SkipSync
+    $path = [string]$sel.Tag
+    if ($path -eq "" -or $path -ieq [string]$App.ModsCardIniPath) { return }
+    $App.ModsCardIniPath = $path
+    Update-ModsView $App -SkipSync -Force
 }
 
 function Invoke-UiInstalledModConfigMode($App, $Control, $Info) {
@@ -7906,10 +8008,10 @@ function Invoke-UiInstalledModConfigSave($App, $Control, $Info) {
         }
         $text = Read-InstalledModCardIniText $App
         [void](Save-ModIniFile $p $text ([string]$App.Settings.Exe))
-        try { Sync-RebarManagedMods ([string]$App.Settings.Exe) } catch { }
+        Request-UiModsSync $App
         $App.ModsCardIniOriginal = $text
-        Update-ModsIniPicker $App
-        Update-ModsView $App -SkipSync
+        Update-ModsIniPicker $App -Force
+        Update-ModsView $App -SkipSync -Force
         Update-ModsPrereqBanner $App
         Set-Status $App "Config saved." "ok"
     } catch {
@@ -7923,50 +8025,93 @@ function Invoke-UiInstalledModConfigRevert($App, $Control, $Info) {
     Set-Status $App "Reverted unsaved changes." "info"
 }
 
+function Start-UiModsPageLoad($App, [switch]$Force) {
+    if ([bool]$App.Headless -or $null -eq $App.Root) { return }
+    if ([bool]$App.ModsPageLoading) {
+        if ($Force) { $App.ModsPageLoadAgain = $true }
+        return
+    }
+    if (-not $Force -and (Test-ModsPageSnapshotReady $App)) { return }
+    $App.ModsPageLoading = $true
+    $App.ModsPageLoadAgain = $false
+    $exe = [string]$App.Settings.Exe
+    $modsDir = if ($null -ne $App.Settings -and $App.Settings.Contains("ModsDir")) { [string]$App.Settings.ModsDir } else { "" }
+    $script = @'
+param($Exe, $ModsDir)
+Get-ModsPageSnapshot $Exe $ModsDir
+'@
+    [void](Start-UiJob $App "mods-page" $script @($exe, $modsDir) "Complete-UiModsPageLoad")
+}
+
+function Complete-UiModsPageLoad($App, $Result, [string]$ErrorText) {
+    $App.ModsPageLoading = $false
+    if ($ErrorText -eq "" -and $null -ne $Result) {
+        $App.ModsPageSnapshot = $Result
+        $App.ModsPageSnapshotStale = $false
+    }
+    if ([bool]$App.ModsPageLoadAgain) {
+        $App.ModsPageLoadAgain = $false
+        $App.ModsPageSnapshotStale = $true
+        Start-UiModsPageLoad $App -Force
+        return
+    }
+    if ([string]$App.Page -ne "Mods") { return }
+    $App.ModsPageApply = $true
+    try {
+        Update-ModsPrereqBanner $App
+        Update-ModsView $App -SkipSync
+        Update-ModsIniPicker $App
+    } catch { }
+    finally { $App.ModsPageApply = $false }
+}
+
 function Start-UiModsUpdateCheck($App, [switch]$Force) {
     if ([bool]$App.Headless -or $null -eq $App.Root) { return }
     if ([bool]$App.ModsUpdateChecking) { return }
     if (-not $Force -and [bool]$App.ModsUpdateChecked) { return }
-    $targets = @(Get-InstalledModUpdateTargets $App)
-    $App.ModsUpdateTargets = $targets
-    if ($targets.Count -eq 0) {
-        $App.ModsUpdateChecked = $true
-        $App.ModsUpdateMap = @{}
-        if ($App.El.ContainsKey("ModsUpdateStatus")) { $App.El.ModsUpdateStatus.Text = Get-ModsUpdateSummary @() $false }
-        return
-    }
     $App.ModsUpdateChecking = $true
     if ($App.El.ContainsKey("ModsUpdateStatus")) { $App.El.ModsUpdateStatus.Text = Get-ModsUpdateSummary @() $true }
     if ($App.El.ContainsKey("ModsCheckUpdates")) { $App.El.ModsCheckUpdates.IsEnabled = $false }
+    if ($App.El.ContainsKey("ModsUpdateAll")) { $App.El.ModsUpdateAll.IsEnabled = $false }
+    $exe = [string]$App.Settings.Exe
+    $modsDir = if ($null -ne $App.Settings -and $App.Settings.Contains("ModsDir")) { [string]$App.Settings.ModsDir } else { "" }
+    $catalog = $App.UnifiedModsCatalog
     $script = @'
-param($Targets)
-Invoke-InstalledModUpdateCheck $Targets
+param($Exe, $ModsDir, $Catalog)
+$scan = @{ Settings = @{ Exe = $Exe; ModsDir = $ModsDir }; UnifiedModsCatalog = $Catalog }
+$targets = @(Get-InstalledModUpdateTargets $scan)
+$rows = @()
+if ($targets.Count -gt 0) { $rows = @(Invoke-InstalledModUpdateCheck $targets) }
+[pscustomobject]@{ Rows = $rows; Targets = $targets }
 '@
-    $jobArgs = New-Object object[] 1
-    $jobArgs[0] = $targets
-    [void](Start-UiJob $App "mods-update-check" $script $jobArgs "Complete-UiModsUpdateCheck")
+    [void](Start-UiJob $App "mods-update-check" $script @($exe, $modsDir, $catalog) "Complete-UiModsUpdateCheck")
 }
-
 function Complete-UiModsUpdateCheck($App, $Result, [string]$ErrorText) {
     $App.ModsUpdateChecking = $false
     $App.ModsUpdateChecked = $true
     $map = @{}
-    if ($ErrorText -eq "") {
-        foreach ($row in @($Result)) {
+    $rows = @()
+    if ($ErrorText -eq "" -and $null -ne $Result) {
+        if ($null -ne $Result.PSObject.Properties["Targets"]) { $App.ModsUpdateTargets = @($Result.Targets) }
+        if ($null -ne $Result.PSObject.Properties["Rows"]) { $rows = @($Result.Rows) }
+        foreach ($row in $rows) {
             if ($null -eq $row -or [string]$row.Id -eq "") { continue }
             $map[([string]$row.Id).ToLowerInvariant()] = $row
         }
     }
     $App.ModsUpdateMap = $map
-    if ([string]$App.Page -eq "Mods") {
-        try { Update-ModsView $App -SkipSync } catch { }
+    if ([string]$App.Page -eq "Mods" -and (Test-ModsPageSnapshotReady $App)) {
+        try {
+            $App.ModsPageApply = $true
+            Update-ModsView $App -SkipSync
+        } catch { }
+        finally { $App.ModsPageApply = $false }
     }
     if ($ErrorText -ne "") { Set-Status $App "Could not check mod updates: $ErrorText" "warn" }
     elseif ([string]$App.Page -eq "Mods" -and [string]$App.ModsSubTab -eq "Installed") {
         Set-Status $App (Get-ModsUpdateSummary @($map.Values) $false) "ok"
     }
 }
-
 function Invoke-UiModsCheckUpdates($App, $Control, $Info) {
     $App.ModsUpdateChecked = $false
     Start-UiModsUpdateCheck $App -Force
@@ -7977,8 +8122,6 @@ function Get-UiInstalledModUpdateTarget($App, [string]$Id) {
     foreach ($t in @($App.ModsUpdateTargets)) {
         if ([string]$t.Id -ieq $Id) { return $t }
     }
-    $fresh = @(Get-InstalledModUpdateTargets $App | Where-Object { [string]$_.Id -ieq $Id })
-    if ($fresh.Count -gt 0) { return $fresh[0] }
     $null
 }
 
@@ -8006,10 +8149,10 @@ function Complete-UiInstalledModUpdates($App, $Result, [string]$ErrorText) {
         Set-Status $App "Mod update failed: $ErrorText" "bad"
         return
     }
-    if ($null -ne $App.Settings) { try { Sync-RebarManagedMods ([string]$App.Settings.Exe) } catch { } }
+    Request-UiModsSync $App
     Update-ModsPrereqBanner $App
-    Update-ModsView $App
-    Update-ModsIniPicker $App
+    Update-ModsView $App -SkipSync -Force
+    Update-ModsIniPicker $App -Force
     Update-ModsCatalogList $App
     $App.ModsUpdateChecked = $false
     Start-UiModsUpdateCheck $App -Force
@@ -8049,9 +8192,10 @@ function Invoke-UiModsUpdateAll($App, $Control, $Info) {
 }
 
 function Invoke-UiModsRefresh($App, $Control, $Info) {
-    Update-ModsView $App
+    if (-not [bool]$App.Headless -and $null -ne $App.Root) { Start-UiModsSync $App }
+    Update-ModsView $App -SkipSync:(-not ([bool]$App.Headless -or $null -eq $App.Root)) -Force
     Update-ModsPrereqBanner $App
-    Update-ModsIniPicker $App
+    Update-ModsIniPicker $App -Force
     $App.ModsUpdateChecked = $false
     Start-UiModsUpdateCheck $App -Force
     Set-Status $App "Mods list refreshed." "ok"
@@ -8062,7 +8206,7 @@ function Invoke-UiModsDisableAll($App, $Control, $Info) {
     $on = [bool]$Control.IsChecked
     Set-SwitchValue $App.Settings "REBAR_NO_MODS" $(if ($on) { "1" } else { "0" })
     Save-RebarSettings $App.Settings (Get-RebarPaths $App.Folders).SettingsPath
-    Update-ModsView $App
+    Update-ModsView $App -SkipSync
     Set-Status $App $(if ($on) { "Mods disabled for the next launch." } else { "Mods enabled again." }) "ok"
 }
 
@@ -8085,14 +8229,16 @@ function Invoke-UiModsExtraDirBrowse($App, $Control, $Info) {
     if ($chosen -eq "") { return }
     $App.Settings.ModsDir = $chosen
     Save-RebarSettings $App.Settings (Get-RebarPaths $App.Folders).SettingsPath
-    Update-ModsView $App
+    Request-UiModsSync $App
+    Update-ModsView $App -SkipSync -Force
     Set-Status $App "Extra mods folder updated." "ok"
 }
 
 function Invoke-UiModsExtraDirClear($App, $Control, $Info) {
     $App.Settings.ModsDir = ""
     Save-RebarSettings $App.Settings (Get-RebarPaths $App.Folders).SettingsPath
-    Update-ModsView $App
+    Request-UiModsSync $App
+    Update-ModsView $App -SkipSync -Force
     Set-Status $App "Extra mods folder cleared." "ok"
 }
 

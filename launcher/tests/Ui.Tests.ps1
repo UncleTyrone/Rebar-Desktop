@@ -1069,6 +1069,9 @@ Assert-True ($pageNames -contains "VISE Plugin Loader") "Installed Mods lists VI
 Assert-False ($pageNames -contains "vise-menu.asi") "Installed Mods does not list VISE's own plugin files"
 Assert-True ($pageNames -contains "community-hook.asi") "a user plugin still appears in Installed Mods"
 Assert-Equal $pageMods.Count $e.ModsRows.Children.Count "and the Mods page draws one row for each installed mod"
+$modsRowBefore = $e.ModsRows.Children[0]
+Update-ModsView $app -SkipSync
+Assert-True ([object]::ReferenceEquals($modsRowBefore, $e.ModsRows.Children[0])) "a second Mods refresh with no file change leaves the rows in place"
 $hookEntry = @($pageMods | Where-Object { [string]$_.Name -eq "community-hook.asi" }) | Select-Object -First 1
 Assert-True (@($hookEntry.ConfigPaths).Count -ge 1) "the plugin row carries its own config file"
 $viseEntry = @($pageMods | Where-Object { [string]$_.Id -eq "vise" }) | Select-Object -First 1
@@ -1594,6 +1597,11 @@ foreach ($case in @(@("1.0.0", $false), @((Get-RebarVersion), $false))) {
         $cardsBefore = $regApp.El.ModsCatalogRows.Children[0]
         Show-ModsSubTab $regApp "Catalog"
         Assert-True ([object]::ReferenceEquals($cardsBefore, $regApp.El.ModsCatalogRows.Children[0])) "opening a catalog that is already built does not rebuild its cards"
+        $catalogCard = $regApp.El.ModsCatalogRows.Children[0]
+        Update-ModsView $regApp -SkipSync
+        Assert-True ([bool]$regApp.ModsCatalogFresh) "redrawing Mods with no installed-mod change leaves the catalog cards alone"
+        Assert-True ([object]::ReferenceEquals($catalogCard, $regApp.El.ModsCatalogRows.Children[0])) "and does not rebuild those cards"
+        $regApp.ModsInstallSig = "changed"
         Update-ModsView $regApp -SkipSync
         Assert-False ([bool]$regApp.ModsCatalogFresh) "a change to the installed mods makes the cards be rebuilt before they show"
         Show-ModsSubTab $regApp "Catalog"

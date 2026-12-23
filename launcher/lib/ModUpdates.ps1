@@ -114,7 +114,7 @@ function Set-ManagedModManifestEnabled([string]$Id, [bool]$Enabled) {
     } catch { }
 }
 
-function Set-ManagedModEnabled([string]$Id, [bool]$Enabled, [string]$Exe = "") {
+function Set-ManagedModEnabled([string]$Id, [bool]$Enabled, [string]$Exe = "", [switch]$SkipSync) {
     if ([string]::IsNullOrWhiteSpace($Id)) { throw "No managed mod selected." }
     foreach ($p in @(Get-ManagedModTogglePaths $Id)) {
         [void](Set-RebarModFileParked $p $Enabled)
@@ -123,7 +123,9 @@ function Set-ManagedModEnabled([string]$Id, [bool]$Enabled, [string]$Exe = "") {
     if ($Id -ieq "gta-vi-rich-presence" -and -not $Enabled) {
         Stop-GtaViRichPresenceBridge
     }
-    if ($Exe -ne "" -and [IO.File]::Exists($Exe)) {
+    if ($SkipSync) {
+        Apply-RebarDisabledMods $Exe
+    } elseif ($Exe -ne "" -and [IO.File]::Exists($Exe)) {
         Sync-RebarManagedMods $Exe
     } else {
         Apply-RebarDisabledMods $Exe
@@ -185,11 +187,11 @@ function Get-InstalledModToggleFolders($App) {
     $list.ToArray()
 }
 
-function Set-InstalledFileModEnabled($App, [string]$Path, [bool]$Enabled) {
+function Set-InstalledFileModEnabled($App, [string]$Path, [bool]$Enabled, [switch]$SkipSync) {
     $folders = @(Get-InstalledModToggleFolders $App)
     $newPath = Set-ModEnabled $folders $Path $Enabled
     $exe = Get-AppSelectedExe $App
-    if ($exe -ne "" -and [IO.File]::Exists($exe)) { try { Sync-RebarManagedMods $exe } catch { } }
+    if (-not $SkipSync -and $exe -ne "" -and [IO.File]::Exists($exe)) { try { Sync-RebarManagedMods $exe } catch { } }
     $newPath
 }
 
