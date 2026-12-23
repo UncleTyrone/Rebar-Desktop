@@ -261,6 +261,22 @@ function Get-PcSetupNvProfileCheck([bool]$IsNvidia, [string]$Exe, [int]$HeapMb) 
         -Fix "Apply NVIDIA profile" -Admin $true
 }
 
+function Get-PcSetupAdaptersCheck($Adapters) {
+    $all = @($Adapters)
+    if ($all.Count -le 1) { return $null }
+    $missing = $false
+    $parts = @($all | ForEach-Object {
+        $driver = [string]$_.Driver
+        if ([string]::IsNullOrWhiteSpace($driver)) { $missing = $true; $driver = "unknown" }
+        "{0} (driver {1})" -f $_.Name, $driver
+    })
+    $detail = $parts -join "; "
+    if ($missing) {
+        return New-PcSetupCheck -Id "adapters" -Title "Detected display adapters" -Status "warn" `
+            -Detail ("A display adapter has no driver version. {0}" -f $detail)
+    }
+    New-PcSetupCheck -Id "adapters" -Title "Detected display adapters" -Status "ok" -Detail $detail
+}
 function Get-PcSetupGpuPrefCheck([int]$AdapterCount, [string]$Exe) {
     if ($AdapterCount -lt 2) { return $null }
     $title = "GPU used by rebar.exe"
@@ -528,11 +544,8 @@ function Get-PcSetupChecks {
     $driver = if ($isNvidia) { Get-NvidiaDriverVersionFromGpu $gpu } else { $null }
     $d = Get-PcSetupDriverCheck $driver
     if ($null -ne $d) { $checks.Add($d) }
-    $allAdapters = @(Get-AllGpuAdapters)
-    if ($allAdapters.Count -gt 1) {
-        $parts = @($allAdapters | ForEach-Object { "{0} (driver {1})" -f $_.Name, $(if ($_.Driver) { $_.Driver } else { "unknown" }) })
-        $checks.Add((New-PcSetupCheck -Id "adapters" -Title "Detected display adapters" -Status "info" -Detail ($parts -join "; ")))
-    }
+    $adaptersCheck = Get-PcSetupAdaptersCheck @(Get-AllGpuAdapters)
+    if ($null -ne $adaptersCheck) { $checks.Add($adaptersCheck) }
     $p = Get-PcSetupPresetCheck $vram $console $texture
     if ($null -ne $p) { $checks.Add($p) }
     $checks.Add((Get-PcSetupPagefileCheck $ram $paging))

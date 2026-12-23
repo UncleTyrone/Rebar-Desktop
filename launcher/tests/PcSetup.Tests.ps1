@@ -16,6 +16,20 @@ Assert-equal 2048 $custom.MaxMb "custom max is the largest maximum"
 $none = Get-PcSetupPagefileState @()
 Assert-equal "none" $none.Kind "empty paging files means none"
 
+$adapterOk = Get-PcSetupAdaptersCheck @(
+    [pscustomobject]@{ Name = "NVIDIA GeForce RTX 5080"; Driver = "621.47" },
+    [pscustomobject]@{ Name = "AMD Radeon(TM) Graphics"; Driver = "32.0.21045.35002" }
+)
+Assert-equal "ok" $adapterOk.Status "display adapters with driver versions are ok"
+Assert-True ($adapterOk.Detail -match '621\.47') "the adapter card keeps the NVIDIA driver version"
+Assert-True ($adapterOk.Detail -match '32\.0\.21045\.35002') "the adapter card keeps the AMD driver version"
+$adapterMissing = Get-PcSetupAdaptersCheck @(
+    [pscustomobject]@{ Name = "NVIDIA GeForce RTX 5080"; Driver = "621.47" },
+    [pscustomobject]@{ Name = "AMD Radeon(TM) Graphics"; Driver = "" }
+)
+Assert-equal "warn" $adapterMissing.Status "a display adapter with no driver version warns"
+Assert-True ($null -eq (Get-PcSetupAdaptersCheck @([pscustomobject]@{ Name = "NVIDIA GeForce RTX 5080"; Driver = "621.47" }))) "one display adapter needs no adapter card"
+
 $okPage = Get-PcSetupPagefileCheck 32.0 @("?:\pagefile.sys")
 Assert-equal "ok" $okPage.Status "managed pagefile is ok"
 $badPage = Get-PcSetupPagefileCheck 32.0 @("C:\pagefile.sys 16 1024")
@@ -36,6 +50,10 @@ try {
     Assert-equal "GpuPreference=2;" (Get-HkcuStringValue $gpuPrefSub $gpuPrefExe) "HKCU string values keep a path with spaces"
     $gpuPrefCheck = Get-PcSetupGpuPrefCheck 2 $gpuPrefExe
     Assert-equal "ok" $gpuPrefCheck.Status "High performance GPU preference is detected for a spaced path"
+    $heapSet = Get-PcSetupNvProfileCheck $true $gpuPrefExe 2048
+    Assert-equal "ok" $heapSet.Status "a raised shader heap is ok"
+    $heapMiss = Get-PcSetupNvProfileCheck $true $gpuPrefExe -1
+    Assert-equal "info" $heapMiss.Status "a shader heap that could not be read stays unchecked"
     $gpuPrefMsg = Invoke-PcSetupFix -Id "gpupref" -Exe $gpuPrefExe
     Assert-True ($gpuPrefMsg -match 'High performance') "gpupref fix reports success with a spaced path"
 } finally {

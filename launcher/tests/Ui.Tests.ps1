@@ -1049,8 +1049,13 @@ Assert-True ($folderText.IndexOf((Get-RebarModsRoot), [StringComparison]::Ordina
 Assert-True ($folderText.IndexOf([IO.Path]::Combine($exeDirUi, "mods"), [StringComparison]::OrdinalIgnoreCase) -ge 0) "the folder beside the exe is listed"
 $plugDir = [IO.Path]::Combine($exeDirUi, "plugins")
 [void][IO.Directory]::CreateDirectory($plugDir)
-[IO.File]::WriteAllText([IO.Path]::Combine($exeDirUi, "xinput1_4.dll"), "vise")
-[IO.File]::WriteAllText([IO.Path]::Combine($exeDirUi, "vise_core.dll"), "vise")
+$visePe = New-Object byte[] 128
+$visePe[0] = 0x4D; $visePe[1] = 0x5A
+$visePe[60] = 0x40
+$visePe[64] = 0x50; $visePe[65] = 0x45; $visePe[66] = 0; $visePe[67] = 0
+$visePe[68] = 0x64; $visePe[69] = 0x86
+[IO.File]::WriteAllBytes([IO.Path]::Combine($exeDirUi, "xinput1_4.dll"), $visePe)
+[IO.File]::WriteAllBytes([IO.Path]::Combine($exeDirUi, "vise_core.dll"), $visePe)
 [IO.File]::WriteAllText([IO.Path]::Combine($plugDir, "vise-menu.asi"), "asi")
 [IO.File]::WriteAllText([IO.Path]::Combine($plugDir, "vise-menu.ini"), "Enabled=1")
 [IO.File]::WriteAllText([IO.Path]::Combine($plugDir, "community-hook.asi"), "asi")

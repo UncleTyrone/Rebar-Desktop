@@ -203,13 +203,41 @@ function Sync-RebarModClone([string]$Store, [string]$Dest, [string]$Tag, [bool]$
     $n
 }
 
+function Test-RebarViseDllFile([string]$Path) {
+    # A VISE runtime DLL has to be a real PE64 image. A short marker file beside rebar.exe
+    # stops Windows from starting the build, so nv-profile cannot read the shader heap.
+    if ([string]::IsNullOrWhiteSpace($Path) -or -not [IO.File]::Exists($Path)) { return $false }
+    $leaf = [IO.Path]::GetFileName($Path)
+    if ($leaf.EndsWith(".off", [StringComparison]::OrdinalIgnoreCase)) { $leaf = $leaf.Substring(0, $leaf.Length - 4) }
+    if ([IO.Path]::GetExtension($leaf).ToLowerInvariant() -ne ".dll") { return $true }
+    Test-Pe64Binary $Path
+}
+
+function Test-RebarViseFilePresent([string]$Path) {
+    if (Test-RebarViseDllFile $Path) { return $true }
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $false }
+    Test-RebarViseDllFile ($Path + ".off")
+}
+
+function Clear-RebarBrokenViseDlls([string]$Dir) {
+    if ([string]::IsNullOrWhiteSpace($Dir) -or -not [IO.Directory]::Exists($Dir)) { return 0 }
+    $removed = 0
+    foreach ($name in @("xinput1_4.dll", "vise_core.dll", "ViceHook.dll")) {
+        foreach ($leaf in @($name, ($name + ".off"))) {
+            $path = [IO.Path]::Combine($Dir, $leaf)
+            if (-not [IO.File]::Exists($path)) { continue }
+            if (Test-Pe64Binary $path) { continue }
+            try { [IO.File]::Delete($path); $removed++ } catch { }
+        }
+    }
+    $removed
+}
+
 function Test-RebarViseStore {
     $store = Get-RebarViseStoreDir
     $x = [IO.Path]::Combine($store, "xinput1_4.dll")
     $c = [IO.Path]::Combine($store, "vise_core.dll")
-    $xOk = [IO.File]::Exists($x) -or [IO.File]::Exists($x + ".off")
-    $cOk = [IO.File]::Exists($c) -or [IO.File]::Exists($c + ".off")
-    $xOk -and $cOk
+    (Test-RebarViseFilePresent $x) -and (Test-RebarViseFilePresent $c)
 }
 
 function Get-RebarViseRuntimeNames {
@@ -221,10 +249,13 @@ function Import-RebarModsFromExeDir([string]$ExeDir) {
     $n = 0
     $modsRoot = Get-RebarModsRoot
     $viseStore = Get-RebarViseStoreDir
-    $hasVise = ([IO.File]::Exists([IO.Path]::Combine($ExeDir, "xinput1_4.dll"))) -and ([IO.File]::Exists([IO.Path]::Combine($ExeDir, "vise_core.dll")))
+    [void](Clear-RebarBrokenViseDlls $viseStore)
+    $hasVise = (Test-RebarViseDllFile ([IO.Path]::Combine($ExeDir, "xinput1_4.dll"))) -and (Test-RebarViseDllFile ([IO.Path]::Combine($ExeDir, "vise_core.dll")))
     if ($hasVise) {
         foreach ($name in @(Get-RebarViseRuntimeNames)) {
-            if (Copy-RebarModFile ([IO.Path]::Combine($ExeDir, $name)) ([IO.Path]::Combine($viseStore, $name)) $true) { $n++ }
+            $src = [IO.Path]::Combine($ExeDir, $name)
+            if (-not (Test-RebarViseDllFile $src)) { continue }
+            if (Copy-RebarModFile $src ([IO.Path]::Combine($viseStore, $name)) $true) { $n++ }
         }
         # A build folder Rebar already clones into is kept in step by Sync-RebarManagedMods; only a folder it has
         # not cloned into yet (an older install) is read here, and only files newer than Rebar\mods' own.
@@ -372,6 +403,7 @@ function Set-RebarModFileLink([string]$Source, [string]$Dest) {
     # A VISE runtime file (xinput1_4.dll, vise_core.dll, ...) must sit beside rebar.exe for Windows to find it.
     # It is a copy of the file in Rebar\mods\vise. An older hard link is turned into a copy of its own.
     if (-not [IO.File]::Exists($Source)) { return $false }
+    if (-not (Test-RebarViseDllFile $Source)) { return $false }
     $id = Get-RebarFileIdentity $Source
     if ($id -ne "" -and [IO.File]::Exists($Dest) -and (Get-RebarFileIdentity $Dest) -eq $id) {
         try { [IO.File]::Delete($Dest) } catch { return $true }   # in use: it is the right file, leave it
@@ -424,9 +456,11 @@ function Sync-RebarManagedMods([string]$Exe = "") {
     # and do not scan the parent of a test exe: that parent is often %TEMP%.
     $isolated = [string]$env:REBAR_MODS_ROOT -ne ""
     if (-not $isolated) { [void](Import-RebarModsFromLegacyFolders) }
+    [void](Clear-RebarBrokenViseDlls (Get-RebarViseStoreDir))
     $exeDir = ""
     if ($Exe -ne "" -and [IO.File]::Exists($Exe)) {
         $exeDir = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($Exe))
+        [void](Clear-RebarBrokenViseDlls $exeDir)
         [void](Import-RebarModsFromExeDir $exeDir)
     }
     $scanRoots = New-Object System.Collections.Generic.List[string]
@@ -451,7 +485,10 @@ function Sync-RebarManagedMods([string]$Exe = "") {
         $key = $builds.ToLowerInvariant()
         if ($seenScan.ContainsKey($key)) { continue }
         $seenScan[$key] = $true
-        foreach ($dir in @([IO.Directory]::GetDirectories($builds))) { [void](Import-RebarModsFromExeDir $dir) }
+        foreach ($dir in @([IO.Directory]::GetDirectories($builds))) {
+            [void](Clear-RebarBrokenViseDlls $dir)
+            [void](Import-RebarModsFromExeDir $dir)
+        }
     }
     foreach ($man in @(Get-InstalledModManifests)) {
         $target = [string]$man.TargetDir
@@ -858,14 +895,14 @@ function Get-ModPrerequisitesStatus([string]$Exe) {
     $modsDir = Get-RebarModsRoot
     $viseStore = Get-RebarViseStoreDir
     $storeVise = Test-RebarViseStore
-    $viseXinput = if ($exeDir -ne "") { ([IO.File]::Exists([IO.Path]::Combine($exeDir, "xinput1_4.dll"))) -or ([IO.File]::Exists([IO.Path]::Combine($exeDir, "xinput1_4.dll.off"))) } else { $false }
-    $viseCore = if ($exeDir -ne "") { ([IO.File]::Exists([IO.Path]::Combine($exeDir, "vise_core.dll"))) -or ([IO.File]::Exists([IO.Path]::Combine($exeDir, "vise_core.dll.off"))) } else { $false }
+    $viseXinput = if ($exeDir -ne "") { Test-RebarViseFilePresent ([IO.Path]::Combine($exeDir, "xinput1_4.dll")) } else { $false }
+    $viseCore = if ($exeDir -ne "") { Test-RebarViseFilePresent ([IO.Path]::Combine($exeDir, "vise_core.dll")) } else { $false }
     $exeVise = $viseXinput -and $viseCore
     $viceHook = ([IO.File]::Exists([IO.Path]::Combine($modsDir, "ViceHook.dll"))) -or ([IO.File]::Exists([IO.Path]::Combine($modsDir, "ViceHook.dll.off"))) -or
         ([IO.File]::Exists([IO.Path]::Combine($viseStore, "ViceHook.dll"))) -or ([IO.File]::Exists([IO.Path]::Combine($viseStore, "ViceHook.dll.off"))) -or
         ($exeDir -ne "" -and (([IO.File]::Exists([IO.Path]::Combine($exeDir, "mods", "ViceHook.dll"))) -or ([IO.File]::Exists([IO.Path]::Combine($exeDir, "mods", "ViceHook.dll.off"))))) -or
         ($exeDir -ne "" -and (([IO.File]::Exists([IO.Path]::Combine($exeDir, "ViceHook.dll"))) -or ([IO.File]::Exists([IO.Path]::Combine($exeDir, "ViceHook.dll.off")))))
-    $proxyConflict = ($exeDir -ne "" -and [IO.File]::Exists([IO.Path]::Combine($exeDir, "xinput1_4.dll"))) -and (-not $viseCore) -and (-not $storeVise)
+    $proxyConflict = ($exeDir -ne "" -and (Test-Pe64Binary ([IO.Path]::Combine($exeDir, "xinput1_4.dll")))) -and (-not $viseCore) -and (-not $storeVise)
     $pluginsDir = Get-RebarPluginsStoreDir
     if (-not [IO.Directory]::Exists($pluginsDir) -and $exeDir -ne "") { $pluginsDir = [IO.Path]::Combine($exeDir, "plugins") }
     $scriptsDir = Get-RebarScriptsStoreDir
@@ -986,6 +1023,9 @@ function Install-VisePrerequisite([string]$ExePath) {
     if ([string]::IsNullOrWhiteSpace($ExePath) -or -not [IO.File]::Exists($ExePath)) {
         throw "Select a Rebar build first so VISE knows where to install."
     }
+    $exeDir = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($ExePath))
+    [void](Clear-RebarBrokenViseDlls $exeDir)
+    [void](Clear-RebarBrokenViseDlls (Get-RebarViseStoreDir))
     $st = Get-ModPrerequisitesStatus $ExePath
     if ($st.ViseInstalled) {
         Sync-RebarManagedMods $ExePath

@@ -2428,6 +2428,9 @@ function Get-NvHeapMb([string]$Exe) {
     # exit 3/1 = non-NVIDIA/error (-1).
     if ($Exe -eq "" -or -not [IO.File]::Exists($Exe)) { return -1 }
     try {
+        if (Get-Command -Name Clear-RebarBrokenViseDlls -CommandType Function -ErrorAction SilentlyContinue) {
+            [void](Clear-RebarBrokenViseDlls ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($Exe))))
+        }
         $r = Invoke-RebarToolCapture $Exe "nv-profile" "" 20000
         if ($r.TimedOut) { return -1 }
         if ($r.ExitCode -eq 2) { return 0 }

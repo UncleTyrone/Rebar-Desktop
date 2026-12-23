@@ -282,8 +282,8 @@ try {
     } finally { $zipOut.Dispose() }
     $sibling = [IO.Path]::Combine([IO.Path]::GetDirectoryName($tmp), "rebar-sibling-vise")
     [void][IO.Directory]::CreateDirectory($sibling)
-    [IO.File]::WriteAllText([IO.Path]::Combine($sibling, "xinput1_4.dll"), "vise")
-    [IO.File]::WriteAllText([IO.Path]::Combine($sibling, "vise_core.dll"), "vise")
+    [IO.File]::WriteAllBytes([IO.Path]::Combine($sibling, "xinput1_4.dll"), $bytes)
+    [IO.File]::WriteAllBytes([IO.Path]::Combine($sibling, "vise_core.dll"), $bytes)
     try {
         Sync-RebarManagedMods $fakeExe
         Assert-False (Test-RebarViseStore) "an isolated mods root does not import VISE from a sibling folder"
@@ -305,8 +305,8 @@ try {
     Assert-True ([bool]$afterPkg.BridgePresent -and [bool]$afterPkg.ScriptInstalled) "the package writes the bridge and the VISE script"
     Assert-False ([bool]$afterPkg.Installed) "the package alone is not installed until VISE is beside the build"
     Assert-True (@($rpcInst.Files).Count -ge 3) "the install records the files it wrote"
-    [IO.File]::WriteAllText([IO.Path]::Combine($tmp, "xinput1_4.dll"), "vise")
-    [IO.File]::WriteAllText([IO.Path]::Combine($tmp, "vise_core.dll"), "vise")
+    [IO.File]::WriteAllBytes([IO.Path]::Combine($tmp, "xinput1_4.dll"), $bytes)
+    [IO.File]::WriteAllBytes([IO.Path]::Combine($tmp, "vise_core.dll"), $bytes)
     $after = Get-GtaViRichPresenceStatus $fakeExe
     Assert-True ([bool]$after.Installed -and [bool]$after.ScriptInstalled -and [bool]$after.ViseInstalled) "status reports installed once the bridge, script, and VISE are present"
     $fakeApp = @{ Settings = [pscustomobject]@{ Exe = $fakeExe } }
@@ -328,8 +328,8 @@ try {
     Assert-False (Test-CatalogModInstalled $fakeApp "test-mod") "catalog ignores a manifest whose files are gone"
 
     # Installed Mods lists managed packages, not VISE's own plugin files
-    [IO.File]::WriteAllText([IO.Path]::Combine($tmp, "xinput1_4.dll"), "vise")
-    [IO.File]::WriteAllText([IO.Path]::Combine($tmp, "vise_core.dll"), "vise")
+    [IO.File]::WriteAllBytes([IO.Path]::Combine($tmp, "xinput1_4.dll"), $bytes)
+    [IO.File]::WriteAllBytes([IO.Path]::Combine($tmp, "vise_core.dll"), $bytes)
     [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($tmp, "plugins"))
     [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($tmp, "scripts"))
     [IO.File]::WriteAllText([IO.Path]::Combine($tmp, "plugins", "vise-menu.asi"), "asi")
@@ -397,8 +397,8 @@ try {
     $nextExe = [IO.Path]::Combine($nextDir, "rebar.exe")
     [IO.File]::WriteAllText($keepExe, "rebar")
     [IO.File]::WriteAllText($nextExe, "rebar")
-    [IO.File]::WriteAllText([IO.Path]::Combine($keepDir, "xinput1_4.dll"), "vise")
-    [IO.File]::WriteAllText([IO.Path]::Combine($keepDir, "vise_core.dll"), "vise")
+    [IO.File]::WriteAllBytes([IO.Path]::Combine($keepDir, "xinput1_4.dll"), $bytes)
+    [IO.File]::WriteAllBytes([IO.Path]::Combine($keepDir, "vise_core.dll"), $bytes)
     [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($keepDir, "plugins"))
     [IO.File]::WriteAllText([IO.Path]::Combine($keepDir, "plugins", "vise-luau.asi"), "asi")
     [IO.File]::WriteAllText([IO.Path]::Combine($keepDir, "plugins", "community-hook.asi"), "asi")
@@ -423,7 +423,30 @@ try {
     Assert-True ([IO.File]::Exists([IO.Path]::Combine($linkDir, "plugins", "community-hook.asi"))) "and the real folder holds the plugins"
     Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "community-hook.asi"))) "while Rebar\mods keeps them"
     $storeXinput = [IO.Path]::Combine((Get-RebarViseStoreDir), "xinput1_4.dll")
-    Assert-True ([IO.File]::ReadAllText([IO.Path]::Combine($nextDir, "xinput1_4.dll")) -eq [IO.File]::ReadAllText($storeXinput)) "the build's xinput1_4.dll matches Rebar\mods\vise"
+    Assert-True ([IO.File]::ReadAllBytes([IO.Path]::Combine($nextDir, "xinput1_4.dll")).Length -eq [IO.File]::ReadAllBytes($storeXinput).Length) "the build's xinput1_4.dll matches Rebar\mods\vise"
+    Assert-True (Test-Pe64Binary ([IO.Path]::Combine($nextDir, "xinput1_4.dll"))) "the copied VISE runtime is a real DLL"
+    $stubDir = [IO.Path]::Combine($tmp, "stub-build")
+    [void][IO.Directory]::CreateDirectory($stubDir)
+    $stubExe = [IO.Path]::Combine($stubDir, "rebar.exe")
+    [IO.File]::WriteAllText($stubExe, "rebar")
+    $heldXinput = [IO.Path]::Combine($tmp, "xinput1_4.dll.hold")
+    $heldCore = [IO.Path]::Combine($tmp, "vise_core.dll.hold")
+    if ([IO.File]::Exists([IO.Path]::Combine($tmp, "xinput1_4.dll"))) { [IO.File]::Move([IO.Path]::Combine($tmp, "xinput1_4.dll"), $heldXinput) }
+    if ([IO.File]::Exists([IO.Path]::Combine($tmp, "vise_core.dll"))) { [IO.File]::Move([IO.Path]::Combine($tmp, "vise_core.dll"), $heldCore) }
+    [IO.File]::WriteAllText([IO.Path]::Combine($stubDir, "xinput1_4.dll"), "vise")
+    [IO.File]::WriteAllText([IO.Path]::Combine($stubDir, "vise_core.dll"), "vise")
+    [IO.File]::WriteAllText([IO.Path]::Combine((Get-RebarViseStoreDir), "xinput1_4.dll"), "vise")
+    [IO.File]::WriteAllText([IO.Path]::Combine((Get-RebarViseStoreDir), "vise_core.dll"), "vise")
+    Assert-False (Test-RebarViseStore) "a short marker file is not a VISE install"
+    Sync-RebarManagedMods $stubExe
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine($stubDir, "xinput1_4.dll"))) "sync removes a broken xinput1_4.dll beside the build"
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine($stubDir, "vise_core.dll"))) "sync removes a broken vise_core.dll beside the build"
+    Assert-False (Test-RebarViseStore) "sync does not keep marker files as the VISE store"
+    if ([IO.File]::Exists($heldXinput)) { [IO.File]::Move($heldXinput, [IO.Path]::Combine($tmp, "xinput1_4.dll")) }
+    if ([IO.File]::Exists($heldCore)) { [IO.File]::Move($heldCore, [IO.Path]::Combine($tmp, "vise_core.dll")) }
+    [IO.File]::WriteAllBytes([IO.Path]::Combine((Get-RebarViseStoreDir), "xinput1_4.dll"), $bytes)
+    [IO.File]::WriteAllBytes([IO.Path]::Combine((Get-RebarViseStoreDir), "vise_core.dll"), $bytes)
+    Sync-RebarManagedMods $nextExe
     # An .asi mod and its .ini belong in plugins, in Rebar\mods and in the build. One put loose in Rebar\mods is moved.
     $modsRootDir = Get-RebarModsRoot
     [IO.File]::WriteAllText([IO.Path]::Combine($modsRootDir, "loose-mod.asi"), "asi")
