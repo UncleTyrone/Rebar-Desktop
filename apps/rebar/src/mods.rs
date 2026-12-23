@@ -20,6 +20,21 @@ use std::path::{Path, PathBuf};
 /// Plugin hosts that load the `.asi` files beside them themselves.
 const ASI_HOSTS: &[&str] = &["vicehook.dll"];
 
+/// VISE's own files. The launcher keeps them in the root of its mods folder,
+/// laid out as they are beside `rebar.exe`, where VISE starts from.
+const VISE_FILES: &[&str] = &["xinput1_4.dll", "vise_core.dll", "vicehook.dll"];
+
+/// Drops VISE's files from a folder that holds VISE. Loaded from there, they
+/// would start VISE twice, and an early ViceHook makes it skip its own bridge.
+/// A ViceHook without VISE beside it is a plain mod and stays.
+fn without_vise(files: Vec<PathBuf>) -> Vec<PathBuf> {
+    let is = |p: &Path, name: &str| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case(name));
+    if !files.iter().any(|p| is(p, "vise_core.dll")) {
+        return files;
+    }
+    files.into_iter().filter(|p| !VISE_FILES.iter().any(|name| is(p, name))).collect()
+}
+
 /// What happened to one mod file in [`load_folders`].
 #[derive(Debug, PartialEq, Eq)]
 enum ModEvent {
@@ -237,6 +252,7 @@ pub fn load_mods() {
                 .filter(|p| p.is_file() && (has_ext(p, "dll") || has_ext(p, "asi")))
                 .collect()
         })
+        .map(without_vise)
         .collect();
     load_folders(folders, load_library, |event| match event {
         ModEvent::Loaded(dll) => {
@@ -318,6 +334,15 @@ mod tests {
                 ModEvent::Loaded("b/other.dll".into()),
             ]
         );
+    }
+
+    #[test]
+    fn vise_files_are_not_loaded_as_mods() {
+        let paths = |names: &[&str]| names.iter().map(PathBuf::from).collect::<Vec<_>>();
+        let staged = paths(&["m/a.dll", "m/ViceHook.dll", "m/vise_core.dll", "m/XInput1_4.dll"]);
+        assert_eq!(super::without_vise(staged), paths(&["m/a.dll"]));
+        let alone = paths(&["m/a.dll", "m/ViceHook.dll"]);
+        assert_eq!(super::without_vise(alone.clone()), alone);
     }
 
     #[test]
