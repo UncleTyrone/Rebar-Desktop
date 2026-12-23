@@ -496,11 +496,141 @@ try {
     Assert-False ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "xinput1_4.dll"))) "nor beside the mods"
     Assert-False ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "vise-mnk.asi"))) "VISE's own plugins in the zip are left alone"
     Assert-False ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "vise_core.dll"))) "and so is vise_core.dll"
-    Assert-Equal 5 @($lxInst.Files).Count "the install records the five files it placed"
+    Assert-Equal 6 @($lxInst.Files).Count "the install records the mod files it placed"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "LeonidaViseVodka.dll"))) "the Vodka adapter goes into Rebar\mods"
+    # A package is installed from its own folders. Scripts stay with scripts, the plugin with plugins,
+    # and a helper the package keeps in tools is not dumped beside the plugin.
+    function New-LayoutZip([string]$Path, [string[]]$Files) {
+        if ([IO.File]::Exists($Path)) { [IO.File]::Delete($Path) }
+        $zipOut = [System.IO.Compression.ZipFile]::Open($Path, "Create")
+        try {
+            foreach ($name in $Files) {
+                $en = $zipOut.CreateEntry($name)
+                if ($name -match '(?i)\.(asi|dll|exe)$') {
+                    $st = $en.Open(); try { $st.Write($bytes, 0, $bytes.Length) } finally { $st.Dispose() }
+                } else {
+                    $w = New-Object IO.StreamWriter ($en.Open()); try { $w.Write("x") } finally { $w.Dispose() }
+                }
+            }
+        } finally { $zipOut.Dispose() }
+    }
+    $vhZip = [IO.Path]::Combine($tmp, "vicehustling-layout.zip")
+    New-LayoutZip $vhZip @(
+        "VICEHUSTLING/bin/plugins/drug-inv.asi",
+        "VICEHUSTLING/bin/scripts/drug_dealer.luau",
+        "VICEHUSTLING/bin/scripts/lib/drug_turf.luau",
+        "VICEHUSTLING/bin/scripts/drug_sounds/call.wav",
+        "VICEHUSTLING/tools/ViseLoader.dll",
+        "VICEHUSTLING/README.txt"
+    )
+    $vhInst = Install-ModArchiveOrFile $vhZip $modsRootDir "vicehustling" "VICEHUSTLING" "1.7.1" "unit" $false "" $false "VICEHUSTLING-1.7.1.zip"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "drug-inv.asi"))) "the drug plugin goes into plugins"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarScriptsStoreDir), "drug_dealer.luau"))) "its scripts go into scripts"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarScriptsStoreDir), "lib", "drug_turf.luau"))) "its script modules stay in scripts\lib"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarScriptsStoreDir), "drug_sounds", "call.wav"))) "its sounds stay with the scripts"
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "drug_dealer.luau"))) "a script is not dumped into plugins"
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "ViseLoader.dll"))) "ViseLoader.dll is not installed into plugins"
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "ViseLoader.dll"))) "ViseLoader.dll stays out while VISE is already starting the game"
+    [void](Remove-InstalledModByManifest "vicehustling")
+    $radioZip = [IO.Path]::Combine($tmp, "radio-layout.zip")
+    New-LayoutZip $radioZip @(
+        "GTA6-Custom-Radio/plugins/gta6-custom-radio.asi",
+        "GTA6-Custom-Radio/plugins/gta6-custom-radio/radio.ini",
+        "GTA6-Custom-Radio/plugins/gta6-custom-radio/fonts/Barlow-SemiBold.ttf",
+        "GTA6-Custom-Radio/plugins/gta6-custom-radio/Soloist.Native.exe"
+    )
+    [void](Install-ModArchiveOrFile $radioZip $modsRootDir "custom-radio" "Custom Radio" "v2" "unit" $false "" $true "GTA6-Custom-Radio.zip")
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "gta6-custom-radio.asi"))) "Custom Radio's plugin lands in plugins"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "gta6-custom-radio", "radio.ini"))) "its settings stay beside the plugin data"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "gta6-custom-radio", "fonts", "Barlow-SemiBold.ttf"))) "its fonts are installed"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "gta6-custom-radio", "Soloist.Native.exe"))) "its helper program is installed"
+    Assert-False ([IO.Directory]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "GTA6-Custom-Radio", "plugins"))) "the zip's wrapper folder is not kept"
+    [void](Remove-InstalledModByManifest "custom-radio")
+    $sceneZip = [IO.Path]::Combine($tmp, "scene-layout.zip")
+    New-LayoutZip $sceneZip @(
+        "VISE-Street-Scene/scripts/street_scene.luau",
+        "VISE-Street-Scene/scripts/street_race/icon.png",
+        "VISE-Street-Scene/scripts/street_race/sounds/go.wav"
+    )
+    [void](Install-ModArchiveOrFile $sceneZip $modsRootDir "vise-street-scene" "Street Scene" "v1" "unit")
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarScriptsStoreDir), "street_scene.luau"))) "a script mod lands in scripts"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarScriptsStoreDir), "street_race", "sounds", "go.wav"))) "its sound folder stays under scripts"
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "street_scene.luau"))) "the script is not left loose in Rebar\mods"
+    [void](Remove-InstalledModByManifest "vise-street-scene")
+    $shopZip = [IO.Path]::Combine($tmp, "shops-layout.zip")
+    New-LayoutZip $shopZip @(
+        "ExtendedShops/bin/plugins/ExtendedShops.asi",
+        "ExtendedShops/bin/plugins/ExtendedShops/logo.png",
+        "ExtendedShops/bin/plugins/ExtendedShops/converter/esconvert.exe",
+        "ExtendedShops/bin/scripts/ExtendedShops_pause_icon.luau",
+        "ExtendedShops/bin/scripts/ExtendedShops/pause_icon.png"
+    )
+    [void](Install-ModArchiveOrFile $shopZip $modsRootDir "extendedshops" "ExtendedShops" "v1" "unit")
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "ExtendedShops.asi"))) "ExtendedShops plugin goes into plugins"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "ExtendedShops", "converter", "esconvert.exe"))) "its converter stays in the plugin folder"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarScriptsStoreDir), "ExtendedShops_pause_icon.luau"))) "its pause script goes into scripts"
+    [void](Remove-InstalledModByManifest "extendedshops")
+    $nativeZip = [IO.Path]::Combine($tmp, "native-layout.zip")
+    New-LayoutZip $nativeZip @("mods/Achievements.dll", "mods/ViceHook.dll", "mods/Kerosene.asi", "mods/Kerosene/banner.png", "bin/xinput1_4.dll")
+    [void](Install-ModArchiveOrFile $nativeZip $modsRootDir "native-pack" "Native Pack" "v1" "unit")
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "Achievements.dll"))) "a mods-folder DLL stays in Rebar\mods"
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "ViceHook.dll"))) "a package ViceHook.dll is left out while VISE already hosts ViceHook"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "Kerosene.asi"))) "a ViceHook plugin lands in plugins, where VISE loads it"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "Kerosene", "banner.png"))) "and its data folder stays beside the plugin"
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "Kerosene.asi"))) "the plugin is not left in the mods folder"
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "xinput1_4.dll"))) "a package xinput1_4.dll is not installed over VISE"
+    Sync-RebarManagedMods $nextExe
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($nextDir, "plugins", "Kerosene.asi"))) "the build receives the ViceHook plugin"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($nextDir, "plugins", "Kerosene", "banner.png"))) "and the plugin data folder"
+    [void](Remove-InstalledModByManifest "native-pack")
+    if ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "Kerosene.asi"))) { [IO.File]::Delete([IO.Path]::Combine((Get-RebarPluginsStoreDir), "Kerosene.asi")) }
+    if ([IO.Directory]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "Kerosene"))) { Remove-Item -LiteralPath ([IO.Path]::Combine((Get-RebarPluginsStoreDir), "Kerosene")) -Recurse -Force }
+    if ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "Achievements.dll"))) { [IO.File]::Delete([IO.Path]::Combine($modsRootDir, "Achievements.dll")) }
+    $pandaZip = [IO.Path]::Combine($tmp, "pandamart-layout.zip")
+    New-LayoutZip $pandaZip @("mods/phonemod-v7.dll", "mods/pandamart.ini", "mods/catalog/buildings/01c675fb.png", "README.txt")
+    [void](Install-ModArchiveOrFile $pandaZip $modsRootDir "pandamart" "PandaMart" "v7" "unit")
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "phonemod-v7.dll"))) "PandaMart's plugin stays in the mods folder"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "catalog", "buildings", "01c675fb.png"))) "PandaMart photos stay under mods\catalog"
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "01c675fb.png"))) "PandaMart photos are not flattened into the mods folder"
+    [void](Remove-InstalledModByManifest "pandamart")
+    if ([IO.Directory]::Exists([IO.Path]::Combine($modsRootDir, "catalog"))) { Remove-Item -LiteralPath ([IO.Path]::Combine($modsRootDir, "catalog")) -Recurse -Force }
+    $menyooZip = [IO.Path]::Combine($tmp, "menyoo-layout.zip")
+    New-LayoutZip $menyooZip @(
+        "Menyoo-DX12/bins/both/MenyooDX12.dll",
+        "Menyoo-DX12/bins/both/version.dll",
+        "Menyoo-DX12/dxgi.dll",
+        "Menyoo-DX12/scripts/install.ps1",
+        "Menyoo-DX12/menyooStuff/menyooConfig.example.ini",
+        "Menyoo-DX12/menyooStuff/languages/en-US.json"
+    )
+    [void](Install-ModArchiveOrFile $menyooZip $modsRootDir "menyoo-dx12" "Menyoo DX12" "v4" "unit")
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "MenyooDX12.dll"))) "Menyoo's trainer DLL lands in the mods folder"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "menyooStuff", "languages", "en-US.json"))) "Menyoo's data folder stays with the trainer"
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "dxgi.dll"))) "Menyoo's dxgi proxy is not installed"
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "bins", "both", "MenyooDX12.dll"))) "the kit's bins folder is not copied as-is"
+    [void](Remove-InstalledModByManifest "menyoo-dx12")
+    if ([IO.Directory]::Exists([IO.Path]::Combine($modsRootDir, "menyooStuff"))) { Remove-Item -LiteralPath ([IO.Path]::Combine($modsRootDir, "menyooStuff")) -Recurse -Force }
+    $smithZip = [IO.Path]::Combine($tmp, "worldsmith-layout.zip")
+    New-LayoutZip $smithZip @("worldsmith/worldsmith.asi", "worldsmith/worldsmith.dll", "worldsmith/winmm.dll")
+    [void](Install-ModArchiveOrFile $smithZip $modsRootDir "world-smith" "World Smith" "v1" "unit")
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "worldsmith.asi"))) "WorldSmith's ASI lands in plugins"
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "worldsmith.dll"))) "the duplicate WorldSmith DLL is not installed beside the ASI"
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "worldsmith.dll"))) "and the DLL is not dumped into plugins"
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "winmm.dll"))) "WorldSmith's winmm proxy is not installed"
+    [void](Remove-InstalledModByManifest "world-smith")
+    $tkDir = [IO.Path]::Combine($tmp, "truekeys-game")
+    [void][IO.Directory]::CreateDirectory($tkDir)
+    $tkZip = [IO.Path]::Combine($tmp, "truekeys-layout.zip")
+    New-LayoutZip $tkZip @("truekeys-0.6.2/truekeys.exe", "truekeys-0.6.2/truekeys.dll", "truekeys-0.6.2/LICENSE.txt")
+    [void](Install-ModArchiveOrFile $tkZip $tkDir "truekeys" "TrueKeys" "0.6.2" "unit" $false "" $true "truekeys.zip")
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($tkDir, "truekeys.exe"))) "TrueKeys keeps the program the package ships"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($tkDir, "truekeys.dll"))) "and its DLL"
+    [void](Remove-InstalledModByManifest "truekeys")
     Sync-RebarManagedMods $nextExe
     Assert-True ([IO.File]::Exists([IO.Path]::Combine($nextDir, "LeonidaExchange", "lib", "lx_market.luau"))) "the build gets its own LeonidaExchange folder"
     Assert-True ([IO.File]::Exists([IO.Path]::Combine($nextDir, "plugins", "LeonidaExchange.asi"))) "and the plugin"
     [void](Remove-InstalledModByManifest "leonida-exchange")
+    if ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "LeonidaViseVodka.dll"))) { [IO.File]::Delete([IO.Path]::Combine($modsRootDir, "LeonidaViseVodka.dll")) }
     Remove-Item -LiteralPath ([IO.Path]::Combine($modsRootDir, "LeonidaExchange")) -Recurse -Force -ErrorAction SilentlyContinue
     Sync-RebarManagedMods $nextExe
     Assert-False ([IO.File]::Exists([IO.Path]::Combine($nextDir, "LeonidaExchange", "lib", "lx_market.luau"))) "removing the mod removes its copy in the build"

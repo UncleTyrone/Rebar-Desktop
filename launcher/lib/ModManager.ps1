@@ -441,10 +441,18 @@ function Move-RebarLooseAsiToPlugins {
             $dest = [IO.Path]::Combine($plug, $leaf)
             if ([IO.File]::Exists($dest)) {
                 if (Test-RebarModFileSame $f $dest) { [IO.File]::Delete($f) }
-                continue
+            } else {
+                [IO.File]::Move($f, $dest)
+                $moved++
             }
-            [IO.File]::Move($f, $dest)
-            $moved++
+            if ($isAsi) {
+                $data = [IO.Path]::Combine($root, [IO.Path]::GetFileNameWithoutExtension($name))
+                $dataDest = [IO.Path]::Combine($plug, [IO.Path]::GetFileNameWithoutExtension($name))
+                if ([IO.Directory]::Exists($data) -and -not (Test-IsLinkedPath $data) -and -not [IO.Directory]::Exists($dataDest)) {
+                    [IO.Directory]::Move($data, $dataDest)
+                    $moved++
+                }
+            }
         } catch { }
     }
     $moved
@@ -1793,6 +1801,206 @@ function Install-ModCompanionFiles($Asset, [string]$TargetDir) {
 
 # ---------------------------------------------------------------- Unified Mod Archive / File Installer
 
+function Get-RebarZipEntryNames($Zip) {
+    $names = New-Object System.Collections.Generic.List[string]
+    foreach ($entry in $Zip.Entries) {
+        if ([string]::IsNullOrEmpty($entry.Name)) { continue }
+        $names.Add($entry.FullName.Replace('\', '/').TrimStart('/'))
+    }
+    $names.ToArray()
+}
+
+function Get-RebarZipRootPrefix([string[]]$Names) {
+    # A release zip often wraps everything in one folder. That folder is not part of the install.
+    $files = @($Names | Where-Object { $_ -ne "" })
+    if ($files.Count -eq 0) { return "" }
+    $first = ($files[0] -split '/')[0]
+    if ($first -eq "" -or $files[0].IndexOf('/') -lt 0) { return "" }
+    $layout = @("plugins", "scripts", "profiles", "mods", "bin", "payload", "runtime", "tools", "source", "docs")
+    if ($layout -contains $first.ToLowerInvariant()) { return "" }
+    foreach ($name in $files) {
+        if (-not $name.StartsWith($first + "/", [StringComparison]::OrdinalIgnoreCase)) { return "" }
+    }
+    $first
+}
+
+function Get-RebarModArchiveRelativePath([string]$EntryName, [string]$RootPrefix) {
+    $rel = $EntryName.Replace('\', '/').TrimStart('/')
+    if ($RootPrefix -ne "" -and $rel.StartsWith($RootPrefix + "/", [StringComparison]::OrdinalIgnoreCase)) {
+        $rel = $rel.Substring($RootPrefix.Length + 1)
+    }
+    $rel
+}
+
+function Test-RebarModArchiveLayout([string[]]$RelativePaths) {
+    foreach ($rel in $RelativePaths) {
+        $n = $rel.Replace('\', '/')
+        # A scripts folder counts only when it holds Luau. Menyoo ships installer scripts in scripts/.
+        if ($n -match '(?i)^(bin/)?scripts/.+\.(luau|lua)$') { return $true }
+        if ($n -match '(?i)^(bin/)?(plugins|profiles|mods)/') { return $true }
+        if ($n -match '(?i)^payload/editor/plugins/') { return $true }
+        if ($n -match '(?i)^(payload/)?runtime/') { return $true }
+    }
+    $false
+}
+
+function Test-RebarModArchiveSkip([string]$RelativePath) {
+    $rel = $RelativePath.Replace('\', '/')
+    $leaf = [IO.Path]::GetFileName($rel)
+    $ext = [IO.Path]::GetExtension($leaf).ToLowerInvariant()
+    if ($leaf -eq "" ) { return $true }
+    if ($rel -match '(?i)^(source|docs|tools|optional|licenses|__macosx)/') { return $true }
+    if ($rel -match '(?i)^(payload/)?runtime/') { return $true }
+    if ($ext -in @(".bat", ".cmd", ".sh", ".ps1", ".md") -and $rel.IndexOf('/') -lt 0) { return $true }
+    # A root .exe is often the mod itself (TrueKeys). Drop only installer and preview programs.
+    if ($ext -eq ".exe" -and $rel.IndexOf('/') -lt 0 -and $leaf -match '(?i)(setup|install|uninstall|preview|recover)') { return $true }
+    if ($ext -in @(".bat", ".cmd", ".sh", ".ps1", ".pdb")) { return $true }
+    if ($leaf -match '(?i)^(readme|license|licence|changelog|notice|install|uninstall|start here)') { return $true }
+    $false
+}
+
+function Test-RebarUsesModLayout([string]$TargetModsDir) {
+    # Catalog installs and the Mods page pass the shared store. A test or a game-folder install passes its own folder.
+    if ([string]::IsNullOrWhiteSpace($TargetModsDir)) { return $true }
+    try {
+        $target = [IO.Path]::GetFullPath($TargetModsDir).TrimEnd('\')
+        $roots = @(
+            (Get-RebarModsRoot),
+            (Get-RebarPluginsStoreDir),
+            (Get-RebarScriptsStoreDir),
+            (Get-RebarProfilesStoreDir)
+        )
+        foreach ($root in $roots) {
+            if ([string]::Equals($target, ([IO.Path]::GetFullPath($root).TrimEnd('\')), [StringComparison]::OrdinalIgnoreCase)) { return $true }
+        }
+    } catch { }
+    $false
+}
+
+function Get-RebarModArchiveDest([string]$RelativePath, [bool]$HasLayout, [string[]]$ArchiveAsiStems) {
+    # Place one package path on Rebar's store by following the folders the author shipped.
+    # "" means the file is not part of the installed mod.
+    $rel = $RelativePath.Replace('\', '/').TrimStart('/')
+    if ($rel -eq "" -or (Test-RebarModArchiveSkip $rel)) { return "" }
+    if ($rel -match '(?i)^bin/(plugins|scripts|profiles|mods)/') { $rel = $rel.Substring(4) }
+    if ($rel -match '(?i)^payload/editor/(plugins/.+)$') { $rel = [string]$Matches[1] }
+    $leaf = [IO.Path]::GetFileName($rel)
+    $ext = [IO.Path]::GetExtension($leaf).ToLowerInvariant()
+    if ($rel -match '(?i)^plugins/(.+)$') {
+        return [IO.Path]::Combine((Get-RebarPluginsStoreDir), ($Matches[1] -replace '/', '\'))
+    }
+    if ($rel -match '(?i)^scripts/(.+)$') {
+        return [IO.Path]::Combine((Get-RebarScriptsStoreDir), ($Matches[1] -replace '/', '\'))
+    }
+    if ($rel -match '(?i)^profiles/(.+)$') {
+        return [IO.Path]::Combine((Get-RebarProfilesStoreDir), ($Matches[1] -replace '/', '\'))
+    }
+    if ($rel -match '(?i)^mods/(.+)$') {
+        return [IO.Path]::Combine((Get-RebarModsRoot), ($Matches[1] -replace '/', '\'))
+    }
+    if ($HasLayout) {
+        # A laid-out package can still drop a bare plugin or script beside those folders.
+        if ($rel.IndexOf('/') -ge 0) { return "" }
+    }
+    $stem = [IO.Path]::GetFileNameWithoutExtension($leaf).ToLowerInvariant()
+    if ($ext -eq ".asi") { return [IO.Path]::Combine((Get-RebarPluginsStoreDir), $leaf) }
+    if ($ext -eq ".ini" -and ($ArchiveAsiStems -contains $stem)) { return [IO.Path]::Combine((Get-RebarPluginsStoreDir), $leaf) }
+    if ($ext -eq ".luau" -or $ext -eq ".lua") { return [IO.Path]::Combine((Get-RebarScriptsStoreDir), $leaf) }
+    if ($HasLayout -and $rel.IndexOf('/') -lt 0 -and $ext -in @(".dll", ".ini", ".json", ".toml", ".cfg")) {
+        return [IO.Path]::Combine((Get-RebarModsRoot), $leaf)
+    }
+    if (-not $HasLayout) {
+        # A .dll stays in the mods folder even when the same zip also has an .asi.
+        if ($ext -eq ".dll") { return [IO.Path]::Combine((Get-RebarModsRoot), $leaf) }
+        if ($ArchiveAsiStems.Count -gt 0 -and $rel.IndexOf('/') -lt 0) {
+            return [IO.Path]::Combine((Get-RebarPluginsStoreDir), $leaf)
+        }
+        return [IO.Path]::Combine((Get-RebarModsRoot), ($rel -replace '/', '\'))
+    }
+    ""
+}
+
+function Test-RebarMenyooArchive([string[]]$RelativePaths) {
+    $stuff = $false
+    $dll = $false
+    foreach ($rel in $RelativePaths) {
+        $n = $rel.Replace('\', '/')
+        if ($n -match '(?i)^menyooStuff/') { $stuff = $true }
+        if ($n -match '(?i)(^|/)MenyooDX12\.dll$') { $dll = $true }
+    }
+    $stuff -and $dll
+}
+
+function Get-RebarMenyooArchiveDest([string]$RelativePath) {
+    # Menyoo's zip is a kit. The mods-folder install is MenyooDX12.dll plus menyooStuff.
+    $rel = $RelativePath.Replace('\', '/').TrimStart('/')
+    if ($rel -match '(?i)^menyooStuff/(.+)$') {
+        return [IO.Path]::Combine((Get-RebarModsRoot), "menyooStuff", ($Matches[1] -replace '/', '\'))
+    }
+    if ($rel -match '(?i)^(bins/both/)?MenyooDX12\.dll$') {
+        return [IO.Path]::Combine((Get-RebarModsRoot), "MenyooDX12.dll")
+    }
+    ""
+}
+
+function Update-RebarViseScriptLimits {
+    # VISE loads a limited number of scripts. A mod that adds scripts raises a limit that is too low.
+    $dir = Get-RebarScriptsStoreDir
+    if (-not [IO.Directory]::Exists($dir)) { return }
+    $scripts = @([IO.Directory]::GetFiles($dir, "*.luau"))
+    if ($scripts.Count -eq 0) { return }
+    $biggest = 0
+    foreach ($file in $scripts) {
+        $len = ([IO.FileInfo]$file).Length
+        if ($len -gt $biggest) { $biggest = $len }
+    }
+    $ini = [IO.Path]::Combine((Get-RebarViseStoreDir), "vise.ini")
+    if (-not [IO.File]::Exists($ini)) { return }
+    $text = [IO.File]::ReadAllText($ini)
+    $updated = $text
+    $countMatch = [regex]::Match($updated, '(?im)^[ \t]*max_scripts[ \t]*=[ \t]*(\d+)')
+    $need = [Math]::Min(64, [Math]::Max(32, $scripts.Count))
+    if ($scripts.Count -gt 32) {
+        if ($countMatch.Success) {
+            if ([int]$countMatch.Groups[1].Value -lt $need) {
+                $updated = [regex]::Replace($updated, '(?im)^([ \t]*max_scripts[ \t]*=[ \t]*)\d+', ('${1}' + $need), 1)
+            }
+        } else {
+            $nl = if ($updated.Contains("`r`n")) { "`r`n" } else { "`n" }
+            if ($updated -notmatch '(?im)^[ \t]*\[vise\][ \t]*\r?$') { $updated = "[vise]" + $nl + $updated }
+            $updated = [regex]::Replace($updated, '(?im)^([ \t]*\[vise\][ \t]*)(\r?\n|$)', ('$1' + $nl + "max_scripts = $need" + $nl), 1)
+        }
+    }
+    $byteMatch = [regex]::Match($updated, '(?im)^[ \t]*max_source_bytes[ \t]*=[ \t]*(\d+)')
+    if ($biggest -gt 65536) {
+        if ($byteMatch.Success -and [int]$byteMatch.Groups[1].Value -lt $biggest) {
+            $updated = [regex]::Replace($updated, '(?im)^([ \t]*max_source_bytes[ \t]*=[ \t]*)\d+', '${1}262144', 1)
+        } elseif (-not $byteMatch.Success -and $biggest -gt 262144) {
+            $nl = if ($updated.Contains("`r`n")) { "`r`n" } else { "`n" }
+            $updated = $updated.TrimEnd() + $nl + "max_source_bytes = 262144" + $nl
+        }
+    }
+    if ($updated -ne $text) {
+        [IO.File]::WriteAllText($ini, $updated)
+    }
+}
+
+function Remove-RebarReplacedModFiles([string]$ModId, [string[]]$Keep) {
+    $prev = Get-InstalledModManifest $ModId
+    if ($null -eq $prev) { return }
+    $keepSet = @{}
+    foreach ($path in @($Keep)) {
+        if ([string]$path -ne "") { $keepSet[$path.ToLowerInvariant()] = $true }
+    }
+    foreach ($fp in @($prev.Files)) {
+        $p = [string]$fp
+        if ($p -eq "" -or $keepSet.ContainsKey($p.ToLowerInvariant())) { continue }
+        foreach ($cand in @($p, "$p.off")) {
+            if ([IO.File]::Exists($cand)) { try { [IO.File]::Delete($cand) } catch { } }
+        }
+    }
+}
+
 function Install-ModArchiveOrFile([string]$SourcePath, [string]$TargetModsDir, [string]$ModId, [string]$ModName, [string]$Version = "", [string]$SourceLabel = "local", [bool]$AllowViseXinput = $false, [string]$ExpectedSha256 = "", [bool]$PreserveSubdirs = $false, [string]$FileName = "", [bool]$PreserveExistingConfig = $false) {
     if (-not [IO.File]::Exists($SourcePath)) { throw "Mod package not found: $SourcePath" }
     if ($ExpectedSha256 -ne "") {
@@ -1805,62 +2013,68 @@ function Install-ModArchiveOrFile([string]$SourcePath, [string]$TargetModsDir, [
     # A download is saved under a temporary name; a loose file must land under the name the author gave it.
     $realName = if ($FileName -ne "") { [IO.Path]::GetFileName($FileName) } else { [IO.Path]::GetFileName($SourcePath) }
     $ext = [IO.Path]::GetExtension($realName).ToLowerInvariant()
-    $allowedExts = @(".dll", ".asi", ".ini", ".json", ".toml", ".cfg", ".txt", ".luau", ".lua", ".gfx", ".mp3", ".wav", ".ogg", ".png")
-    $toPlugins = $false
+    $layoutInstall = Test-RebarUsesModLayout $TargetModsDir
+    if ($layoutInstall) { $TargetModsDir = Get-RebarModsRoot }
 
     if ($ext -eq ".zip") {
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         $zip = [System.IO.Compression.ZipFile]::OpenRead($SourcePath)
-        $bundle = @($zip.Entries | Where-Object { $_.FullName -match '(?i)(^|/)runtime/plugins/LeonidaExchange\.asi$' }).Count -gt 0
-        $toPlugins = (-not $bundle) -and (@($zip.Entries | Where-Object { $_.Name -match '(?i)\.asi$' }).Count -gt 0)
-        $TargetModsDir = Get-RebarModInstallDir $TargetModsDir $toPlugins
-        [void][IO.Directory]::CreateDirectory($TargetModsDir)
         $stage = [IO.Path]::Combine([IO.Path]::GetTempPath(), "rebar-modstage-" + [Guid]::NewGuid().ToString("N"))
         [void][IO.Directory]::CreateDirectory($stage)
         try {
-            if ($bundle) {
-                # Leonida Exchange ships a whole VISE runner bundle (its own xinput1_4.dll, vise_core.dll, profiles) beside
-                # the mod. Rebar manages VISE, so the runtime is left out and only the mod's own files are placed.
-                foreach ($entry in $zip.Entries) {
-                    if ([string]::IsNullOrEmpty($entry.Name)) { continue }
-                    $dest = Get-LeonidaExchangeBundleDest $entry.FullName
-                    if ($dest -eq "") { continue }
-                    if (-not (Test-SafeZipEntryName $entry.FullName $false)) { throw "Blocked unsafe or system-proxy archive entry: $($entry.FullName)" }
-                    $tmpOut = [IO.Path]::Combine($stage, ([Guid]::NewGuid().ToString("N") + "-" + $entry.Name))
-                    [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $tmpOut, $true)
-                    $bExt = [IO.Path]::GetExtension($entry.Name).ToLowerInvariant()
-                    if (($bExt -eq ".dll" -or $bExt -eq ".asi") -and -not (Test-Pe64Binary $tmpOut)) { throw "Refused invalid binary inside archive: $($entry.Name)" }
-                    $dp = [IO.Path]::GetDirectoryName($dest)
-                    if ($dp -and -not [IO.Directory]::Exists($dp)) { [void][IO.Directory]::CreateDirectory($dp) }
-                    $keepCfg = $PreserveExistingConfig -and ([IO.Path]::GetExtension($dest).ToLowerInvariant() -in @(".ini", ".cfg", ".toml")) -and [IO.File]::Exists($dest)
-                    if (-not $keepCfg) { [IO.File]::Copy($tmpOut, $dest, $true) }
-                    $installed.Add($dest)
-                }
-            }
-            foreach ($entry in $(if ($bundle) { @() } else { $zip.Entries })) {
+            $entryNames = @(Get-RebarZipEntryNames $zip)
+            $bundle = @($entryNames | Where-Object { $_ -match '(?i)(^|/)runtime/plugins/LeonidaExchange\.asi$' }).Count -gt 0
+            $rootPrefix = Get-RebarZipRootPrefix $entryNames
+            $relative = @($entryNames | ForEach-Object { Get-RebarModArchiveRelativePath $_ $rootPrefix })
+            $hasLayout = Test-RebarModArchiveLayout $relative
+            $menyoo = Test-RebarMenyooArchive $relative
+            $asiStems = @($relative | Where-Object { $_ -match '(?i)\.asi$' } | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_).ToLowerInvariant() })
+            $dllStems = @($relative | Where-Object { $_ -match '(?i)\.dll$' } | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_).ToLowerInvariant() })
+            $viseStarts = $false
+            if (Get-Command -Name Test-RebarViseStore -CommandType Function -ErrorAction SilentlyContinue) { $viseStarts = [bool](Test-RebarViseStore) }
+            foreach ($entry in $zip.Entries) {
                 if ([string]::IsNullOrEmpty($entry.Name)) { continue }
                 if (-not (Test-SafeZipEntryName $entry.FullName $AllowViseXinput)) {
+                    $leafName = [IO.Path]::GetFileName($entry.FullName).ToLowerInvariant()
+                    $proxy = ((Get-BlockedSystemProxyDlls) -contains $leafName) -or ($leafName -eq "xinput1_4.dll")
+                    if ($proxy) { continue }
                     throw "Blocked unsafe or system-proxy archive entry: $($entry.FullName)"
                 }
+                $rel = Get-RebarModArchiveRelativePath $entry.FullName $rootPrefix
+                $dest = ""
+                if ($bundle) {
+                    $dest = Get-LeonidaExchangeBundleDest $entry.FullName
+                } elseif ($layoutInstall) {
+                    $leafName = [IO.Path]::GetFileName($rel)
+                    $stemName = [IO.Path]::GetFileNameWithoutExtension($leafName).ToLowerInvariant()
+                    $sameStemDll = ($leafName -match '(?i)\.dll$') -and ($asiStems -contains $stemName) -and ($dllStems -contains $stemName)
+                    if ($sameStemDll) {
+                        # worldsmith.asi and worldsmith.dll are the same trainer. One copy is enough.
+                        $dest = ""
+                    } elseif ($viseStarts -and $leafName -ieq "ViceHook.dll") {
+                        # VISE already hosts ViceHook. A second ViceHook.dll in the mods folder fights it.
+                        $dest = ""
+                    } elseif ($rel -match '(?i)^tools/ViseLoader\.dll$') {
+                        # The drug mod's own installer copies this into the mods folder only when VISE is not already started.
+                        if (-not $viseStarts) { $dest = [IO.Path]::Combine((Get-RebarModsRoot), "ViseLoader.dll") }
+                    } elseif ($menyoo) {
+                        $dest = Get-RebarMenyooArchiveDest $rel
+                    } else {
+                        $dest = Get-RebarModArchiveDest $rel $hasLayout $asiStems
+                    }
+                } else {
+                    if (Test-RebarModArchiveSkip $rel) { continue }
+                    $dest = [IO.Path]::Combine($TargetModsDir, ($rel -replace '/', '\'))
+                }
+                if ($dest -eq "") { continue }
                 $eExt = [IO.Path]::GetExtension($entry.Name).ToLowerInvariant()
-                if ($allowedExts -notcontains $eExt) { continue }
                 $tmpOut = [IO.Path]::Combine($stage, ([Guid]::NewGuid().ToString("N") + "-" + $entry.Name))
                 [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $tmpOut, $true)
-                if (($eExt -eq ".dll" -or $eExt -eq ".asi") -and -not (Test-Pe64Binary $tmpOut)) {
+                if (($eExt -eq ".dll" -or $eExt -eq ".asi" -or $eExt -eq ".exe") -and -not (Test-Pe64Binary $tmpOut)) {
                     throw "Refused invalid binary inside archive: $($entry.Name)"
                 }
-                $dest = if ($PreserveSubdirs) {
-                    $rel = $entry.FullName.Replace('/', '\').TrimStart('\')
-                    # Strip leading plugins\ or mods\ if already targeting plugins\ or mods\
-                    $leafTarget = [IO.Path]::GetFileName($TargetModsDir)
-                    if ($rel -match ("(?i)^" + [regex]::Escape($leafTarget) + "\\(.+)$")) { $rel = $Matches[1] }
-                    $d = [IO.Path]::Combine($TargetModsDir, $rel)
-                    $dp = [IO.Path]::GetDirectoryName($d)
-                    if ($dp -and -not [IO.Directory]::Exists($dp)) { [void][IO.Directory]::CreateDirectory($dp) }
-                    $d
-                } else {
-                    [IO.Path]::Combine($TargetModsDir, $entry.Name)
-                }
+                $dp = [IO.Path]::GetDirectoryName($dest)
+                if ($dp -and -not [IO.Directory]::Exists($dp)) { [void][IO.Directory]::CreateDirectory($dp) }
                 $keepCfg = $PreserveExistingConfig -and ($eExt -in @(".ini", ".cfg", ".toml")) -and [IO.File]::Exists($dest)
                 if (-not $keepCfg) { [IO.File]::Copy($tmpOut, $dest, $true) }
                 $installed.Add($dest)
@@ -1870,8 +2084,6 @@ function Install-ModArchiveOrFile([string]$SourcePath, [string]$TargetModsDir, [
             try { [IO.Directory]::Delete($stage, $true) } catch { }
         }
     } elseif (@(".dll", ".asi", ".luau", ".ini") -contains $ext) {
-        $TargetModsDir = Get-RebarModInstallDir $TargetModsDir ($ext -eq ".asi")
-        [void][IO.Directory]::CreateDirectory($TargetModsDir)
         $leaf = $realName
         if (-not (Test-SafeZipEntryName $leaf $AllowViseXinput)) {
             throw "Blocked unsafe or system-proxy filename: $leaf"
@@ -1879,7 +2091,16 @@ function Install-ModArchiveOrFile([string]$SourcePath, [string]$TargetModsDir, [
         if (($ext -eq ".dll" -or $ext -eq ".asi") -and -not (Test-Pe64Binary $SourcePath)) {
             throw "Refused invalid binary: $leaf"
         }
-        $dest = [IO.Path]::Combine($TargetModsDir, $leaf)
+        if ($layoutInstall) {
+            $asiStems = @()
+            if ($ext -eq ".asi") { $asiStems = @([IO.Path]::GetFileNameWithoutExtension($leaf).ToLowerInvariant()) }
+            $dest = Get-RebarModArchiveDest $leaf $false $asiStems
+            if ($dest -eq "") { $dest = [IO.Path]::Combine((Get-RebarModsRoot), $leaf) }
+            $TargetModsDir = [IO.Path]::GetDirectoryName($dest)
+        } else {
+            $dest = [IO.Path]::Combine($TargetModsDir, $leaf)
+        }
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))
         $keepCfg = $PreserveExistingConfig -and ($ext -eq ".ini") -and [IO.File]::Exists($dest)
         if (-not $keepCfg) { [IO.File]::Copy($SourcePath, $dest, $true) }
         $installed.Add($dest)
@@ -1888,24 +2109,60 @@ function Install-ModArchiveOrFile([string]$SourcePath, [string]$TargetModsDir, [
     }
 
     if ($installed.Count -eq 0) { throw "No installable mod files were found in the package." }
-    $manifest = Save-ModManifest $ModId $ModName $Version $SourceLabel $installed.ToArray() $TargetModsDir $false
-    [pscustomobject]@{ Id = $ModId; Name = $ModName; Files = $installed.ToArray(); Manifest = $manifest; TargetDir = $TargetModsDir }
+    if ($layoutInstall) {
+        [void](Move-RebarLooseAsiToPlugins)
+        $rewritten = New-Object System.Collections.Generic.List[string]
+        foreach ($path in @($installed)) {
+            $live = [string]$path
+            if (-not [IO.File]::Exists($live)) {
+                $leaf = [IO.Path]::GetFileName($live)
+                $plug = [IO.Path]::Combine((Get-RebarPluginsStoreDir), $leaf)
+                if ([IO.File]::Exists($plug)) { $live = $plug }
+                else {
+                    $parent = [IO.Path]::GetFileName([IO.Path]::GetDirectoryName($live))
+                    $nested = [IO.Path]::Combine((Get-RebarPluginsStoreDir), $parent, $leaf)
+                    if ($parent -ne "" -and [IO.File]::Exists($nested)) { $live = $nested }
+                    else {
+                        $modsRootNow = Get-RebarModsRoot
+                        if ($live.StartsWith($modsRootNow, [StringComparison]::OrdinalIgnoreCase)) {
+                            $tail = $live.Substring($modsRootNow.Length).TrimStart('\')
+                            $moved = [IO.Path]::Combine((Get-RebarPluginsStoreDir), $tail)
+                            if ([IO.File]::Exists($moved)) { $live = $moved }
+                        }
+                    }
+                }
+            }
+            $rewritten.Add($live)
+        }
+        $installed = $rewritten
+        Update-RebarViseScriptLimits
+    }
+    Remove-RebarReplacedModFiles $ModId $installed.ToArray()
+    $landed = $TargetModsDir
+    if ($layoutInstall) {
+        $parents = @($installed | ForEach-Object { [IO.Path]::GetDirectoryName($_) } | Sort-Object -Unique)
+        if ($parents.Count -eq 1) { $landed = [string]$parents[0] }
+    }
+    $manifest = Save-ModManifest $ModId $ModName $Version $SourceLabel $installed.ToArray() $landed $false
+    [pscustomobject]@{ Id = $ModId; Name = $ModName; Files = $installed.ToArray(); Manifest = $manifest; TargetDir = $landed }
 }
 
 function Get-LeonidaExchangeBundleDest([string]$FullName) {
     # Where each file of the Leonida Exchange release goes in Rebar's layout (its Install.ps1 puts them beside the
     # runner: plugins\LeonidaExchange.asi, LeonidaExchange\ for the script and its lib, scripts\leonida_exchange\icon.png).
-    # Everything else in the zip (VISE's runtime, profiles, checksums, the VODKA adapter, docs) is not installed. "" = skip.
+    # Everything else in the zip (VISE's runtime, profiles, checksums, docs) is not installed. "" = skip.
     $n = $FullName.Replace('\', '/').TrimStart('/')
-    $n = [regex]::Replace($n, '^[^/]+/(?=(runtime|scripts)/)', '')
+    $n = [regex]::Replace($n, '^[^/]+/(?=(runtime|scripts|tools)/)', '')
     if ($n -match '(?i)^runtime/plugins/([^/]+\.asi)$') {
         $asi = [string]$Matches[1]
         if ($asi -match '(?i)^vise-') { return "" }
         return [IO.Path]::Combine((Get-RebarPluginsStoreDir), $asi)
     }
+    if ($n -ieq "runtime/mods/LeonidaViseVodka.dll") { return [IO.Path]::Combine((Get-RebarModsRoot), "LeonidaViseVodka.dll") }
     if ($n -ieq "scripts/leonida_exchange.luau") { return [IO.Path]::Combine((Get-RebarModsRoot), "LeonidaExchange", "leonida_exchange.luau") }
     if ($n -match '(?i)^scripts/lib/(lx_[^/]+\.(luau|wav))$') { return [IO.Path]::Combine((Get-RebarModsRoot), "LeonidaExchange", "lib", $Matches[1]) }
     if ($n -ieq "scripts/leonida_exchange/icon.png") { return [IO.Path]::Combine((Get-RebarScriptsStoreDir), "leonida_exchange", "icon.png") }
+    if ($n -ieq "tools/Leonida-Recover.exe") { return [IO.Path]::Combine((Get-RebarModsRoot), "LeonidaExchange", "Leonida-Recover.exe") }
     ""
 }
 
