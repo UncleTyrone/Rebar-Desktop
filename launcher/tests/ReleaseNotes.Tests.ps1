@@ -28,6 +28,31 @@ Assert-Equal "Security" $parsed.Items[1].Kind "inline Area: Kind: override recog
 Assert-Equal "Fixed" $parsed.Items[2].Kind "Fixed heading recognized"
 Assert-Equal 1 @(Get-FilteredReleaseItems $parsed "Fixed").Count "kind filter returns Fixed items only"
 
+$mixed = @"
+# Rebar v0.9.0
+
+Summary.
+
+## New
+- First new item
+
+## Frame pacing and CPU performance
+- An improved item
+
+## Fixed
+- A fixed item
+
+## New again
+- Second new item
+"@
+$mixedParsed = ConvertFrom-ReleaseNoteMarkdown "v0.9.0" $mixed
+$grouped = @(Get-FilteredReleaseItems $mixedParsed "All")
+Assert-Equal "New" $grouped[0].Kind "grouped notes start with New"
+Assert-Equal "First new item" $grouped[0].Text "the first New item stays first"
+Assert-Equal "Second new item" $grouped[1].Text "later New items stay with the other New items"
+Assert-Equal "Improved" $grouped[2].Kind "Improved follows the New group"
+Assert-Equal "Fixed" $grouped[3].Kind "Fixed follows the Improved group"
+
 # Bundled notes load cleanly from launcher\relnotes, and the current version is always present.
 $appRoot = Split-Path -Parent $PSScriptRoot
 $bundled = @(Get-BundledReleaseNotes $appRoot)

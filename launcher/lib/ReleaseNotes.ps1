@@ -148,8 +148,33 @@ function Get-RebarUpdateNotesText($Info, [string]$AppRoot = "") {
     ""
 }
 
+function Get-ReleaseNoteKindOrder([string]$Kind) {
+    switch -Regex ([string]$Kind) {
+        '^New$' { 0 }
+        '^Improved$' { 1 }
+        '^Updated$' { 2 }
+        '^Changed$' { 3 }
+        '^Refactored$' { 4 }
+        '^Fixed$' { 5 }
+        '^Removed$' { 6 }
+        '^Security$' { 7 }
+        default { 8 }
+    }
+}
+
+function Sort-ReleaseNoteItems($Items) {
+    # Keep each kind together. Inside a kind, keep the order the notes were written.
+    $seq = 0
+    $rows = foreach ($item in @($Items)) {
+        if ($null -eq $item) { continue }
+        $seq++
+        [pscustomobject]@{ Ord = (Get-ReleaseNoteKindOrder ([string]$item.Kind)); Seq = $seq; Item = $item }
+    }
+    @($rows | Sort-Object Ord, Seq | ForEach-Object { $_.Item })
+}
+
 function Get-FilteredReleaseItems($Note, [string]$Kind = "All") {
     if ($null -eq $Note) { return @() }
-    if ($Kind -eq "" -or $Kind -eq "All") { return @($Note.Items) }
-    @($Note.Items | Where-Object { [string]$_.Kind -ieq $Kind })
+    $items = if ($Kind -eq "" -or $Kind -eq "All") { @($Note.Items) } else { @($Note.Items | Where-Object { [string]$_.Kind -ieq $Kind }) }
+    @(Sort-ReleaseNoteItems $items)
 }

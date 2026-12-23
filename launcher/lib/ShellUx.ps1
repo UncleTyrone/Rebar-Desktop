@@ -273,13 +273,32 @@ function Add-ReleaseNotesCard($App, $Note, [string]$Kind) {
             [void]$sp.Children.Add($sum)
         }
 
+        $lastKind = ""
         foreach ($it in $items) {
+            $kindName = [string]$it.Kind
+            if ($Kind -eq "All" -and $kindName -ne $lastKind) {
+                $group = New-Object System.Windows.Controls.TextBlock
+                $group.Text = $kindName
+                $group.FontSize = 12
+                $group.FontWeight = [System.Windows.FontWeights]::SemiBold
+                $group.Margin = New-Object System.Windows.Thickness(0, 10, 0, 2)
+                $groupBrush = switch ($kindName) {
+                    "New"      { "Ok" }
+                    "Security" { "Bad" }
+                    "Fixed"    { "Teal" }
+                    "Improved" { "Gold" }
+                    default    { "Muted" }
+                }
+                $group.Foreground = Get-UiBrush $App $groupBrush
+                [void]$sp.Children.Add($group)
+                $lastKind = $kindName
+            }
             $row = New-Object System.Windows.Controls.Grid
             $c0 = New-Object System.Windows.Controls.ColumnDefinition; $c0.Width = [System.Windows.GridLength]::Auto
             $c1 = New-Object System.Windows.Controls.ColumnDefinition; $c1.Width = New-Object System.Windows.GridLength 1, ([System.Windows.GridUnitType]::Star)
             [void]$row.ColumnDefinitions.Add($c0); [void]$row.ColumnDefinitions.Add($c1)
             $row.Margin = New-Object System.Windows.Thickness(0, 4, 0, 4)
-            $kBrush = switch ([string]$it.Kind) {
+            $kBrush = switch ($kindName) {
                 "New"      { "Ok" }
                 "Security" { "Bad" }
                 "Fixed"    { "Teal" }
@@ -287,7 +306,7 @@ function Add-ReleaseNotesCard($App, $Note, [string]$Kind) {
                 default    { "Muted" }
             }
             $kt = New-Object System.Windows.Controls.TextBlock
-            $kt.Text = "[$($it.Kind)]"
+            $kt.Text = "[$kindName]"
             $kt.FontWeight = [System.Windows.FontWeights]::SemiBold
             $kt.Foreground = Get-UiBrush $App $kBrush
             $kt.MinWidth = 78
