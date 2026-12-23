@@ -423,7 +423,7 @@ try {
     Assert-True ([IO.File]::Exists([IO.Path]::Combine($linkDir, "plugins", "community-hook.asi"))) "and the real folder holds the plugins"
     Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "community-hook.asi"))) "while Rebar\mods keeps them"
     $storeXinput = [IO.Path]::Combine((Get-RebarViseStoreDir), "xinput1_4.dll")
-    Assert-True ([IO.File]::ReadAllBytes([IO.Path]::Combine($nextDir, "xinput1_4.dll")).Length -eq [IO.File]::ReadAllBytes($storeXinput).Length) "the build's xinput1_4.dll matches Rebar\mods\vise"
+    Assert-True ([IO.File]::ReadAllBytes([IO.Path]::Combine($nextDir, "xinput1_4.dll")).Length -eq [IO.File]::ReadAllBytes($storeXinput).Length) "the build's xinput1_4.dll matches Rebar\mods"
     Assert-True (Test-Pe64Binary ([IO.Path]::Combine($nextDir, "xinput1_4.dll"))) "the copied VISE runtime is a real DLL"
     $stubDir = [IO.Path]::Combine($tmp, "stub-build")
     [void][IO.Directory]::CreateDirectory($stubDir)
@@ -493,9 +493,9 @@ try {
     Assert-True ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "LeonidaExchange", "lib", "lx_buy.wav"))) "and its sounds"
     Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarScriptsStoreDir), "leonida_exchange", "icon.png"))) "its icon goes into scripts\leonida_exchange"
     Assert-False ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "xinput1_4.dll"))) "the bundled xinput1_4.dll is not installed"
-    Assert-False ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "xinput1_4.dll"))) "nor beside the mods"
+    Assert-False (@($lxInst.Files) -contains [IO.Path]::Combine($modsRootDir, "xinput1_4.dll")) "nor over VISE's own"
     Assert-False ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "vise-mnk.asi"))) "VISE's own plugins in the zip are left alone"
-    Assert-False ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "vise_core.dll"))) "and so is vise_core.dll"
+    Assert-False (@($lxInst.Files) -contains [IO.Path]::Combine($modsRootDir, "vise_core.dll")) "and so is vise_core.dll"
     Assert-Equal 6 @($lxInst.Files).Count "the install records the mod files it placed"
     Assert-True ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "LeonidaViseVodka.dll"))) "the Vodka adapter goes into Rebar\mods"
     # A package is installed from its own folders. Scripts stay with scripts, the plugin with plugins,
@@ -578,13 +578,37 @@ try {
     Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "Kerosene.asi"))) "a ViceHook plugin lands in plugins, where VISE loads it"
     Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "Kerosene", "banner.png"))) "and its data folder stays beside the plugin"
     Assert-False ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "Kerosene.asi"))) "the plugin is not left in the mods folder"
-    Assert-False ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "xinput1_4.dll"))) "a package xinput1_4.dll is not installed over VISE"
+    Assert-False (@((Get-InstalledModManifest "native-pack").Files) -contains [IO.Path]::Combine($modsRootDir, "xinput1_4.dll")) "a package xinput1_4.dll is not installed over VISE"
     Sync-RebarManagedMods $nextExe
     Assert-True ([IO.File]::Exists([IO.Path]::Combine($nextDir, "plugins", "Kerosene.asi"))) "the build receives the ViceHook plugin"
     Assert-True ([IO.File]::Exists([IO.Path]::Combine($nextDir, "plugins", "Kerosene", "banner.png"))) "and the plugin data folder"
     [void](Remove-InstalledModByManifest "native-pack")
     if ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "Kerosene.asi"))) { [IO.File]::Delete([IO.Path]::Combine((Get-RebarPluginsStoreDir), "Kerosene.asi")) }
     if ([IO.Directory]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "Kerosene"))) { Remove-Item -LiteralPath ([IO.Path]::Combine((Get-RebarPluginsStoreDir), "Kerosene")) -Recurse -Force }
+    # An older Rebar\mods had VISE in its own folder and a second ViceHook.dll in the root.
+    $prevRoot = $env:REBAR_MODS_ROOT
+    $env:REBAR_MODS_ROOT = [IO.Path]::Combine($tmp, "old-layout")
+    try {
+        $o = Get-RebarModsRoot
+        foreach ($d in @("vise", "plugins", "phonemod-saves")) { [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($o, $d)) }
+        foreach ($f in @("vise\xinput1_4.dll", "vise\vise_core.dll", "vise\ViceHook.dll", "phonemod-v7.dll")) { [IO.File]::WriteAllBytes([IO.Path]::Combine($o, $f), $bytes) }
+        [IO.File]::WriteAllBytes([IO.Path]::Combine($o, "ViceHook.dll"), [byte[]](@($bytes) + @(1, 2, 3)))
+        foreach ($f in @("vise\vise.ini", "phonemod-saves\state.txt", "plugins\p.asi")) { [IO.File]::WriteAllText([IO.Path]::Combine($o, $f), "keep") }
+        $oldHook = [IO.Path]::Combine($o, "ViceHook.dll")
+        [void](Save-ModManifest "vicehook" "ViceHook ASI Loader" "v1" "prerequisite" @($oldHook) $o $false)
+        Sync-RebarManagedMods ""
+        foreach ($f in @("xinput1_4.dll", "vise_core.dll", "ViceHook.dll", "vise.ini", "phonemod-v7.dll", "phonemod-saves\state.txt", "plugins\p.asi")) {
+            Assert-True ([IO.File]::Exists([IO.Path]::Combine($o, $f))) "$f is in Rebar\mods as a build has it"
+        }
+        Assert-False ([IO.Directory]::Exists([IO.Path]::Combine($o, "vise"))) "there is no vise folder"
+        Assert-Equal $bytes.Length ([IO.File]::ReadAllBytes($oldHook).Length) "the one ViceHook.dll is VISE's own"
+        Assert-True ($null -eq (Get-InstalledModManifest "vicehook")) "the standalone one's record is gone"
+        Assert-Equal "phonemod-v7.dll" (@(Get-ModEntries @(Get-ModFolders "") | ForEach-Object { $_.Name }) -join "|") "VISE's files are not listed as mods"
+        Assert-True ([bool](Install-ViceHookPrerequisite $o $true).AlreadyInstalled) "a ViceHook install or update does not replace VISE's"
+        [void](Remove-RebarViseStore)
+        Assert-False ([IO.File]::Exists([IO.Path]::Combine($o, "vise_core.dll")) -or [IO.File]::Exists($oldHook)) "uninstalling VISE removes its files"
+        foreach ($f in @("phonemod-v7.dll", "phonemod-saves\state.txt", "plugins\p.asi")) { Assert-True ([IO.File]::Exists([IO.Path]::Combine($o, $f))) "and leaves $f" }
+    } finally { $env:REBAR_MODS_ROOT = $prevRoot }
     if ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "Achievements.dll"))) { [IO.File]::Delete([IO.Path]::Combine($modsRootDir, "Achievements.dll")) }
     $pandaZip = [IO.Path]::Combine($tmp, "pandamart-layout.zip")
     New-LayoutZip $pandaZip @("mods/phonemod-v7.dll", "mods/pandamart.ini", "mods/catalog/buildings/01c675fb.png", "README.txt")

@@ -131,7 +131,8 @@ function Get-RebarModsRoot {
     [IO.Path]::Combine($root, "mods")
 }
 
-function Get-RebarViseStoreDir { [IO.Path]::Combine((Get-RebarModsRoot), "vise") }
+# VISE's files sit in the root, as they do beside rebar.exe. rebar.exe does not load them from here (mods.rs).
+function Get-RebarViseStoreDir { Get-RebarModsRoot }
 function Get-RebarPluginsStoreDir { [IO.Path]::Combine((Get-RebarModsRoot), "plugins") }
 function Get-RebarScriptsStoreDir { [IO.Path]::Combine((Get-RebarModsRoot), "scripts") }
 function Get-RebarProfilesStoreDir { [IO.Path]::Combine((Get-RebarModsRoot), "profiles") }

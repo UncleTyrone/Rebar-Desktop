@@ -240,6 +240,32 @@ function Test-RebarViseStore {
     (Test-RebarViseFilePresent $x) -and (Test-RebarViseFilePresent $c)
 }
 
+function Test-RebarViseHostsViceHook {
+    # VISE is installed with its own ViceHook.dll, so no other copy is wanted.
+    (Test-RebarViseStore) -and (Test-RebarViseFilePresent ([IO.Path]::Combine((Get-RebarViseStoreDir), "ViceHook.dll")))
+}
+
+function Update-RebarStagingLayout {
+    # Earlier versions kept VISE in Rebar\mods\vise, and a second ViceHook.dll in the root that blocked VISE's own.
+    # VISE's files move to the root, where a build has them. $false: not possible now (the game is running).
+    $root = Get-RebarModsRoot
+    $old = [IO.Path]::Combine($root, "vise")
+    if (-not [IO.Directory]::Exists($old)) { return $true }
+    if ([string]$env:REBAR_MODS_ROOT -eq "" -and
+        (Get-Command -Name Get-RunningRuntimeProcesses -CommandType Function -ErrorAction SilentlyContinue) -and @(Get-RunningRuntimeProcesses).Count -gt 0) { return $false }
+    try {
+        foreach ($name in @(Get-RebarViseRuntimeNames)) {
+            $from = [IO.Path]::Combine($old, $name)
+            $to = [IO.Path]::Combine($root, $name)
+            if (-not ([IO.File]::Exists($from) -or [IO.File]::Exists("$from.off"))) { continue }
+            foreach ($stale in @($to, "$to.off")) { if ([IO.File]::Exists($stale)) { [IO.File]::Delete($stale) } }
+            foreach ($end in @("", ".off")) { if ([IO.File]::Exists("$from$end")) { [IO.File]::Move("$from$end", "$to$end") } }
+        }
+        if (@([IO.Directory]::GetFileSystemEntries($old)).Count -eq 0) { [IO.Directory]::Delete($old) }
+    } catch { return $false }
+    $true
+}
+
 function Get-RebarViseRuntimeNames {
     @("xinput1_4.dll", "vise_core.dll", "ViceHook.dll", "vise.ini", "vise-bundle.json")
 }
@@ -252,10 +278,12 @@ function Import-RebarModsFromExeDir([string]$ExeDir) {
     [void](Clear-RebarBrokenViseDlls $viseStore)
     $hasVise = (Test-RebarViseDllFile ([IO.Path]::Combine($ExeDir, "xinput1_4.dll"))) -and (Test-RebarViseDllFile ([IO.Path]::Combine($ExeDir, "vise_core.dll")))
     if ($hasVise) {
+        # A ViceHook.dll already here without VISE is a standalone one: VISE's own replaces it, whatever its date.
+        $hadVise = Test-RebarViseStore
         foreach ($name in @(Get-RebarViseRuntimeNames)) {
             $src = [IO.Path]::Combine($ExeDir, $name)
             if (-not (Test-RebarViseDllFile $src)) { continue }
-            if (Copy-RebarModFile $src ([IO.Path]::Combine($viseStore, $name)) $true) { $n++ }
+            if (Copy-RebarModFile $src ([IO.Path]::Combine($viseStore, $name)) ($hadVise -or $name -ine "ViceHook.dll")) { $n++ }
         }
         # A build folder Rebar already clones into is kept in step by Sync-RebarManagedMods; only a folder it has
         # not cloned into yet (an older install) is read here, and only files newer than Rebar\mods' own.
@@ -264,8 +292,6 @@ function Import-RebarModsFromExeDir([string]$ExeDir) {
             $n += Copy-RebarModTree ([IO.Path]::Combine($ExeDir, "profiles")) (Get-RebarProfilesStoreDir) $true
             $n += Copy-RebarModTree ([IO.Path]::Combine($ExeDir, "scripts")) (Get-RebarScriptsStoreDir) $true
         }
-        $hook = [IO.Path]::Combine($ExeDir, "ViceHook.dll")
-        if ([IO.File]::Exists($hook)) { [void](Copy-RebarModFile $hook ([IO.Path]::Combine($modsRoot, "ViceHook.dll")) $true) }
     }
     $besideMods = [IO.Path]::Combine($ExeDir, "mods")
     if ([IO.Directory]::Exists($besideMods)) {
@@ -401,7 +427,7 @@ function Copy-RebarModTreeMissing([string]$Source, [string]$Dest) {
 
 function Set-RebarModFileLink([string]$Source, [string]$Dest) {
     # A VISE runtime file (xinput1_4.dll, vise_core.dll, ...) must sit beside rebar.exe for Windows to find it.
-    # It is a copy of the file in Rebar\mods\vise. An older hard link is turned into a copy of its own.
+    # It is a copy of the file in Rebar\mods. An older hard link is turned into a copy of its own.
     if (-not [IO.File]::Exists($Source)) { return $false }
     if (-not (Test-RebarViseDllFile $Source)) { return $false }
     $id = Get-RebarFileIdentity $Source
@@ -463,6 +489,7 @@ function Sync-RebarManagedMods([string]$Exe = "") {
     # An override root is a test or a private store. Do not vacuum the real PC,
     # and do not scan the parent of a test exe: that parent is often %TEMP%.
     $isolated = [string]$env:REBAR_MODS_ROOT -ne ""
+    if (-not (Update-RebarStagingLayout)) { return }
     if (-not $isolated) { [void](Import-RebarModsFromLegacyFolders) }
     [void](Clear-RebarBrokenViseDlls (Get-RebarViseStoreDir))
     $exeDir = ""
@@ -500,10 +527,15 @@ function Sync-RebarManagedMods([string]$Exe = "") {
     }
     foreach ($man in @(Get-InstalledModManifests)) {
         $target = [string]$man.TargetDir
-        if ($target -ne "") { [void](Import-RebarModsFromExeDir $target) }
+        if ($target -ne "" -and $target.TrimEnd('\') -ine (Get-RebarModsRoot)) { [void](Import-RebarModsFromExeDir $target) }
     }
     [void](Move-RebarLooseAsiToPlugins)
     [void](Move-RebarLooseAsiToPlugins)
+    if (Test-RebarViseHostsViceHook) {
+        # ViceHook.dll is VISE's now. A record of the standalone one would turn it off or remove it.
+        $record = [IO.Path]::Combine((Get-ModManifestsDir), "vicehook.json")
+        if ([IO.File]::Exists($record)) { try { [IO.File]::Delete($record) } catch { } }
+    }
     Update-RebarModManifestPaths
     if ($exeDir -eq "") {
         if (Get-Command -Name Apply-RebarDisabledMods -CommandType Function -ErrorAction SilentlyContinue) { Apply-RebarDisabledMods $Exe }
@@ -585,7 +617,14 @@ function Sync-RebarManagedMods([string]$Exe = "") {
 
 function Remove-RebarViseStore {
     $removed = 0
-    foreach ($dir in @((Get-RebarViseStoreDir), (Get-RebarProfilesStoreDir))) {
+    # VISE shares the root with every other mod: only its own files go.
+    foreach ($name in @(Get-RebarViseRuntimeNames)) {
+        $file = [IO.Path]::Combine((Get-RebarViseStoreDir), $name)
+        foreach ($cand in @($file, "$file.off")) {
+            if ([IO.File]::Exists($cand)) { try { [IO.File]::Delete($cand); $removed++ } catch { } }
+        }
+    }
+    foreach ($dir in @((Get-RebarProfilesStoreDir))) {
         if (-not [IO.Directory]::Exists($dir)) { continue }
         try { [IO.Directory]::Delete($dir, $true); $removed++ } catch { }
     }
@@ -600,8 +639,6 @@ function Remove-RebarViseStore {
     }
     $lib = [IO.Path]::Combine((Get-RebarScriptsStoreDir), "lib")
     if ([IO.Directory]::Exists($lib)) { try { [IO.Directory]::Delete($lib, $true); $removed++ } catch { } }
-    $hook = [IO.Path]::Combine((Get-RebarModsRoot), "ViceHook.dll")
-    if ([IO.File]::Exists($hook)) { try { [IO.File]::Delete($hook); $removed++ } catch { } }
     $removed
 }
 
@@ -785,7 +822,8 @@ function Get-InstalledModsPageEntries($App) {
             }
         }
     }
-    if ([bool]$prereq.ViceHookReady) {
+    # VISE's own ViceHook.dll is part of VISE, not a separate mod.
+    if ([bool]$prereq.ViceHookReady -and -not (Test-RebarViseHostsViceHook)) {
         $man = Get-InstalledModManifest "vicehook"
         $ver = if ($null -ne $man) { [string]$man.Version } else { "" }
         $detail = [string]$prereq.ModsDir
@@ -985,6 +1023,7 @@ function Install-ViseFromBundle([string]$PackagePath, [string]$ExePath, [string]
     if ([string]::IsNullOrWhiteSpace($ExePath) -or -not [IO.File]::Exists($ExePath)) {
         throw "Select a Rebar build first so VISE knows where to install."
     }
+    if (-not (Update-RebarStagingLayout)) { throw "Close the game before installing VISE." }
     $exeDir = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($ExePath))
     $viseStore = Get-RebarViseStoreDir
     Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -1015,12 +1054,6 @@ function Install-ViseFromBundle([string]$PackagePath, [string]$ExePath, [string]
             }
             if (-not (Copy-RebarModFile $tmpOut $dest)) { throw "Could not write $dest." }
             $installed.Add($dest)
-            if ($rel -ieq "ViceHook.dll") {
-                $hookDest = [IO.Path]::Combine((Get-RebarModsRoot), "ViceHook.dll")
-                [void][IO.Directory]::CreateDirectory((Get-RebarModsRoot))
-                if (-not (Copy-RebarModFile $tmpOut $hookDest)) { throw "Could not write $hookDest." }
-                $installed.Add($hookDest)
-            }
         }
     } finally {
         $zip.Dispose()
@@ -1079,6 +1112,10 @@ function Install-VisePrerequisite([string]$ExePath) {
 function Install-ViceHookPrerequisite([string]$TargetModsDir, [bool]$Force = $false) {
     if ([string]::IsNullOrWhiteSpace($TargetModsDir)) {
         $TargetModsDir = Get-RebarModsRoot
+    }
+    if (-not (Update-RebarStagingLayout)) { throw "Close the game before installing ViceHook." }
+    if (Test-RebarViseHostsViceHook) {
+        return [pscustomobject]@{ AlreadyInstalled = $true; Version = "installed"; Files = @([IO.Path]::Combine((Get-RebarViseStoreDir), "ViceHook.dll")) }
     }
     $existing = [IO.Path]::Combine($TargetModsDir, "ViceHook.dll")
     if (-not $Force -and ([IO.File]::Exists($existing) -or [IO.File]::Exists($existing + ".off"))) {
@@ -2014,7 +2051,10 @@ function Install-ModArchiveOrFile([string]$SourcePath, [string]$TargetModsDir, [
     $realName = if ($FileName -ne "") { [IO.Path]::GetFileName($FileName) } else { [IO.Path]::GetFileName($SourcePath) }
     $ext = [IO.Path]::GetExtension($realName).ToLowerInvariant()
     $layoutInstall = Test-RebarUsesModLayout $TargetModsDir
-    if ($layoutInstall) { $TargetModsDir = Get-RebarModsRoot }
+    if ($layoutInstall) {
+        if (-not (Update-RebarStagingLayout)) { throw "Close the game before installing mods." }
+        $TargetModsDir = Get-RebarModsRoot
+    }
 
     if ($ext -eq ".zip") {
         Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -2051,8 +2091,8 @@ function Install-ModArchiveOrFile([string]$SourcePath, [string]$TargetModsDir, [
                     if ($sameStemDll) {
                         # worldsmith.asi and worldsmith.dll are the same trainer. One copy is enough.
                         $dest = ""
-                    } elseif ($viseStarts -and $leafName -ieq "ViceHook.dll") {
-                        # VISE already hosts ViceHook. A second ViceHook.dll in the mods folder fights it.
+                    } elseif ($viseStarts -and (Get-RebarViseRuntimeNames) -contains $leafName) {
+                        # A package never replaces VISE's own files, ViceHook.dll included.
                         $dest = ""
                     } elseif ($rel -match '(?i)^tools/ViseLoader\.dll$') {
                         # The drug mod's own installer copies this into the mods folder only when VISE is not already started.

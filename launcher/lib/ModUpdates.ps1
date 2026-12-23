@@ -74,7 +74,6 @@ function Get-ManagedModTogglePaths([string]$Id) {
     }
     if ($Id -ieq "vicehook") {
         & $add ([IO.Path]::Combine((Get-RebarModsRoot), "ViceHook.dll"))
-        & $add ([IO.Path]::Combine((Get-RebarViseStoreDir), "ViceHook.dll"))
     }
     if ($Id -ieq "gta-vi-rich-presence") {
         & $add ([IO.Path]::Combine((Get-RebarScriptsStoreDir), "discord_rpc.luau"))

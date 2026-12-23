@@ -49,6 +49,9 @@ function Get-ModEntries($Folders) {
         $files = @()
         try { $files = @([IO.Directory]::GetFiles([string]$f.Path)) } catch { continue }
         $inFolder = @{}
+        # VISE's own files are not mods: rebar.exe skips them here, and VISE starts from beside rebar.exe.
+        $core = [IO.Path]::Combine([string]$f.Path, "vise_core.dll")
+        $viseFiles = if ([IO.File]::Exists($core) -or [IO.File]::Exists("$core.off")) { @("xinput1_4.dll", "vise_core.dll", "vicehook.dll") } else { @() }
         foreach ($file in ($files | Sort-Object)) {
             $leaf = [IO.Path]::GetFileName($file)
             $enabled = $true
@@ -56,6 +59,7 @@ function Get-ModEntries($Folders) {
             if ($leaf.EndsWith(".off", [StringComparison]::OrdinalIgnoreCase)) { $enabled = $false; $name = $leaf.Substring(0, $leaf.Length - 4) }
             $ext = [IO.Path]::GetExtension($name).ToLowerInvariant()
             if ((Get-ModFileKinds) -notcontains $ext) { continue }
+            if ($viseFiles -contains $name.ToLowerInvariant()) { continue }
             if (Test-IsLinkedPath $file) { continue }
             $size = 0L
             try { $size = ([IO.FileInfo]$file).Length } catch { }
