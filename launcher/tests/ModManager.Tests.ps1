@@ -370,6 +370,18 @@ try {
     $onPage = @(Get-InstalledModsPageEntries $fakeApp)
     $viseOn = @($onPage | Where-Object { [string]$_.Id -eq "vise" }) | Select-Object -First 1
     Assert-True ([bool]$viseOn.Enabled) "turning VISE back on restores it"
+    $viseTargets = @(Get-InstalledModUpdateTargets $fakeApp | Where-Object { [string]$_.Id -eq "vise" })
+    Assert-Equal 1 $viseTargets.Count "VISE is an installed mod the update check can refresh"
+    Assert-Equal "vise" ([string]$viseTargets[0].Kind) "and its update uses the VISE release"
+    $viseStore = Get-RebarViseStoreDir
+    [void][IO.Directory]::CreateDirectory($viseStore)
+    [IO.File]::WriteAllBytes([IO.Path]::Combine($viseStore, "xinput1_4.dll"), $bytes)
+    [IO.File]::WriteAllBytes([IO.Path]::Combine($viseStore, "vise_core.dll"), $bytes)
+    [IO.File]::WriteAllBytes([IO.Path]::Combine($viseStore, "ViceHook.dll"), $bytes)
+    Assert-True (Test-RebarViseHostsViceHook) "VISE's own ViceHook.dll is the copy this install uses"
+    $hookTargets = @(Get-InstalledModUpdateTargets $fakeApp | Where-Object { [string]$_.Id -eq "vicehook" })
+    Assert-Equal 0 $hookTargets.Count "ViceHook that ships with VISE is updated with VISE, not as its own mod"
+    Remove-Item -LiteralPath ([IO.Path]::Combine($viseStore, "xinput1_4.dll")), ([IO.Path]::Combine($viseStore, "vise_core.dll")), ([IO.Path]::Combine($viseStore, "ViceHook.dll")) -Force -ErrorAction SilentlyContinue
     $zipKeep = [IO.Path]::Combine($tmp, "keep-ini.zip")
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zipKeepOut = [System.IO.Compression.ZipFile]::Open($zipKeep, "Create")

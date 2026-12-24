@@ -2577,7 +2577,7 @@ function New-RebarWindow {
         ModsCatalogSource = "all"; ModsCatalogCategory = "all"; ModsCatalogLimit = 80; ModsCatalogInstalling = @{}
         ModsIniMode = "visual"; ModsIniCurrentPath = ""; ModsIniOriginalText = ""; ModsIniControls = @()
         ModsUpdateMap = @{}; ModsUpdateChecking = $false; ModsUpdateChecked = $false; ModsUpdateTargets = @(); ModsUpdateSawCatalog = $false
-        ModsUpdateInstalling = $false; ModsUpdateInstallCount = 0; ModsUpdateCheckAgain = $false; ModsUpdateResult = ""
+        ModsUpdateInstalling = $false; ModsUpdateInstallCount = 0; ModsUpdateCheckAgain = $false; ModsUpdateResult = ""; ModsPrereqUpdating = ""
         ModsUpdateQueue = @(); ModsUpdateCurrent = $null; ModsUpdateDone = @(); ModsUpdateFailed = @()
         ModsPageSnapshot = $null; ModsPageLoading = $false; ModsPageLoadAgain = $false; ModsPageSnapshotStale = $false; ModsPageApply = $false
         ModsPageDataEpoch = 0; ModsPageLoadEpoch = 0
@@ -8155,6 +8155,7 @@ function Complete-UiModsUpdateCheck($App, $Result, [string]$ErrorText) {
         $ready = @($rows | Where-Object { $null -ne $_ -and [bool]$_.HasUpdate }).Count -gt 0
         $App.El.ModsUpdateAll.IsEnabled = $ready
     }
+    try { Update-ModsPrereqBanner $App } catch { }
     if ([string]$App.Page -eq "Mods" -and (Test-ModsPageSnapshotReady $App)) {
         try {
             $App.ModsPageApply = $true
@@ -8357,6 +8358,9 @@ function Watch-UiModsUpdateJobs($App) {
 function Invoke-UiInstalledModUpdate($App, $Control, $Info) {
     $id = [string]$Control.Tag
     $target = Get-UiInstalledModUpdateTarget $App $id
+    if ($null -eq $target -and ($id -ieq "vise" -or $id -ieq "vicehook")) {
+        $target = Get-UiLoaderUpdateTarget $id
+    }
     if ($null -eq $target) {
         $App.ModsUpdateResult = "That mod has no update source."
         if ($App.El.ContainsKey("ModsUpdateStatus")) { $App.El.ModsUpdateStatus.Text = [string]$App.ModsUpdateResult }

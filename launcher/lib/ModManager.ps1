@@ -2628,24 +2628,116 @@ function Update-ModsPrereqBanner($App) {
     } else {
         $st = Get-ModPrerequisitesStatus ([string]$App.Settings.Exe)
     }
+    $viseVer = ""
+    $hookVer = ""
+    $viseMan = Get-InstalledModManifest "vise"
+    if ($null -ne $viseMan) { $viseVer = [string]$viseMan.Version }
+    $hookMan = Get-InstalledModManifest "vicehook"
+    if ($null -ne $hookMan) { $hookVer = [string]$hookMan.Version }
+    if ($hookVer -eq "" -and (Test-RebarViseHostsViceHook)) {
+        $bundle = [IO.Path]::Combine((Get-RebarViseStoreDir), "vise-bundle.json")
+        if ([IO.File]::Exists($bundle)) {
+            try { $hookVer = [string](Read-JsonFile $bundle).vicehook_abi } catch { $hookVer = "" }
+        }
+    }
+    $busy = ""
+    if ($App.ContainsKey("ModsPrereqUpdating")) { $busy = [string]$App.ModsPrereqUpdating }
+    $viseUpdate = $false
+    $hookUpdate = $false
+    if (Get-Command -Name Get-InstalledModUpdateRow -CommandType Function -ErrorAction SilentlyContinue) {
+        $viseRow = Get-InstalledModUpdateRow $App "vise"
+        $viseUpdate = ($null -ne $viseRow -and [bool]$viseRow.HasUpdate)
+        if (-not (Test-RebarViseHostsViceHook)) {
+            $hookRow = Get-InstalledModUpdateRow $App "vicehook"
+            $hookUpdate = ($null -ne $hookRow -and [bool]$hookRow.HasUpdate)
+        }
+    }
     if ($e.ContainsKey("ModsViseStatus")) {
-        $e.ModsViseStatus.Text = if ($st.ViseInstalled) { "VISE: Ready" } elseif ($st.ProxyConflict) { "VISE: Conflict" } else { "VISE: Not installed" }
+        $viseText = if ($st.ViseInstalled) { "VISE: Ready" } elseif ($st.ProxyConflict) { "VISE: Conflict" } else { "VISE: Not installed" }
+        if ($st.ViseInstalled -and $viseVer -ne "") { $viseText = "$viseText  $viseVer" }
+        $e.ModsViseStatus.Text = $viseText
         $e.ModsViseStatus.Foreground = Get-UiBrush $App $(if ($st.ViseInstalled) { "Ok" } elseif ($st.ProxyConflict) { "Bad" } else { "Muted" })
     }
     if ($e.ContainsKey("ModsViseInstallBtn")) {
-        $e.ModsViseInstallBtn.Visibility = if ($st.ViseInstalled) { "Collapsed" } else { "Visible" }
+        if ($busy -eq "vise") {
+            $e.ModsViseInstallBtn.Visibility = "Visible"
+            $e.ModsViseInstallBtn.Content = "Updating"
+            $e.ModsViseInstallBtn.IsEnabled = $false
+        } elseif (-not [bool]$st.ViseInstalled) {
+            $e.ModsViseInstallBtn.Visibility = "Visible"
+            $e.ModsViseInstallBtn.Content = "Install VISE"
+            $e.ModsViseInstallBtn.IsEnabled = ($busy -eq "")
+        } elseif ($viseUpdate) {
+            $e.ModsViseInstallBtn.Visibility = "Visible"
+            $e.ModsViseInstallBtn.Content = "Update VISE"
+            $e.ModsViseInstallBtn.IsEnabled = ($busy -eq "")
+        } else {
+            $e.ModsViseInstallBtn.Visibility = "Collapsed"
+        }
     }
     if ($e.ContainsKey("ModsViceHookStatus")) {
-        $e.ModsViceHookStatus.Text = if ($st.ViceHookReady) { "ViceHook: Ready" } else { "ViceHook: Not installed" }
+        $hookText = if ($st.ViceHookReady) { "ViceHook: Ready" } else { "ViceHook: Not installed" }
+        if ($st.ViceHookReady -and $hookVer -ne "") { $hookText = "$hookText  $hookVer" }
+        elseif ($st.ViceHookReady -and (Test-RebarViseHostsViceHook)) { $hookText = "ViceHook: Ready  included with VISE" }
+        $e.ModsViceHookStatus.Text = $hookText
         $e.ModsViceHookStatus.Foreground = Get-UiBrush $App $(if ($st.ViceHookReady) { "Ok" } else { "Muted" })
     }
     if ($e.ContainsKey("ModsViceHookInstallBtn")) {
-        $e.ModsViceHookInstallBtn.Visibility = if ($st.ViceHookReady) { "Collapsed" } else { "Visible" }
+        if ($busy -eq "vicehook") {
+            $e.ModsViceHookInstallBtn.Visibility = "Visible"
+            $e.ModsViceHookInstallBtn.Content = "Updating"
+            $e.ModsViceHookInstallBtn.IsEnabled = $false
+        } elseif (-not [bool]$st.ViceHookReady) {
+            $e.ModsViceHookInstallBtn.Visibility = "Visible"
+            $e.ModsViceHookInstallBtn.Content = "Install ViceHook"
+            $e.ModsViceHookInstallBtn.IsEnabled = ($busy -eq "")
+        } elseif ($hookUpdate) {
+            $e.ModsViceHookInstallBtn.Visibility = "Visible"
+            $e.ModsViceHookInstallBtn.Content = "Update ViceHook"
+            $e.ModsViceHookInstallBtn.IsEnabled = ($busy -eq "")
+        } else {
+            $e.ModsViceHookInstallBtn.Visibility = "Collapsed"
+        }
     }
     if ($e.ContainsKey("ModsPrereqStatus")) {
         $vise = if ($st.ViseInstalled) { "VISE: Ready" } elseif ($st.ProxyConflict) { "VISE: Conflict" } else { "VISE: Not installed" }
         $vh = if ($st.ViceHookReady) { "ViceHook: Ready" } else { "ViceHook: Not installed" }
         $e.ModsPrereqStatus.Text = "$vise   |   $vh"
+    }
+}
+
+function Get-UiLoaderUpdateTarget([string]$Id) {
+    $name = if ($Id -ieq "vicehook") { "ViceHook ASI Loader" } else { "VISE Plugin Loader" }
+    $man = Get-InstalledModManifest $Id
+    $ver = if ($null -ne $man) { [string]$man.Version } else { "" }
+    [pscustomobject]@{ Id = $Id; Name = $name; Version = $ver; Kind = $Id.ToLowerInvariant(); Mod = $null; Enabled = $true }
+}
+
+function Start-UiLoaderUpdate($App, [string]$Id) {
+    if ($App.ContainsKey("ModsPrereqUpdating") -and [string]$App.ModsPrereqUpdating -ne "") { return }
+    $App.ModsPrereqUpdating = $Id.ToLowerInvariant()
+    Update-ModsPrereqBanner $App
+    $exe = [string]$App.Settings.Exe
+    $game = [string]$App.Folders.GameDir
+    $data = [string]$App.Folders.DataDir
+    $target = Get-UiLoaderUpdateTarget $Id
+    $script = @'
+param($Target, $ExePath, $GameDir, $DataDir)
+Update-InstalledModFromRelease $Target $ExePath $GameDir $DataDir
+'@
+    $jobArgs = New-Object object[] 4
+    $jobArgs[0] = $target
+    $jobArgs[1] = $exe
+    $jobArgs[2] = $game
+    $jobArgs[3] = $data
+    $label = if ($Id -ieq "vicehook") { "ViceHook" } else { "VISE" }
+    Set-Status $App "Updating $label..." "info"
+    try {
+        [void](Start-UiJob $App "install-loader-update" $script $jobArgs "Complete-UiPrereqInstall")
+    } catch {
+        $App.ModsPrereqUpdating = ""
+        Update-ModsPrereqBanner $App
+        Set-Status $App "Update failed: $($_.Exception.Message)" "bad"
     }
 }
 
@@ -2655,26 +2747,63 @@ function Invoke-UiModsInstallVise($App, $Control, $Info) {
         Set-Status $App "Select a build on the Play page before installing VISE." "warn"
         return
     }
+    $st = Get-ModPrerequisitesStatus $exe
+    if ([bool]$st.ViseInstalled) {
+        $row = $null
+        if (Get-Command -Name Get-InstalledModUpdateRow -CommandType Function -ErrorAction SilentlyContinue) { $row = Get-InstalledModUpdateRow $App "vise" }
+        if ($null -eq $row -or -not [bool]$row.HasUpdate) { return }
+        Start-UiLoaderUpdate $App "vise"
+        return
+    }
     Set-Status $App "Installing VISE plugin loader..." "info"
     [void](Start-UiJob $App "install-vise" 'param($exePath) Install-VisePrerequisite $exePath' @($exe) "Complete-UiPrereqInstall")
 }
 
 function Invoke-UiModsInstallViceHook($App, $Control, $Info) {
+    $exe = [string]$App.Settings.Exe
+    $st = Get-ModPrerequisitesStatus $exe
+    if ([bool]$st.ViceHookReady) {
+        if (Test-RebarViseHostsViceHook) { return }
+        $row = $null
+        if (Get-Command -Name Get-InstalledModUpdateRow -CommandType Function -ErrorAction SilentlyContinue) { $row = Get-InstalledModUpdateRow $App "vicehook" }
+        if ($null -eq $row -or -not [bool]$row.HasUpdate) { return }
+        Start-UiLoaderUpdate $App "vicehook"
+        return
+    }
     $target = Get-RebarModsRoot
     Set-Status $App "Installing ViceHook ASI loader..." "info"
     [void](Start-UiJob $App "install-vicehook" 'param($dir) Install-ViceHookPrerequisite $dir' @($target) "Complete-UiPrereqInstall")
 }
 
 function Complete-UiPrereqInstall($App, $Result, [string]$ErrorText) {
+    $updated = ""
+    if ($App.ContainsKey("ModsPrereqUpdating")) { $updated = [string]$App.ModsPrereqUpdating }
+    if ($App.ContainsKey("ModsPrereqUpdating")) { $App.ModsPrereqUpdating = "" }
     if ($ErrorText -ne "") {
-        Set-Status $App "Prerequisite install failed: $ErrorText" "bad"
-        [void](Show-RebarDialog -Owner $App.Window -Title "Install Failed" -Kind "warn" -Message $ErrorText)
+        Update-ModsPrereqBanner $App
+        $what = if ($updated -ne "") { "Update" } else { "Install" }
+        Set-Status $App "Prerequisite $($what.ToLowerInvariant()) failed: $ErrorText" "bad"
+        [void](Show-RebarDialog -Owner $App.Window -Title "$what Failed" -Kind "warn" -Message $ErrorText)
         return
+    }
+    if ($updated -ne "" -and $null -ne $Result -and (Get-Command -Name Set-UiInstalledModUpdated -CommandType Function -ErrorAction SilentlyContinue)) {
+        Set-UiInstalledModUpdated $App $Result
+        if ($updated -eq "vicehook") {
+            Set-UiInstalledModUpdated $App ([pscustomobject]@{ Id = "vicehook"; Tag = [string]$Result.Tag })
+        }
     }
     Request-UiModsSync $App
     Update-ModsPrereqBanner $App
     Update-ModsView $App -SkipSync -Force
-    Set-Status $App "Mod loader installed and ready." "ok"
+    if ($updated -eq "vise") {
+        $tag = if ($null -ne $Result) { [string]$Result.Tag } else { "" }
+        Set-Status $App $(if ($tag -ne "") { "VISE updated to $tag." } else { "VISE updated." }) "ok"
+    } elseif ($updated -eq "vicehook") {
+        $tag = if ($null -ne $Result) { [string]$Result.Tag } else { "" }
+        Set-Status $App $(if ($tag -ne "") { "ViceHook updated to $tag." } else { "ViceHook updated." }) "ok"
+    } else {
+        Set-Status $App "Mod loader installed and ready." "ok"
+    }
 }
 
 # ---------------------------------------------------------------- INI Editor UI Handlers (Visual + Raw)

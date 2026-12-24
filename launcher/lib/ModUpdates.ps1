@@ -409,9 +409,17 @@ function Update-InstalledModFromRelease($Target, [string]$Exe, [string]$GameDir,
             if ([IO.File]::Exists($tmp)) { try { [IO.File]::Delete($tmp) } catch { } }
         }
     } elseif ([string]$Target.Kind -eq "vicehook") {
-        $res = Install-ViceHookPrerequisite (Get-RebarModsRoot) $true
-        $tag = [string]$res.Version
-        $count = @($res.Files).Count
+        if (Test-RebarViseHostsViceHook) {
+            # VISE ships the ViceHook.dll this install loads. Updating VISE replaces that copy.
+            $viseTarget = [pscustomobject]@{ Id = "vise"; Name = "VISE Plugin Loader"; Version = [string]$Target.Version; Kind = "vise"; Mod = $null; Enabled = $true }
+            $viseDone = Update-InstalledModFromRelease $viseTarget $Exe $GameDir $DataDir
+            $tag = [string]$viseDone.Tag
+            $count = [int]$viseDone.FileCount
+        } else {
+            $res = Install-ViceHookPrerequisite (Get-RebarModsRoot) $true
+            $tag = [string]$res.Version
+            $count = @($res.Files).Count
+        }
     } elseif ($id -ieq "gta-vi-rich-presence") {
         $rpc = Install-GtaViRichPresence $Exe $DataDir
         $tag = [string]$rpc.Version

@@ -1076,6 +1076,32 @@ $hookEntry = @($pageMods | Where-Object { [string]$_.Name -eq "community-hook.as
 Assert-True (@($hookEntry.ConfigPaths).Count -ge 1) "the plugin row carries its own config file"
 $viseEntry = @($pageMods | Where-Object { [string]$_.Id -eq "vise" }) | Select-Object -First 1
 Assert-True ([bool]$viseEntry.CanToggle) "VISE can be disabled from Installed Mods"
+$app.ModsUpdateMap = @{}
+Update-ModsPrereqBanner $app
+Assert-Equal "Collapsed" ([string]$e.ModsViseInstallBtn.Visibility) "an installed VISE hides Update until a newer release is found"
+Assert-True ([string]$e.ModsViseStatus.Text -like "VISE: Ready*") "the loader line says VISE is ready"
+Assert-Equal "Install ViceHook" ([string]$e.ModsViceHookInstallBtn.Content) "ViceHook still offers Install until it is present"
+$app.ModsUpdateMap = @{ vise = [pscustomobject]@{ Id = "vise"; Name = "VISE Plugin Loader"; Version = "v0.9.8"; Latest = "v0.9.9"; HasUpdate = $true; Error = "" } }
+Update-ModsPrereqBanner $app
+Assert-Equal "Visible" ([string]$e.ModsViseInstallBtn.Visibility) "a newer VISE release shows Update VISE"
+Assert-Equal "Update VISE" ([string]$e.ModsViseInstallBtn.Content) "and that button updates VISE"
+$app.ModsUpdateMap = @{}
+Update-ModsPrereqBanner $app
+Assert-Equal "Collapsed" ([string]$e.ModsViseInstallBtn.Visibility) "Update VISE hides again when that release is already installed"
+$hookProbe = [IO.Path]::Combine((Get-RebarModsRoot), "ViceHook.dll")
+[IO.File]::WriteAllBytes($hookProbe, $visePe)
+Update-ModsPrereqBanner $app
+Assert-Equal "Collapsed" ([string]$e.ModsViceHookInstallBtn.Visibility) "an installed ViceHook hides Update until a newer release is found"
+$app.ModsUpdateMap = @{ vicehook = [pscustomobject]@{ Id = "vicehook"; Name = "ViceHook ASI Loader"; Version = "v1"; Latest = "v2"; HasUpdate = $true; Error = "" } }
+Update-ModsPrereqBanner $app
+if (Test-RebarViseHostsViceHook) {
+    Assert-Equal "Collapsed" ([string]$e.ModsViceHookInstallBtn.Visibility) "ViceHook that comes with VISE does not get its own Update button"
+} else {
+    Assert-Equal "Update ViceHook" ([string]$e.ModsViceHookInstallBtn.Content) "a newer standalone ViceHook shows Update ViceHook"
+}
+if ([IO.File]::Exists($hookProbe)) { [IO.File]::Delete($hookProbe) }
+$app.ModsUpdateMap = @{}
+Update-ModsPrereqBanner $app
 $configButtons = 0
 foreach ($card in @($e.ModsRows.Children)) {
     if ($null -eq $card.Child) { continue }
@@ -1094,7 +1120,13 @@ foreach ($card in @($e.ModsRows.Children)) {
 Assert-True ($configButtons -ge 1) "Installed Mods shows Config next to a mod that has an ini"
 Assert-True ($e.ModsSummary.Text -ne "") "the summary says what loads"
 Remove-Item -LiteralPath ([IO.Path]::Combine($exeDirUi, "xinput1_4.dll")), ([IO.Path]::Combine($exeDirUi, "vise_core.dll")), ([IO.Path]::Combine($plugDir, "vise-menu.asi")), ([IO.Path]::Combine($plugDir, "vise-menu.ini")), ([IO.Path]::Combine($plugDir, "community-hook.asi")), ([IO.Path]::Combine($plugDir, "community-hook.ini")) -Force -ErrorAction SilentlyContinue
+foreach ($viseName in @("xinput1_4.dll", "vise_core.dll", "ViceHook.dll")) {
+    $stored = [IO.Path]::Combine((Get-RebarViseStoreDir), $viseName)
+    if ([IO.File]::Exists($stored)) { [IO.File]::Delete($stored) }
+}
 Update-ModsView $app
+Update-ModsPrereqBanner $app
+Assert-Equal "Install VISE" ([string]$e.ModsViseInstallBtn.Content) "removing VISE puts Install VISE back"
 Set-SwitchValue $app.Settings "REBAR_NO_MODS" "0"
 $e.ModsDisableAll.IsChecked = $true
 Invoke-UiModsDisableAll $app $e.ModsDisableAll $null
