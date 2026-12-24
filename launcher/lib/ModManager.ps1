@@ -1,8 +1,9 @@
 # lib/ModManager.ps1: Unified Mods Manager for Rebar:
 # - Security guards: PE64/AMD64 DLL header check, zip-slip & proxy DLL blocklist, SHA-256 verification
 # - Automatic prerequisite manager: VISE (letilav0/VISE) & ViceHook.dll
-# - 11 curated 1-click mods with real AmericasLauncher endpoints (GitHub + Gitea)
-# - Unified Catalog merging Curated + PortWatch VI (live) + gta6-mods.fr (live WordPress REST API)
+# - 12 curated 1-click mods with real AmericasLauncher endpoints (GitHub + Gitea)
+# - Community catalog entries for Robbery Partner and the Eq Transmission Control fork
+# - Unified Catalog merging Curated + community catalog + PortWatch VI (live) + gta6-mods.fr (live WordPress REST API)
 # - Downloads folder auto-watcher for Turnstile-gated community zips (no WebView2)
 # - Structured Visual + Raw inline .ini editor across mods\, plugins\, scripts\, and exe folder.
 # Pure PowerShell 5.1, ASCII only.
@@ -1502,6 +1503,26 @@ function Get-CuratedModsCatalog {
     )
 }
 
+function Get-CommunityModsCatalog {
+    # Always-listed community installs. These stay on the Community filter even when the live lists are offline.
+    @(
+        [pscustomobject]@{
+            Id = "robbery-partner"; Name = "Robbery Partner"; Repo = "UncleTyrone/robbery-partner"
+            Host = "github.com"; ApiType = "github"; AssetPattern = '(?i)^robbery_partner\.luau$'
+            Prereq = "vise"; Category = "Fun"; TargetKind = "mods"; ModifiesGameDir = $false; LocksWeatherFix = $false
+            Version = "v0.1.0"; ForkOf = ""; ForkOfName = ""; Recommended = $false
+            Summary = "Jason or Lucia help with a robbery after you start it, pick up loose loot, stow bags, and match your weapon wheel. Auto-installs VISE."
+        }
+        [pscustomobject]@{
+            Id = "eq-transmission-control-fork"; Name = "Eq Transmission Control"; Repo = "UncleTyrone/Eq-Transmission-control"
+            Host = "github.com"; ApiType = "github"; AssetPattern = '(?i)^ManualTransmission\.asi$'
+            Prereq = "vise"; Category = "Fun"; TargetKind = "plugins"; ModifiesGameDir = $false; LocksWeatherFix = $false
+            Version = "v0.2.0"; ForkOf = "MonolithBI/Eq-Transmission-control"; ForkOfName = "Eq Transmission Control"; Recommended = $true
+            Summary = "Fork of Eq Transmission Control by MonolithBI. Recommended over the original. Manual gearbox plugin with a rev counter. Auto-installs VISE."
+        }
+    )
+}
+
 function Test-VariableWeatherEnabled($Folders) {
     foreach ($e in @(Get-ModEntries $Folders)) {
         if ($e.Enabled -and $e.Name -imatch 'variableweather') { return $true }
@@ -1752,6 +1773,25 @@ function Get-Gta6ModsCatalogLive {
 
 # ---------------------------------------------------------------- Unified Catalog (Curated + PortWatch + gta6-mods.fr)
 
+function Test-UnifiedModsCatalogDuplicate($List, [string]$Repo, [string]$Name, [string]$ForkOf = "") {
+    # Same repo is always a duplicate. The same display name is a duplicate unless one entry is a fork of the other.
+    $rk = ([string]$Repo).ToLowerInvariant()
+    $nk = (([string]$Name -replace '[^A-Za-z0-9]', '').ToLowerInvariant())
+    $fk = ([string]$ForkOf).ToLowerInvariant()
+    if ($null -eq $List) { return $false }
+    foreach ($e in $List) {
+        $erk = ([string]$e.Repo).ToLowerInvariant()
+        if ($rk -ne "" -and $erk -eq $rk) { return $true }
+        $enk = (([string]$e.Name -replace '[^A-Za-z0-9]', '').ToLowerInvariant())
+        if ($nk -eq "" -or $enk -ne $nk) { continue }
+        $efk = ([string](Get-CatalogProp $e "ForkOf" "")).ToLowerInvariant()
+        if ($fk -ne "" -and $erk -eq $fk) { continue }
+        if ($efk -ne "" -and $rk -ne "" -and $efk -eq $rk) { continue }
+        return $true
+    }
+    $false
+}
+
 function Build-UnifiedModsCatalog($PortwatchCatalog = $null, $Gta6Mods = @()) {
     $byRepo = @{}
     $byName = @{}
@@ -1798,19 +1838,60 @@ function Build-UnifiedModsCatalog($PortwatchCatalog = $null, $Gta6Mods = @()) {
             InstallKind     = "direct"
             ProjectUrl      = "https://$($cm.Host)/$($cm.Repo)"
             WpId            = 0
+            ForkOf          = ""
+            ForkOfName      = ""
+            Recommended     = $false
         }
         $list.Add($item)
         if ($rk -ne "") { $byRepo[$rk] = $true }
         if ($nk -ne "") { $byName[$nk] = $true }
     }
 
-    # 2. PortWatch VI Live Mods (deduplicated against Curated)
+    # 2. Community catalog (always listed, including offline)
+    foreach ($cm in @(Get-CommunityModsCatalog)) {
+        $rk = ([string]$cm.Repo).ToLowerInvariant()
+        $nk = (($cm.Name -replace '[^A-Za-z0-9]', '').ToLowerInvariant())
+        $forkOf = [string](Get-CatalogProp $cm "ForkOf" "")
+        if (Test-UnifiedModsCatalogDuplicate $list $cm.Repo $cm.Name $forkOf) { continue }
+        $item = [pscustomobject]@{
+            Id              = $cm.Id
+            Name            = $cm.Name
+            Repo            = $cm.Repo
+            Host            = $cm.Host
+            ApiType         = $cm.ApiType
+            AssetPattern    = $cm.AssetPattern
+            Source          = "community"
+            SourceLabel     = "Community"
+            Featured        = $false
+            Category        = (Normalize-ModCategory $cm.Category)
+            Summary         = $cm.Summary
+            Version         = [string](Get-CatalogProp $cm "Version" "")
+            Likes           = 0
+            Verified        = $false
+            VerifiedLabel   = ""
+            Prereq          = $cm.Prereq
+            TargetKind      = $cm.TargetKind
+            ModifiesGameDir = [bool]$cm.ModifiesGameDir
+            LocksWeatherFix = [bool]$cm.LocksWeatherFix
+            InstallKind     = "direct"
+            ProjectUrl      = "https://$($cm.Host)/$($cm.Repo)"
+            WpId            = 0
+            ForkOf          = $forkOf
+            ForkOfName      = [string](Get-CatalogProp $cm "ForkOfName" "")
+            Recommended     = [bool](Get-CatalogProp $cm "Recommended" $false)
+        }
+        $list.Add($item)
+        if ($rk -ne "") { $byRepo[$rk] = $true }
+        if ($nk -ne "") { $byName[$nk] = $true }
+    }
+
+    # 3. PortWatch VI Live Mods (deduplicated against Curated and the community catalog)
     if ($null -ne $PortwatchCatalog) {
         foreach ($pm in @($PortwatchCatalog.Mods)) {
             if ([string]$pm.Category -ieq "launchers") { continue }
             $rk = ([string]$pm.Repo).ToLowerInvariant()
             $nk = (($pm.Name -replace '[^A-Za-z0-9]', '').ToLowerInvariant())
-            if (($rk -ne "" -and $byRepo.ContainsKey($rk)) -or ($nk -ne "" -and $byName.ContainsKey($nk))) { continue }
+            if (Test-UnifiedModsCatalogDuplicate $list $pm.Repo $pm.Name "") { continue }
             $item = [pscustomobject]@{
                 Id              = $pm.Id
                 Name            = $pm.Name
@@ -1834,6 +1915,9 @@ function Build-UnifiedModsCatalog($PortwatchCatalog = $null, $Gta6Mods = @()) {
                 InstallKind     = $(if ([bool]$pm.CanInstall -or @("gitlab.com","codeberg.org","codefloe.com") -contains [string]$pm.Host) { "direct" } else { "browser-watch" })
                 ProjectUrl      = [string]$pm.ProjectUrl
                 WpId            = 0
+                ForkOf          = ""
+                ForkOfName      = ""
+                Recommended     = $false
             }
             $list.Add($item)
             if ($rk -ne "") { $byRepo[$rk] = $true }
@@ -1841,12 +1925,12 @@ function Build-UnifiedModsCatalog($PortwatchCatalog = $null, $Gta6Mods = @()) {
         }
     }
 
-    # 3. gta6-mods.fr Community Mods (deduplicated against Curated & PortWatch)
+    # 4. gta6-mods.fr Community Mods (deduplicated against Curated, the community catalog, and PortWatch)
     foreach ($gm in @($Gta6Mods)) {
         if ($null -eq $gm) { continue }
         $rk = ([string]$gm.Repo).ToLowerInvariant()
         $nk = (($gm.Name -replace '[^A-Za-z0-9]', '').ToLowerInvariant())
-        if (($rk -ne "" -and $byRepo.ContainsKey($rk)) -or ($nk -ne "" -and $byName.ContainsKey($nk))) { continue }
+        if (Test-UnifiedModsCatalogDuplicate $list $gm.Repo $gm.Name "") { continue }
         $hasGh = ($rk -ne "")
         $item = [pscustomobject]@{
             Id              = [string]$gm.Id
@@ -1871,14 +1955,34 @@ function Build-UnifiedModsCatalog($PortwatchCatalog = $null, $Gta6Mods = @()) {
             InstallKind     = $(if ($hasGh) { "direct" } else { "browser-watch" })
             ProjectUrl      = [string]$gm.ProjectUrl
             WpId            = [int]$gm.WpId
+            ForkOf          = ""
+            ForkOfName      = ""
+            Recommended     = $false
         }
         $list.Add($item)
         if ($rk -ne "") { $byRepo[$rk] = $true }
         if ($nk -ne "") { $byName[$nk] = $true }
     }
 
+    $recommendedForks = @{}
+    foreach ($m in $list) {
+        if ([bool](Get-CatalogProp $m "Recommended" $false) -and [string](Get-CatalogProp $m "ForkOf" "") -ne "") {
+            $recommendedForks[([string]$m.ForkOf).ToLowerInvariant()] = $m
+        }
+    }
+    foreach ($m in $list) {
+        $rk = ([string]$m.Repo).ToLowerInvariant()
+        if ($rk -eq "" -or -not $recommendedForks.ContainsKey($rk)) { continue }
+        if ([bool](Get-CatalogProp $m "Recommended" $false)) { continue }
+        $note = "A recommended fork is listed under Community."
+        if ([string]$m.Summary -notlike "*$note*") {
+            $m.Summary = (([string]$m.Summary).TrimEnd() + " " + $note).Trim()
+        }
+    }
+
     $sorted = @($list | Sort-Object -Property `
         @{ Expression = "Featured"; Descending = $true }, `
+        @{ Expression = "Recommended"; Descending = $true }, `
         @{ Expression = "Verified"; Descending = $true }, `
         @{ Expression = "Likes"; Descending = $true }, `
         @{ Expression = "Name"; Descending = $false })
@@ -1902,7 +2006,9 @@ function Get-FilteredUnifiedMods($Catalog, [string]$Search = "", [string]$Source
         if ($VerifiedOnly -and -not [bool]$m.Verified) { continue }
         if ($sf -ne "" -and $sf -ne "all" -and ([string]$m.Source).ToLowerInvariant() -ne $sf) { continue }
         if ($cf -ne "" -and $cf -ne "all" -and ([string]$m.Category).ToLowerInvariant() -ne $cf) { continue }
-        if ($q -ne "" -and ($m.Name -notlike "*$q*") -and ($m.Summary -notlike "*$q*") -and ($m.Category -notlike "*$q*") -and ($m.Repo -notlike "*$q*")) { continue }
+        $forkOf = [string](Get-CatalogProp $m "ForkOf" "")
+        $forkName = [string](Get-CatalogProp $m "ForkOfName" "")
+        if ($q -ne "" -and ($m.Name -notlike "*$q*") -and ($m.Summary -notlike "*$q*") -and ($m.Category -notlike "*$q*") -and ($m.Repo -notlike "*$q*") -and ($forkOf -notlike "*$q*") -and ($forkName -notlike "*$q*")) { continue }
         $res.Add($m)
     }
     $res.ToArray()
@@ -3756,6 +3862,12 @@ function New-CatalogModCard($App, $Mod, [bool]$IsInstalled, [bool]$Compact = $fa
     if ([bool]$Mod.ModifiesGameDir) {
         [void]$titleRow.Children.Add((New-ModBadgePill $App "GAME FOLDER" "Gold" "GoldSoft"))
     }
+    if ([bool](Get-CatalogProp $Mod "Recommended" $false)) {
+        [void]$titleRow.Children.Add((New-ModBadgePill $App "RECOMMENDED" "Pink" "PinkSoft"))
+    }
+    if ([string](Get-CatalogProp $Mod "ForkOf" "") -ne "") {
+        [void]$titleRow.Children.Add((New-ModBadgePill $App "FORK" "Teal" "TealSoft"))
+    }
     if (-not $Compact) {
         [void]$titleRow.Children.Add((New-ModBadgePill $App ([string]$Mod.Category).ToUpperInvariant() "Muted" "Surface2"))
         if ([string]$Mod.SourceLabel -ne "") {
@@ -3766,6 +3878,17 @@ function New-CatalogModCard($App, $Mod, [bool]$IsInstalled, [bool]$Compact = $fa
     }
     [void]$info.Children.Add($titleRow)
 
+    $forkOf = [string](Get-CatalogProp $Mod "ForkOf" "")
+    if ($forkOf -ne "") {
+        $forkLine = New-Object System.Windows.Controls.TextBlock
+        $forkName = [string](Get-CatalogProp $Mod "ForkOfName" "")
+        if ($forkName -eq "") { $forkName = $forkOf }
+        $forkLine.Text = "Fork of $forkName"
+        $forkLine.FontSize = 11
+        $forkLine.Foreground = Get-UiBrush $App "Teal"
+        $forkLine.Margin = New-Object System.Windows.Thickness(0, 2, 0, 0)
+        [void]$info.Children.Add($forkLine)
+    }
     $desc = New-Object System.Windows.Controls.TextBlock
     $desc.Text = [string]$Mod.Summary
     $desc.FontSize = 11
@@ -3815,7 +3938,7 @@ function Update-ModsCatalogList($App) {
     $items = @(Get-FilteredUnifiedMods $cat $q $src $cf $vOnly)
     if ($e.ContainsKey("ModsCatalogCount")) {
         if ([bool]$App.ModsCatalogLoading) {
-            $e.ModsCatalogCount.Text = "Loading live catalog... Showing $($items.Count) curated mods."
+            $e.ModsCatalogCount.Text = "Loading live catalog... Showing $($items.Count) mods."
         } else {
             $e.ModsCatalogCount.Text = "Showing $($items.Count) of $($cat.Mods.Count) mods"
         }
@@ -3956,7 +4079,8 @@ function Invoke-UiCatalogModInstall($App, $Control, $Info) {
     $gameDir = [string]$App.Folders.GameDir
     $dataDir = [string]$App.Folders.DataDir
     $homeDir = Get-RebarHomeDir
-    if (([string]$mod.TargetKind -eq "plugins" -or [string]$mod.TargetKind -eq "discord-rpc") -and ($exePath -eq "" -or -not [IO.File]::Exists($exePath))) {
+    $needsBuild = ([string]$mod.TargetKind -eq "plugins" -or [string]$mod.TargetKind -eq "discord-rpc" -or [string]$mod.Prereq -eq "vise")
+    if ($needsBuild -and ($exePath -eq "" -or -not [IO.File]::Exists($exePath))) {
         Set-Status $App "Select a build on the Play page before installing $($mod.Name)." "warn"
         return
     }

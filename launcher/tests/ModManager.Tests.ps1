@@ -145,6 +145,18 @@ Assert-Equal "browser-watch" ([string](@($pwCat.Mods | Where-Object { $_.Id -eq 
 # Curated mods, including the PortWatch Rich Presence bridge
 $curated = @(Get-CuratedModsCatalog)
 Assert-Equal 12 $curated.Count "all 12 curated mods present"
+$communityCatalog = @(Get-CommunityModsCatalog)
+Assert-Equal 2 $communityCatalog.Count "community catalog lists Robbery Partner and the Eq Transmission fork"
+$robberyMod = @($communityCatalog | Where-Object { $_.Id -eq "robbery-partner" })[0]
+Assert-Equal "UncleTyrone/robbery-partner" ([string]$robberyMod.Repo) "Robbery Partner installs from its GitHub release"
+Assert-Equal "vise" ([string]$robberyMod.Prereq) "Robbery Partner asks for VISE"
+Assert-Equal '(?i)^robbery_partner\.luau$' ([string]$robberyMod.AssetPattern) "Robbery Partner picks the Luau script"
+$eqForkMod = @($communityCatalog | Where-Object { $_.Id -eq "eq-transmission-control-fork" })[0]
+Assert-Equal "UncleTyrone/Eq-Transmission-control" ([string]$eqForkMod.Repo) "Eq Transmission fork installs from its GitHub release"
+Assert-Equal "MonolithBI/Eq-Transmission-control" ([string]$eqForkMod.ForkOf) "Eq Transmission fork names the original repo"
+Assert-True ([bool]$eqForkMod.Recommended) "Eq Transmission fork is recommended over the original"
+Assert-Equal "vise" ([string]$eqForkMod.Prereq) "Eq Transmission fork asks for VISE"
+Assert-Equal "plugins" ([string]$eqForkMod.TargetKind) "Eq Transmission fork installs into plugins"
 $rpcMod = @($curated | Where-Object { $_.Id -eq "gta-vi-rich-presence" })[0]
 Assert-Equal "vise" ([string]$rpcMod.Prereq) "GTA VI Rich Presence asks for VISE"
 Assert-Equal "discord-rpc" ([string]$rpcMod.TargetKind) "and installs as the Rich Presence bridge"
@@ -233,6 +245,32 @@ Assert-Equal 1 $demoMatches.Count "duplicate author/demo-good across PortWatch a
 $gfx = @(Get-FilteredUnifiedMods $unified "" "community" "Graphics" $false)
 Assert-Equal 1 $gfx.Count "source=community + category=Graphics filters down to Vice Neon Shaders"
 Assert-Equal "Vice Neon Shaders" $gfx[0].Name "Vice Neon Shaders matched"
+$communityListed = @(Get-FilteredUnifiedMods $unified "" "community" "all" $false)
+Assert-Equal 3 $communityListed.Count "Community filter keeps the gta6-mods entry and both catalog mods"
+Assert-True (@($communityListed | Where-Object { $_.Id -eq "robbery-partner" }).Count -eq 1) "Robbery Partner is in the community catalog"
+Assert-True (@($communityListed | Where-Object { $_.Id -eq "eq-transmission-control-fork" }).Count -eq 1) "Eq Transmission fork is in the community catalog"
+
+$pwEq = Build-UnifiedModsCatalog ([pscustomobject]@{ SnapshotOnly = $false; Mods = @(
+    [pscustomobject]@{ Id = "eq-transmission-control"; Name = "Eq Transmission Control"; Repo = "MonolithBI/Eq-Transmission-control"; Host = "github.com"; Category = "fun"; Summary = "Original gearbox."; Version = "v0.1.0"; Likes = 4; VodkaVerified = $true; VodkaLabel = "Verified"; CanInstall = $true; ProjectUrl = "https://github.com/MonolithBI/Eq-Transmission-control" }
+) }) @()
+$eqFork = @($pwEq.Mods | Where-Object { $_.Repo -eq "UncleTyrone/Eq-Transmission-control" })[0]
+$eqOrig = @($pwEq.Mods | Where-Object { $_.Repo -eq "MonolithBI/Eq-Transmission-control" })[0]
+Assert-True ($null -ne $eqFork) "the recommended Eq fork stays listed beside the PortWatch original"
+Assert-True ($null -ne $eqOrig) "the original Eq Transmission Control stays listed"
+Assert-Equal "community" ([string]$eqFork.Source) "the fork is a community catalog mod"
+Assert-Equal "portwatch" ([string]$eqOrig.Source) "the original stays a PortWatch mod"
+Assert-Equal "MonolithBI/Eq-Transmission-control" ([string]$eqFork.ForkOf) "the fork card names the original repo"
+Assert-True ([bool]$eqFork.Recommended) "the fork is marked recommended"
+Assert-False ([bool]$eqOrig.Recommended) "the original is not marked recommended"
+Assert-True ([string]$eqOrig.Summary -like "*recommended fork*") "the original summary points at the recommended fork"
+$eqOrder = @($pwEq.Mods | Where-Object { $_.Name -eq "Eq Transmission Control" })
+Assert-Equal "UncleTyrone/Eq-Transmission-control" ([string]$eqOrder[0].Repo) "the recommended fork sorts above the original"
+$forkSearch = @(Get-FilteredUnifiedMods $pwEq "MonolithBI" "community" "all" $false)
+Assert-Equal 1 $forkSearch.Count "searching the original repo finds the fork"
+Assert-Equal "eq-transmission-control-fork" ([string]$forkSearch[0].Id) "that search result is the fork"
+
+$offlineCommunity = @(Get-FilteredUnifiedMods (Build-UnifiedModsCatalog $null @()) "" "community" "all" $false)
+Assert-Equal 2 $offlineCommunity.Count "both community mods stay listed when the live catalogs are empty"
 
 # Visual INI structured parser & round-trip writer
 $iniRaw = "; Top comment`r`n[General]`r`nEnabled = true`r`nHotKey = F4 ; toggle menu`r`n"
