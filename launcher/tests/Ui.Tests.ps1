@@ -1648,6 +1648,49 @@ foreach ($case in @(@("1.0.0", $false), @((Get-RebarVersion), $false))) {
         Assert-False ([bool]$regApp.ModsCatalogFresh) "a change to the installed mods makes the cards be rebuilt before they show"
         Show-ModsSubTab $regApp "Catalog"
         Assert-True ([bool]$regApp.ModsCatalogFresh) "and opening the tab rebuilds them"
+        $installBtn = $null
+        $skipInstallIds = @("vise", "vicehook", "gta-vi-rich-presence")
+        foreach ($card in @($regApp.El.ModsCatalogRows.Children)) {
+            foreach ($btn in @(Get-UiCatalogButtons $card)) {
+                if ([string]$btn.Content -eq "Install" -and $skipInstallIds -notcontains ([string]$btn.Tag).ToLowerInvariant()) { $installBtn = $btn; break }
+            }
+            if ($null -ne $installBtn) { break }
+        }
+        Assert-True ($null -ne $installBtn) "the catalog shows an Install button"
+        $installId = [string]$installBtn.Tag
+        $installMod = @($regApp.UnifiedModsCatalog.Mods | Where-Object { [string]$_.Id -eq $installId }) | Select-Object -First 1
+        Set-UiCatalogModInstalling $regApp $installId $true
+        Assert-Equal "Installing" ([string]$installBtn.Content) "starting an install changes the button to Installing"
+        Assert-False ([bool]$installBtn.IsEnabled) "and grays that button out"
+        Update-ModsCatalogList $regApp
+        $installBtn = $null
+        foreach ($card in @($regApp.El.ModsCatalogRows.Children)) {
+            foreach ($btn in @(Get-UiCatalogButtons $card)) {
+                if ([string]$btn.Tag -ieq $installId -and [string]$btn.Content -eq "Installing") { $installBtn = $btn; break }
+            }
+            if ($null -ne $installBtn) { break }
+        }
+        Assert-True ($null -ne $installBtn -and -not [bool]$installBtn.IsEnabled) "a catalog refresh keeps Installing until the install finishes"
+        $fakeModFile = [IO.Path]::Combine($env:REBAR_MODS_ROOT, "$installId-installing-test.dll")
+        [IO.File]::WriteAllText($fakeModFile, "test")
+        [void](Save-ModManifest $installId ([string]$installMod.Name) "v-test" "test" @($fakeModFile) $env:REBAR_MODS_ROOT $false)
+        Complete-UiCatalogModInstall $regApp ([pscustomobject]@{ Ok = $true; FallbackBrowser = $false; Mod = $installMod; Tag = "v-test"; FileCount = 1; Message = "" }) ""
+        $reinstallBtn = $null
+        $uninstallBtn = $null
+        foreach ($card in @($regApp.El.ModsCatalogRows.Children)) {
+            foreach ($btn in @(Get-UiCatalogButtons $card)) {
+                if ([string]$btn.Tag -ine $installId) { continue }
+                if ([string]$btn.Content -eq "Reinstall") { $reinstallBtn = $btn }
+                if ([string]$btn.Content -eq "Uninstall") { $uninstallBtn = $btn }
+            }
+        }
+        Assert-True ($null -ne $reinstallBtn -and [bool]$reinstallBtn.IsEnabled) "after the install refreshes, the button shows Reinstall"
+        Assert-True ($null -ne $uninstallBtn -and [bool]$uninstallBtn.IsEnabled) "and Uninstall"
+        Assert-False (Test-CatalogModInstalling $regApp $installId) "the Installing state is cleared once that refresh has run"
+        $safeInstallId = ($installId -replace '[^A-Za-z0-9._-]', '_').ToLowerInvariant()
+        $manifestPath = [IO.Path]::Combine((Get-ModManifestsDir), "$safeInstallId.json")
+        if ([IO.File]::Exists($manifestPath)) { [IO.File]::Delete($manifestPath) }
+        if ([IO.File]::Exists($fakeModFile)) { [IO.File]::Delete($fakeModFile) }
 
         # PageBusy auto-recovers if stalled > 2s so navigation never locks up
         $regApp.PageBusy = $true

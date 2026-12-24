@@ -3162,7 +3162,11 @@ function New-CatalogModCard($App, $Mod, [bool]$IsInstalled, [bool]$Compact = $fa
     $bAct = New-Object System.Windows.Controls.Button
     $bAct.Height = 28; $bAct.MinHeight = 28; $bAct.Padding = New-Object System.Windows.Thickness(12, 0, 12, 0); $bAct.FontSize = 11
     $bAct.Tag = $Mod.Id
-    if ($IsInstalled) {
+    $installing = Test-CatalogModInstalling $App ([string]$Mod.Id)
+    if ($installing) {
+        $bAct.Content = "Installing"
+        $bAct.IsEnabled = $false
+    } elseif ($IsInstalled) {
         $bAct.Content = "Reinstall"
     } elseif ($Mod.InstallKind -eq "direct") {
         $bAct.Content = "Install"
@@ -3179,6 +3183,7 @@ function New-CatalogModCard($App, $Mod, [bool]$IsInstalled, [bool]$Compact = $fa
         $bRem.Height = 28; $bRem.MinHeight = 28; $bRem.Padding = New-Object System.Windows.Thickness(10, 0, 10, 0); $bRem.FontSize = 11
         $bRem.Margin = New-Object System.Windows.Thickness(6, 0, 0, 0)
         $bRem.Tag = $Mod.Id
+        $bRem.IsEnabled = -not $installing
         Add-UiHandler $bRem "Click" "Invoke-UiCatalogModRemove"
         [void]$btns.Children.Add($bRem)
     }
@@ -3304,12 +3309,84 @@ function Invoke-UiModsCatalogShowAll($App, $Control, $Info) {
     Update-ModsCatalogList $App
 }
 
+function Test-CatalogModInstalling($App, [string]$Id) {
+    if ($null -eq $App -or -not $App.ContainsKey("ModsCatalogInstalling") -or $null -eq $App.ModsCatalogInstalling) { return $false }
+    $key = ([string]$Id).ToLowerInvariant()
+    if ($key -eq "") { return $false }
+    return [bool]$App.ModsCatalogInstalling.ContainsKey($key)
+}
+
+function Get-UiCatalogButtons($Node) {
+    $found = New-Object System.Collections.Generic.List[object]
+    if ($null -eq $Node) { return $found }
+    if ($Node -is [System.Windows.Controls.Button]) { $found.Add($Node); return $found }
+    $kids = @()
+    if ($Node -is [System.Windows.Controls.Panel]) { $kids = @($Node.Children) }
+    elseif ($Node -is [System.Windows.Controls.Border] -and $null -ne $Node.Child) { $kids = @($Node.Child) }
+    elseif ($Node -is [System.Windows.Controls.ContentControl] -and $null -ne $Node.Content) { $kids = @($Node.Content) }
+    foreach ($kid in $kids) {
+        foreach ($btn in @(Get-UiCatalogButtons $kid)) { $found.Add($btn) }
+    }
+    return $found
+}
+
+function Set-UiCatalogModInstalling($App, [string]$Id, [bool]$Installing) {
+    if ($null -eq $App) { return }
+    if (-not $App.ContainsKey("ModsCatalogInstalling") -or $null -eq $App.ModsCatalogInstalling) { $App.ModsCatalogInstalling = @{} }
+    $key = ([string]$Id).ToLowerInvariant()
+    if ($key -eq "") { return }
+    if ($Installing) { $App.ModsCatalogInstalling[$key] = $true }
+    elseif ($App.ModsCatalogInstalling.ContainsKey($key)) { $App.ModsCatalogInstalling.Remove($key) }
+    if ($null -eq $App.El) { return }
+    foreach ($panelName in @("ModsCatalogRows", "ModsFeaturedGrid")) {
+        if (-not $App.El.ContainsKey($panelName)) { continue }
+        foreach ($card in @($App.El[$panelName].Children)) {
+            foreach ($btn in @(Get-UiCatalogButtons $card)) {
+                if ([string]$btn.Tag -ine $Id) { continue }
+                $label = [string]$btn.Content
+                if ($label -eq "Uninstall") {
+                    $btn.IsEnabled = -not $Installing
+                } elseif ($Installing) {
+                    $btn.Content = "Installing"
+                    $btn.IsEnabled = $false
+                }
+            }
+        }
+    }
+}
+
+function Clear-UiCatalogModInstalling($App, $Result) {
+    if ($null -eq $App) { return }
+    if (-not $App.ContainsKey("ModsCatalogInstalling") -or $null -eq $App.ModsCatalogInstalling) { $App.ModsCatalogInstalling = @{} }
+    $id = ""
+    if ($null -ne $Result -and $null -ne $Result.PSObject.Properties["Mod"] -and $null -ne $Result.Mod) {
+        $id = [string]$Result.Mod.Id
+    }
+    if ($id -ne "") {
+        Set-UiCatalogModInstalling $App $id $false
+        return
+    }
+    $running = @{}
+    if ($null -ne $App.Jobs) {
+        foreach ($job in @($App.Jobs.ToArray())) {
+            $name = [string]$job.Name
+            if ($name.StartsWith("install-mod-") -and $name -ne "install-mod-update") {
+                $running[$name.Substring("install-mod-".Length).ToLowerInvariant()] = $true
+            }
+        }
+    }
+    foreach ($key in @($App.ModsCatalogInstalling.Keys)) {
+        if (-not $running.ContainsKey([string]$key)) { $App.ModsCatalogInstalling.Remove($key) }
+    }
+}
+
 function Invoke-UiCatalogModInstall($App, $Control, $Info) {
     $cat = $App.UnifiedModsCatalog
     if ($null -eq $cat) { return }
     $id = [string]$Control.Tag
     $mod = @($cat.Mods | Where-Object { $_.Id -eq $id }) | Select-Object -First 1
     if ($null -eq $mod) { return }
+    if (Test-CatalogModInstalling $App ([string]$mod.Id)) { return }
 
     if ([bool]$mod.ModifiesGameDir) {
         $ans = Show-RebarDialog -Owner $App.Window -Title "Modifies Game Folder" -Kind "warn" `
@@ -3342,6 +3419,7 @@ function Invoke-UiCatalogModInstall($App, $Control, $Info) {
         return
     }
 
+    Set-UiCatalogModInstalling $App ([string]$mod.Id) $true
     Set-Status $App "Downloading and installing $($mod.Name)..." "info"
     $script = @'
 param($Mod, $ExePath, $GameDir, $DataDir, $HomeDir)
@@ -3384,17 +3462,30 @@ try {
     if ([IO.File]::Exists($tmp)) { try { [IO.File]::Delete($tmp) } catch { } }
 }
 '@
-    [void](Start-UiJob $App "install-mod-$($mod.Id)" $script @($mod, $exePath, $gameDir, $dataDir, $homeDir) "Complete-UiCatalogModInstall")
+    try {
+        [void](Start-UiJob $App "install-mod-$($mod.Id)" $script @($mod, $exePath, $gameDir, $dataDir, $homeDir) "Complete-UiCatalogModInstall")
+    } catch {
+        Set-UiCatalogModInstalling $App ([string]$mod.Id) $false
+        Update-ModsCatalogList $App
+        Set-Status $App "Install failed: $($_.Exception.Message)" "bad"
+    }
 }
 
 function Complete-UiCatalogModInstall($App, $Result, [string]$ErrorText) {
+    # Keep Installing on the button until this handler refreshes the catalog.
+    Clear-UiCatalogModInstalling $App $Result
     if ($ErrorText -ne "") {
+        Update-ModsCatalogList $App
         Set-Status $App "Install failed: $ErrorText" "bad"
         [void](Show-RebarDialog -Owner $App.Window -Title "Mod Install Failed" -Kind "warn" -Message $ErrorText)
         return
     }
-    if ($null -eq $Result) { return }
+    if ($null -eq $Result) {
+        Update-ModsCatalogList $App
+        return
+    }
     if (-not [bool]$Result.Ok) {
+        Update-ModsCatalogList $App
         if ([bool]$Result.FallbackBrowser -and [string]$Result.Mod.ProjectUrl -match '^https?://') {
             try { [void][Diagnostics.Process]::Start([string]$Result.Mod.ProjectUrl) } catch { }
             Start-ModDownloadsWatch $App $Result.Mod

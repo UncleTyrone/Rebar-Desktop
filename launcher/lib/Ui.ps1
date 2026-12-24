@@ -2574,7 +2574,7 @@ function New-RebarWindow {
         ModsSubTab = "Installed"; SavesSubTab = "Backups"
         PortwatchModsCatalog = $null; Gta6ModsCatalog = @(); UnifiedModsCatalog = $null
         ModsCatalogLoading = $false; ModsCatalogLoaded = $false; ModsCatalogFresh = $false
-        ModsCatalogSource = "all"; ModsCatalogCategory = "all"; ModsCatalogLimit = 80
+        ModsCatalogSource = "all"; ModsCatalogCategory = "all"; ModsCatalogLimit = 80; ModsCatalogInstalling = @{}
         ModsIniMode = "visual"; ModsIniCurrentPath = ""; ModsIniOriginalText = ""; ModsIniControls = @()
         ModsUpdateMap = @{}; ModsUpdateChecking = $false; ModsUpdateChecked = $false; ModsUpdateTargets = @(); ModsUpdateSawCatalog = $false
         ModsUpdateInstalling = $false; ModsUpdateInstallCount = 0; ModsUpdateCheckAgain = $false; ModsUpdateResult = ""
