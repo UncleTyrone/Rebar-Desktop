@@ -1105,6 +1105,26 @@ Invoke-UiModsDisableAll $app $e.ModsDisableAll $null
 Assert-equal "0" (Get-SwitchValue $app.Settings "REBAR_NO_MODS") "turning it off sets it back"
 Invoke-UiModsOpen $app $null $null
 Assert-True (@($app.Opened | Where-Object { $_ -ieq (Get-RebarModsRoot) }).Count -ge 1) "Open mods folder opens Rebar\mods"
+Set-UiSidebarCollapsed $app $true
+Assert-equal "Expand" ([string]$e.SidebarToggle.Content) "a collapsed rail offers Expand"
+$expandNeed = 0.0
+$e.SidebarToggle.Measure((New-Object System.Windows.Size 400, 40))
+$expandNeed = [double]$e.SidebarToggle.DesiredSize.Width
+$rail = [double]$e.SidebarCol.Width.Value
+$dockPad = [double]$e.SidebarDock.Margin.Left + [double]$e.SidebarDock.Margin.Right
+Assert-True ($expandNeed -gt 20) "Expand has a measured width"
+Assert-True (($rail - $dockPad) -ge $expandNeed) "Expand fits in the collapsed rail ($rail px, needs $expandNeed)"
+$app.Root.Measure((New-Object System.Windows.Size 1120, 740))
+$app.Root.Arrange((New-Object System.Windows.Rect 0, 0, 1120, 740))
+$app.Root.UpdateLayout()
+[void]$e.NavPlay.ApplyTemplate()
+$glyph = $e.NavPlay.Template.FindName("Glyph", $e.NavPlay)
+Assert-True ($null -ne $glyph -and $e.SidebarRail.ActualWidth -gt 0) "the collapsed rail lays out a page logo"
+$glyphMid = $glyph.TransformToAncestor($e.SidebarRail).Transform((New-Object System.Windows.Point (($glyph.ActualWidth) / 2), 0))
+$railMid = [double]$e.SidebarRail.ActualWidth / 2
+Assert-True ([Math]::Abs([double]$glyphMid.X - $railMid) -le 2) "a collapsed rail centers the page logo (logo $($glyphMid.X), rail $railMid)"
+Set-UiSidebarCollapsed $app $false
+Assert-equal "Collapse menu" ([string]$e.SidebarToggle.Content) "the rail expands again"
 
 # ---------------------------------------------------------------- settings
 

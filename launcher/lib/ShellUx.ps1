@@ -5,9 +5,21 @@
 function Set-UiSidebarCollapsed($App, [bool]$Collapsed) {
     $e = $App.El
     if (-not $e.ContainsKey("SidebarCol")) { return }
-    $e.SidebarCol.Width = New-Object System.Windows.GridLength ($(if ($Collapsed) { 64 } else { 224 }))
+    # Collapsed rail stays wide enough for the whole word Expand. 64px left about 28px for the
+    # label after the rail margin and the button padding, so the word clipped to "Expa".
+    $e.SidebarCol.Width = New-Object System.Windows.GridLength ($(if ($Collapsed) { 84 } else { 224 }))
+    if ($e.ContainsKey("SidebarDock")) {
+        $dock = if ($Collapsed) { 6 } else { 10 }
+        $e.SidebarDock.Margin = New-Object System.Windows.Thickness $dock
+    }
+    if ($e.ContainsKey("SidebarScroll")) {
+        # A visible scrollbar shifts the icon column off the rail center.
+        $e.SidebarScroll.VerticalScrollBarVisibility = if ($Collapsed) { "Hidden" } else { "Auto" }
+    }
     if ($e.ContainsKey("SidebarToggle")) {
         $e.SidebarToggle.Content = if ($Collapsed) { "Expand" } else { "Collapse menu" }
+        $pad = if ($Collapsed) { 4 } else { 8 }
+        $e.SidebarToggle.Padding = New-Object System.Windows.Thickness $pad, 0, $pad, 0
         $e.SidebarToggle.ToolTip = if ($Collapsed) { "Expand navigation rail" } else { "Collapse navigation rail to icons" }
     }
     if (-not $App.ContainsKey("NavLabels") -or $null -eq $App["NavLabels"]) { $App["NavLabels"] = @{} }
@@ -21,10 +33,12 @@ function Set-UiSidebarCollapsed($App, [bool]$Collapsed) {
         if ($Collapsed) {
             $rb.Content = ""
             $rb.ToolTip = $orig
-            $rb.Padding = New-Object System.Windows.Thickness(12, 9, 8, 9)
+            $rb.HorizontalContentAlignment = "Center"
+            $rb.Padding = New-Object System.Windows.Thickness(0, 9, 0, 9)
         } else {
             $rb.Content = $orig
             $rb.ToolTip = $null
+            $rb.HorizontalContentAlignment = "Left"
             $rb.Padding = New-Object System.Windows.Thickness(12, 9, 12, 9)
         }
     }

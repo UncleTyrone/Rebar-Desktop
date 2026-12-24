@@ -135,11 +135,11 @@
       </Grid.ColumnDefinitions>
 
       <!-- navigation rail -->
-      <Border Grid.Column="0" BorderThickness="0,0,1,0" BorderBrush="{StaticResource Line}" Background="{DynamicResource RailWash}">
-        <DockPanel Margin="10,10,10,10">
+      <Border x:Name="SidebarRail" Grid.Column="0" BorderThickness="0,0,1,0" BorderBrush="{StaticResource Line}" Background="{DynamicResource RailWash}">
+        <DockPanel x:Name="SidebarDock" Margin="10,10,10,10">
           <Button x:Name="SidebarToggle" DockPanel.Dock="Bottom" Content="Collapse menu" MinHeight="28" Height="28" FontSize="11" Padding="8,0" Margin="0,8,0,0"
                   ToolTip="Collapse navigation rail to icons"/>
-          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <ScrollViewer x:Name="SidebarScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel>
               <RadioButton x:Name="NavPlay" Style="{StaticResource NavItem}" GroupName="Nav" Tag="&#xE768;" Content="Play" IsChecked="True"/>
               <RadioButton x:Name="NavSetup" Style="{StaticResource NavItem}" GroupName="Nav" Tag="&#xE7B8;" Content="PC Setup"/>
