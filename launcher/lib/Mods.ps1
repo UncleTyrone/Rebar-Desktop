@@ -1,5 +1,5 @@
 # lib/Mods.ps1: the native mod library. rebar.exe loads every .dll and .asi in REBAR_MODS_DIR
-# (the launcher points that at <Rebar folder>\mods) and in mods beside rebar.exe. A file name
+# (the launcher points that at <Rebar folder>\mods) and beside rebar.exe. A file name
 # found in an earlier folder shadows the same name in a later one; REBAR_NO_MODS=1 loads none.
 # This lists those files and turns one off by parking it as <name>.off and back on by taking
 # the .off away. Nothing is loaded into the launcher, nothing is deleted, only files found in
@@ -7,9 +7,18 @@
 
 function Get-ModFileKinds { @(".dll", ".asi") }
 
+function Get-RebarBuildOwnedDlls {
+    # Runtime files that sit beside rebar.exe. They are not mods.
+    @(
+        "sdl3.dll", "dxgi.dll", "d3d12.dll", "d3d12core.dll", "dxcore.dll",
+        "nvngx_dlss.dll", "nvngx_dlssd.dll", "nvngx_dlssg.dll",
+        "sl.interposer.dll", "sl.common.dll", "sl.dlss.dll", "sl.dlss_g.dll", "sl.pcl.dll", "sl.reflex.dll"
+    )
+}
+
 function Get-ModFolders([string]$Exe, [string]$LocalAppData = "", [string]$ExtraModsDir = "") {
     # The folders rebar.exe searches, in its order, as @{ Path; Label; Exists }:
-    # an extra REBAR_MODS_DIR when the user set one, then <Rebar folder>\mods, then mods beside rebar.exe.
+    # an extra REBAR_MODS_DIR when the user set one, then <Rebar folder>\mods, then the build folder beside rebar.exe.
     if ($LocalAppData -eq "") { $LocalAppData = [Environment]::GetFolderPath("LocalApplicationData") }
     $list = New-Object System.Collections.Generic.List[object]
     $seen = @{}
@@ -27,7 +36,7 @@ function Get-ModFolders([string]$Exe, [string]$LocalAppData = "", [string]$Extra
     }
     if ($Exe -ne "") {
         $exeDir = [IO.Path]::GetDirectoryName($Exe)
-        if ($exeDir) { & $add ([IO.Path]::Combine($exeDir, "mods")) "beside rebar.exe" }
+        if ($exeDir) { & $add $exeDir "beside rebar.exe" }
     }
     $list.ToArray()
 }
@@ -60,6 +69,10 @@ function Get-ModEntries($Folders) {
             $ext = [IO.Path]::GetExtension($name).ToLowerInvariant()
             if ((Get-ModFileKinds) -notcontains $ext) { continue }
             if ($viseFiles -contains $name.ToLowerInvariant()) { continue }
+            if ([IO.File]::Exists([IO.Path]::Combine([string]$f.Path, "rebar.exe"))) {
+                $owned = $name.ToLowerInvariant()
+                if (((Get-RebarBuildOwnedDlls) -contains $owned) -or $owned.StartsWith("nvngx_") -or $owned.StartsWith("sl.")) { continue }
+            }
             if (Test-IsLinkedPath $file) { continue }
             $size = 0L
             try { $size = ([IO.FileInfo]$file).Length } catch { }

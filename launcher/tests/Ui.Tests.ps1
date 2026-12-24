@@ -1051,7 +1051,9 @@ Assert-equal ([Math]::Max(1, $modEntries.Count)) $e.ModsRows.Children.Count "one
 $exeDirUi = [IO.Path]::GetDirectoryName([string]$app.Settings.Exe)
 $folderText = (@($e.ModsFolderRows.Children | ForEach-Object { [string]$_.Tag }) -join "`n")
 Assert-True ($folderText.IndexOf((Get-RebarModsRoot), [StringComparison]::OrdinalIgnoreCase) -ge 0) "Rebar\mods is listed"
-Assert-True ($folderText.IndexOf([IO.Path]::Combine($exeDirUi, "mods"), [StringComparison]::OrdinalIgnoreCase) -ge 0) "the folder beside the exe is listed"
+$folderTags = @($e.ModsFolderRows.Children | ForEach-Object { [string]$_.Tag })
+Assert-True (@($folderTags | Where-Object { [string]::Equals($_, $exeDirUi, [StringComparison]::OrdinalIgnoreCase) }).Count -eq 1) "the build folder beside the exe is listed"
+Assert-False (@($folderTags | Where-Object { [string]::Equals($_, [IO.Path]::Combine($exeDirUi, "mods"), [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0) "the build has no mods folder of its own"
 $plugDir = [IO.Path]::Combine($exeDirUi, "plugins")
 [void][IO.Directory]::CreateDirectory($plugDir)
 $visePe = New-Object byte[] 128

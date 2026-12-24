@@ -1,10 +1,8 @@
-//! Native mods: every `.dll` and `.asi` in the `mods` folder beside
-//! `rebar.exe` (and in `REBAR_MODS_DIR`, when set) is loaded before the title
-//! starts. Ported from Rebar's `apps/rebar/src/mods.rs` (the `mods\`
-//! loader; its MFG Unlocker, `winmm.dll` and host-name parts are not part of
-//! this port). `REBAR_NO_MODS=1` turns it off, and `REBAR_MODS_DIR_ONLY=1`
-//! restricts loading to `REBAR_MODS_DIR` alone (skipping `mods\` beside the
-//! executable).
+//! Native mods: every `.dll` and `.asi` beside `rebar.exe` (and in
+//! `REBAR_MODS_DIR`, when set) is loaded before the title starts. Runtime
+//! files that belong to the build itself are left alone. `REBAR_NO_MODS=1`
+//! turns loading off, and `REBAR_MODS_DIR_ONLY=1` restricts loading to
+//! `REBAR_MODS_DIR` alone.
 //!
 //! With Auto, `REBAR_ULTRAWIDE=1` enables VI-Ultrawide by outcome
 //! (github.com/outcome/VI-Ultrawide) with options from `ultrawide\uw-options.ini`.
@@ -137,12 +135,35 @@ fn mod_dirs() -> Vec<PathBuf> {
     mod_dirs_from(
         std::env::var_os("REBAR_MODS_DIR").map(PathBuf::from),
         std::env::var("REBAR_MODS_DIR_ONLY").is_ok_and(|v| v.trim() == "1"),
-        std::env::current_exe().ok().and_then(|exe| exe.parent().map(|d| d.join("mods"))),
+        std::env::current_exe().ok().and_then(|exe| exe.parent().map(|d| d.to_path_buf())),
     )
 }
 
 /// Search the configured folder first. Exclusive mode needs a nonempty
 /// override, otherwise keep loading mods beside the executable.
+fn runtime_dll(path: &Path) -> bool {
+    let Some(name) = path.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()) else {
+        return false;
+    };
+    matches!(
+        name.as_str(),
+        "sdl3.dll"
+            | "dxgi.dll"
+            | "d3d12.dll"
+            | "d3d12core.dll"
+            | "dxcore.dll"
+            | "nvngx_dlss.dll"
+            | "nvngx_dlssd.dll"
+            | "nvngx_dlssg.dll"
+            | "sl.interposer.dll"
+            | "sl.common.dll"
+            | "sl.dlss.dll"
+            | "sl.dlss_g.dll"
+            | "sl.pcl.dll"
+            | "sl.reflex.dll"
+    ) || name.starts_with("nvngx_")
+}
+
 fn mod_dirs_from(env_dir: Option<PathBuf>, only: bool, exe_mods: Option<PathBuf>) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(dir) = env_dir.filter(|dir| !dir.as_os_str().is_empty()) {
@@ -242,14 +263,17 @@ pub fn load_mods() {
         tracing::info!("mods: off (REBAR_NO_MODS=1)");
         return;
     }
+    let exe_dir = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|d| d.to_path_buf()));
     let folders: Vec<Vec<PathBuf>> = mod_dirs()
         .iter()
-        .filter_map(|dir| std::fs::read_dir(dir).ok())
-        .map(|entries| {
+        .filter_map(|dir| std::fs::read_dir(dir).ok().map(|entries| (dir, entries)))
+        .map(|(dir, entries)| {
+            let beside_exe = exe_dir.as_ref().is_some_and(|exe| exe == dir);
             entries
                 .flatten()
                 .map(|e| e.path())
                 .filter(|p| p.is_file() && (has_ext(p, "dll") || has_ext(p, "asi")))
+                .filter(|p| !(beside_exe && runtime_dll(p)))
                 .collect()
         })
         .map(without_vise)
@@ -276,7 +300,8 @@ pub fn load_mods() {
 
 #[cfg(test)]
 mod tests {
-    use super::{ModEvent, load_folders, mod_dirs_from};
+    use super::{ModEvent, load_folders, mod_dirs_from, runtime_dll};
+    use std::path::Path;
     use std::path::PathBuf;
 
     #[test]
@@ -290,6 +315,13 @@ mod tests {
         }
         assert_eq!(resolution_path(None, true), Ini);
         assert_eq!(resolution_path(None, false), Title);
+    }
+
+    #[test]
+    fn runtime_files_beside_the_exe_are_not_mods() {
+        assert!(runtime_dll(Path::new("SDL3.dll")));
+        assert!(runtime_dll(Path::new("nvngx_dlss.dll")));
+        assert!(!runtime_dll(Path::new("carswap.dll")));
     }
 
     #[test]

@@ -152,7 +152,6 @@ function Apply-RebarDisabledMods([string]$Exe = "") {
             $cands.Add([IO.Path]::Combine($exeDir, $leaf))
             $parent = [IO.Path]::GetFileName([IO.Path]::GetDirectoryName($p))
             if ($parent -ne "") { $cands.Add([IO.Path]::Combine($exeDir, $parent, $leaf)) }
-            if ($id -ieq "vise" -or $id -ieq "vicehook") { $cands.Add([IO.Path]::Combine($exeDir, "mods", $leaf)) }
             foreach ($c in $cands) {
                 if ((Test-RebarStoredModFile $c) -or [IO.File]::Exists($c) -or [IO.File]::Exists($c + ".off")) {
                     try { [void](Set-RebarModFileParked $c $on) } catch { }

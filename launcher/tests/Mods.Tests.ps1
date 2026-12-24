@@ -11,10 +11,11 @@ $exe = [IO.Path]::Combine($exeDir, "rebar.exe")
 
 # ---- the folders, in rebar.exe's order
 $folders = @(Get-ModFolders $exe $localApp)
-Assert-equal 2 $folders.Count "two folders: Rebar\mods, then mods beside the exe"
+Assert-equal 2 $folders.Count "two folders: Rebar\mods, then the build folder beside the exe"
 Assert-equal ([IO.Path]::GetFullPath($env:REBAR_MODS_ROOT).TrimEnd('\')) $folders[0].Path "first: Rebar\mods"
-Assert-equal ([IO.Path]::Combine($exeDir, "mods")) $folders[1].Path "second: <exe folder>\mods"
-Assert-True (-not $folders[0].Exists -and -not $folders[1].Exists) "none exists yet"
+Assert-equal ([IO.Path]::GetFullPath($exeDir).TrimEnd('\')) $folders[1].Path "second: the build folder beside rebar.exe"
+Assert-True (-not $folders[0].Exists) "Rebar\mods is not created yet"
+Assert-True $folders[1].Exists "the build folder is already there"
 Assert-equal 0 @(Get-ModEntries $folders).Count "nothing to list"
 Assert-equal "No mods installed." (Get-ModsSummary @() $false) "the summary says so"
 Assert-equal 1 @(Get-ModFolders "" $localApp).Count "with no exe only Rebar\mods is known"
@@ -23,6 +24,7 @@ Assert-equal 1 @(Get-ModFolders "" $localApp).Count "with no exe only Rebar\mods
 $second = $folders[1].Path; $third = $folders[0].Path
 [void][IO.Directory]::CreateDirectory($second); [void][IO.Directory]::CreateDirectory($third)
 [IO.File]::WriteAllText([IO.Path]::Combine($second, "alpha.dll"), "aaaa")
+[IO.File]::WriteAllText([IO.Path]::Combine($second, "SDL3.dll"), "sdl")
 [IO.File]::WriteAllText([IO.Path]::Combine($second, "beta.asi.off"), "bb")
 [IO.File]::WriteAllText([IO.Path]::Combine($second, "readme.txt"), "not a mod")
 [IO.File]::WriteAllText([IO.Path]::Combine($second, "notes.dll.bak"), "not a mod")
@@ -30,7 +32,7 @@ $second = $folders[1].Path; $third = $folders[0].Path
 [IO.File]::WriteAllText([IO.Path]::Combine($third, "gamma.ASI"), "g")
 $folders = @(Get-ModFolders $exe $localApp)
 $entries = @(Get-ModEntries $folders)
-Assert-equal 4 $entries.Count "four mod files (txt and .bak are not mods)"
+Assert-equal 4 $entries.Count "four mod files (txt, .bak and the runtime SDL3.dll are not mods)"
 $alpha2 = @($entries | Where-Object { $_.Name -eq "alpha.dll" })
 Assert-equal 2 $alpha2.Count "alpha.dll is in two folders"
 Assert-True (-not $alpha2[0].Shadowed -and $alpha2[1].Shadowed) "the later copy is hidden by the earlier one"
