@@ -124,10 +124,10 @@ function Copy-RebarModTree([string]$Source, [string]$Dest, [bool]$NewerOnly = $f
 }
 
 # ---------------------------------------------------------------- Build folder clone of Rebar\mods
-# Each build folder holds real copies of what is in Rebar\mods (plugins, profiles, scripts, and the loose
-# .dll/.asi/.ini files under mods\), not links to it. rebar-mods.sync beside rebar.exe lists what the last sync
-# placed there, so a file removed from Rebar\mods is removed from the build too, and a file the user dropped
-# into the build folder is taken into Rebar\mods.
+# Each build folder holds real copies of what is in Rebar\mods, laid out the same way: plugins, profiles,
+# scripts, the loose mod files, and each mod's own folder, all directly inside the build. rebar-mods.sync beside
+# rebar.exe lists what the last sync placed there, so a file removed from Rebar\mods is removed from the
+# build too, and a file the user dropped into the build folder is taken into Rebar\mods.
 
 function Get-RebarModsCloneMarker([string]$ExeDir) {
     [IO.Path]::Combine($ExeDir, "rebar-mods.sync")
@@ -159,7 +159,15 @@ function Get-RebarModCloneFiles([string]$Root, [bool]$Recurse) {
     $map
 }
 
-function Sync-RebarModClone([string]$Store, [string]$Dest, [string]$Tag, [bool]$Recurse, $Previous, $Keep) {
+function Test-RebarModsCompanionFolder([string]$ModsRoot, [string]$Leaf) {
+    # A folder a loose .dll reads beside itself (carswap beside carswap.dll, menyooStuff beside the trainer).
+    if ([string]::IsNullOrWhiteSpace($ModsRoot) -or [string]::IsNullOrWhiteSpace($Leaf)) { return $false }
+    if ($Leaf -ieq "menyooStuff") { return $true }
+    $dll = [IO.Path]::Combine($ModsRoot, $Leaf + ".dll")
+    ([IO.File]::Exists($dll) -or [IO.File]::Exists($dll + ".off"))
+}
+
+function Sync-RebarModClone([string]$Store, [string]$Dest, [string]$Tag, [bool]$Recurse, $Previous, $Keep, [string[]]$SkipNames = @(), [switch]$BuildRoot) {
     # Makes $Dest a copy of $Store. A file in both that differs: the newer one wins, so an edit made in the
     # build folder (a tuned .ini) is kept. A file only in $Dest: removed when the last sync put it there and
     # Rebar\mods no longer has it, else taken into Rebar\mods. Returns the number of files written.
@@ -173,8 +181,16 @@ function Sync-RebarModClone([string]$Store, [string]$Dest, [string]$Tag, [bool]$
     $destFull = [IO.Path]::GetFullPath($Dest).TrimEnd('\')
     $s = Get-RebarModCloneFiles $storeFull $Recurse
     $d = Get-RebarModCloneFiles $destFull $Recurse
+    $skip = @{}
+    foreach ($name in @($SkipNames)) {
+        if ([string]$name -ne "") { $skip[$name.ToLowerInvariant()] = $true }
+    }
     $n = 0
     foreach ($key in @($s.Keys)) {
+        $leafName = [IO.Path]::GetFileName([string]$s[$key].Rel)
+        $leaf = $leafName.ToLowerInvariant()
+        if ($skip.ContainsKey($leaf)) { continue }
+        if ($BuildRoot -and (Test-RebarBuildOwnedName $leafName)) { continue }
         $sp = [string]$s[$key].Path
         $dp = if ($d.ContainsKey($key)) { [string]$d[$key].Path } else { [IO.Path]::Combine($destFull, [string]$s[$key].Rel) }
         try {
@@ -190,10 +206,15 @@ function Sync-RebarModClone([string]$Store, [string]$Dest, [string]$Tag, [bool]$
     }
     foreach ($key in @($d.Keys)) {
         if ($s.ContainsKey($key)) { continue }
+        $leafName = [IO.Path]::GetFileName([string]$d[$key].Rel)
+        $leaf = $leafName.ToLowerInvariant()
+        if ($skip.ContainsKey($leaf)) { continue }
+        if ($BuildRoot -and (Test-RebarBuildOwnedName $leafName)) { continue }
         $dp = [string]$d[$key].Path
         if ($Previous.Contains("$Tag/$key")) {
             try { [IO.File]::Delete($dp) } catch { [void]$Keep.Add("$Tag/$key") }
         } else {
+            if ($BuildRoot -and -not (Test-RebarRootModFile $leafName)) { continue }
             try {
                 if (Copy-RebarModFile $dp ([IO.Path]::Combine($storeFull, [string]$d[$key].Rel))) { $n++ }
                 [void]$Keep.Add("$Tag/$key")
@@ -270,6 +291,75 @@ function Get-RebarViseRuntimeNames {
     @("xinput1_4.dll", "vise_core.dll", "ViceHook.dll", "vise.ini", "vise-bundle.json")
 }
 
+function Get-RebarBuildOwnedNames {
+    # Files the build itself owns. A mods sync leaves these where they are.
+    $names = @(
+        "rebar.exe", "install.bat", "readme.txt", "rebar-mods.sync", "bindings.ini",
+        "sdl3.dll", "sdl3-license.txt", "dxgi.dll", "d3d12.dll", "d3d12core.dll", "dxcore.dll",
+        "nvngx_dlss.dll", "nvngx_dlssd.dll", "nvngx_dlssg.dll",
+        "sl.interposer.dll", "sl.common.dll", "sl.dlss.dll", "sl.dlss_g.dll", "sl.pcl.dll", "sl.reflex.dll",
+        "optiscaler.ini", "optiscaler.ini.before-rebar", "rebar-optiscaler-files.txt"
+    )
+    $names += @(Get-RebarViseRuntimeNames)
+    $names
+}
+
+function Test-RebarBuildOwnedName([string]$Leaf) {
+    $name = [IO.Path]::GetFileName([string]$Leaf)
+    if ($name.EndsWith(".off", [StringComparison]::OrdinalIgnoreCase)) { $name = $name.Substring(0, $name.Length - 4) }
+    $lower = $name.ToLowerInvariant()
+    if ((Get-RebarBuildOwnedNames) -contains $lower) { return $true }
+    if ($lower.StartsWith("nvngx_") -or $lower.StartsWith("rtxmfg") -or $lower.StartsWith("optiscaler") -or $lower.StartsWith("sl.")) { return $true }
+    $false
+}
+
+function Test-RebarRootModFile([string]$Leaf) {
+    # A loose file that belongs with the mods, not with the build itself.
+    if (Test-RebarBuildOwnedName $Leaf) { return $false }
+    $name = [IO.Path]::GetFileName([string]$Leaf)
+    if ($name.EndsWith(".off", [StringComparison]::OrdinalIgnoreCase)) { $name = $name.Substring(0, $name.Length - 4) }
+    $ext = [IO.Path]::GetExtension($name).ToLowerInvariant()
+    @(".dll", ".asi", ".ini", ".pak", ".json", ".toml", ".cfg", ".txt", ".log", ".state", ".xml") -contains $ext
+}
+
+function Move-RebarLegacyBuildModsUp([string]$ExeDir) {
+    # An earlier launcher put loose mods in <build>\mods. Move them up so the build matches Rebar\mods.
+    $old = [IO.Path]::Combine($ExeDir, "mods")
+    if (-not [IO.Directory]::Exists($old) -or (Test-IsLinkedPath $old)) { return }
+    foreach ($file in @([IO.Directory]::GetFiles($old))) {
+        $leaf = [IO.Path]::GetFileName($file)
+        if (Test-RebarBuildOwnedName $leaf) { continue }
+        $dest = [IO.Path]::Combine($ExeDir, $leaf)
+        if ([IO.File]::Exists($dest) -or [IO.Directory]::Exists($dest)) { continue }
+        try { [IO.File]::Move($file, $dest) } catch { }
+    }
+    foreach ($sub in @([IO.Directory]::GetDirectories($old))) {
+        if (Test-IsLinkedPath $sub) { continue }
+        $leaf = [IO.Path]::GetFileName($sub)
+        $dest = [IO.Path]::Combine($ExeDir, $leaf)
+        if ([IO.Directory]::Exists($dest) -or [IO.File]::Exists($dest)) { continue }
+        try { [IO.Directory]::Move($sub, $dest) } catch { }
+    }
+}
+
+function Clear-RebarLegacyBuildMods([string]$ExeDir) {
+    $old = [IO.Path]::Combine($ExeDir, "mods")
+    if (-not [IO.Directory]::Exists($old) -or (Test-IsLinkedPath $old)) { return }
+    $store = Get-RebarModsRoot
+    foreach ($file in @([IO.Directory]::GetFiles($old))) {
+        $leaf = [IO.Path]::GetFileName($file)
+        $kept = [IO.File]::Exists([IO.Path]::Combine($ExeDir, $leaf)) -or [IO.File]::Exists([IO.Path]::Combine($store, $leaf))
+        if ($kept) { try { [IO.File]::Delete($file) } catch { } }
+    }
+    foreach ($sub in @([IO.Directory]::GetDirectories($old))) {
+        if (Test-IsLinkedPath $sub) { continue }
+        $leaf = [IO.Path]::GetFileName($sub)
+        if (-not [IO.Directory]::Exists([IO.Path]::Combine($ExeDir, $leaf))) { continue }
+        try { [IO.Directory]::Delete($sub, $true) } catch { }
+    }
+    if (@([IO.Directory]::GetFileSystemEntries($old)).Count -eq 0) { try { [IO.Directory]::Delete($old) } catch { } }
+}
+
 function Import-RebarModsFromExeDir([string]$ExeDir) {
     if ([string]::IsNullOrWhiteSpace($ExeDir) -or -not [IO.Directory]::Exists($ExeDir)) { return 0 }
     $n = 0
@@ -293,16 +383,35 @@ function Import-RebarModsFromExeDir([string]$ExeDir) {
             $n += Copy-RebarModTree ([IO.Path]::Combine($ExeDir, "scripts")) (Get-RebarScriptsStoreDir) $true
         }
     }
+    if ([IO.File]::Exists([IO.Path]::Combine($ExeDir, "rebar.exe")) -and -not (Test-RebarModsClone $ExeDir)) {
+        foreach ($file in @([IO.Directory]::GetFiles($ExeDir))) {
+            $leaf = [IO.Path]::GetFileName($file)
+            if (Test-RebarBuildOwnedName $leaf) { continue }
+            $name = $leaf
+            if ($name.EndsWith(".off", [StringComparison]::OrdinalIgnoreCase)) { $name = $name.Substring(0, $name.Length - 4) }
+            $ext = [IO.Path]::GetExtension($name).ToLowerInvariant()
+            if (@(".dll", ".asi", ".ini", ".pak") -notcontains $ext) { continue }
+            $into = $modsRoot
+            if ($ext -eq ".asi") { $into = Get-RebarPluginsStoreDir }
+            if (Copy-RebarModFile $file ([IO.Path]::Combine($into, $leaf)) $true) { $n++ }
+        }
+    }
     $besideMods = [IO.Path]::Combine($ExeDir, "mods")
     if ([IO.Directory]::Exists($besideMods)) {
         foreach ($file in @([IO.Directory]::GetFiles($besideMods))) {
             $leaf = [IO.Path]::GetFileName($file)
             $name = $leaf
             if ($name.EndsWith(".off", [StringComparison]::OrdinalIgnoreCase)) { $name = $name.Substring(0, $name.Length - 4) }
+            if ((Get-RebarViseRuntimeNames) -contains $name) { continue }
             $ext = [IO.Path]::GetExtension($name).ToLowerInvariant()
-            if (@(".dll", ".asi") -notcontains $ext) { continue }
-            $into = if ($ext -eq ".asi") { Get-RebarPluginsStoreDir } else { $modsRoot }
+            $into = $modsRoot
+            if ($ext -eq ".asi") { $into = Get-RebarPluginsStoreDir }
             if (Copy-RebarModFile $file ([IO.Path]::Combine($into, $leaf)) $true) { $n++ }
+        }
+        foreach ($sub in @([IO.Directory]::GetDirectories($besideMods))) {
+            if (Test-IsLinkedPath $sub) { continue }
+            $leaf = [IO.Path]::GetFileName($sub)
+            $n += Copy-RebarModTree $sub ([IO.Path]::Combine($modsRoot, $leaf)) $true
         }
     }
     $n
@@ -484,6 +593,143 @@ function Move-RebarLooseAsiToPlugins {
     $moved
 }
 
+function Move-RebarModFolderContents([string]$Source, [string]$Dest) {
+    # Move a misplaced folder into the place the mod actually reads. A file already at the destination stays.
+    if (-not [IO.Directory]::Exists($Source) -or (Test-IsLinkedPath $Source)) { return 0 }
+    [void][IO.Directory]::CreateDirectory($Dest)
+    $n = 0
+    foreach ($file in @([IO.Directory]::GetFiles($Source, "*", [IO.SearchOption]::AllDirectories))) {
+        $rel = $file.Substring($Source.TrimEnd('\').Length).TrimStart('\')
+        $to = [IO.Path]::Combine($Dest, $rel)
+        $dir = [IO.Path]::GetDirectoryName($to)
+        if ($dir -ne "" -and -not [IO.Directory]::Exists($dir)) { [void][IO.Directory]::CreateDirectory($dir) }
+        try {
+            if ([IO.File]::Exists($to)) {
+                if (Test-RebarModFileSame $file $to) { [IO.File]::Delete($file); $n++ }
+            } else {
+                [IO.File]::Move($file, $to)
+                $n++
+            }
+        } catch { }
+    }
+    foreach ($d in @([IO.Directory]::GetDirectories($Source, "*", [IO.SearchOption]::AllDirectories) | Sort-Object Length -Descending)) {
+        if (@([IO.Directory]::GetFileSystemEntries($d)).Count -eq 0) { try { [IO.Directory]::Delete($d) } catch { } }
+    }
+    if ([IO.Directory]::Exists($Source) -and @([IO.Directory]::GetFileSystemEntries($Source)).Count -eq 0) {
+        try { [IO.Directory]::Delete($Source) } catch { }
+    }
+    $n
+}
+
+function Resolve-RebarInstalledModPath([string]$Path) {
+    # Where a recorded file lives after a layout repair. "" means the file is not part of the running mod.
+    if ([string]::IsNullOrWhiteSpace($Path)) { return "" }
+    $root = Get-RebarModsRoot
+    $full = $Path
+    try { $full = [IO.Path]::GetFullPath($Path) } catch { return $Path }
+    $prefix = $root.TrimEnd('\') + '\'
+    if (-not $full.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { return $Path }
+    $rel = $full.Substring($prefix.Length)
+    $mapped = ""
+    if ($rel -match '(?i)^payload\\scripts\\(.+)$') { $mapped = [IO.Path]::Combine((Get-RebarScriptsStoreDir), $Matches[1]) }
+    elseif ($rel -match '(?i)^payload\\plugins\\(.+)$') { $mapped = [IO.Path]::Combine((Get-RebarPluginsStoreDir), $Matches[1]) }
+    elseif ($rel -ieq "LeonidaExchange\leonida_exchange.luau") { $mapped = [IO.Path]::Combine((Get-RebarScriptsStoreDir), "leonida_exchange.luau") }
+    elseif ($rel -match '(?i)^LeonidaExchange\\lib\\(.+)$') { $mapped = [IO.Path]::Combine((Get-RebarScriptsStoreDir), "lib", $Matches[1]) }
+    elseif ($rel -match '(?i)^vodka-bridge\\' -or [IO.Path]::GetExtension($rel).ToLowerInvariant() -eq ".rs") { return "" }
+    else {
+        $top = ($rel -split '\\')[0]
+        $script = [IO.Path]::Combine((Get-RebarScriptsStoreDir), ($top + ".luau"))
+        if ($rel.IndexOf('\') -ge 0 -and [IO.File]::Exists($script)) {
+            $mapped = [IO.Path]::Combine((Get-RebarScriptsStoreDir), $rel)
+        }
+    }
+    if ($mapped -ne "" -and ([IO.File]::Exists($mapped) -or [IO.File]::Exists($mapped + ".off"))) { return $mapped }
+    if ([IO.File]::Exists($full) -or [IO.File]::Exists($full + ".off")) { return $full }
+    if ($mapped -ne "") { return $mapped }
+    $full
+}
+
+function Repair-RebarInstalledModLayout {
+    # Older installs left package wrappers and script folders in the mods root. Put those files where the mods read them.
+    $root = Get-RebarModsRoot
+    if (-not [IO.Directory]::Exists($root)) { return 0 }
+    $n = 0
+    $payloadScripts = [IO.Path]::Combine($root, "payload", "scripts")
+    $payloadPlugins = [IO.Path]::Combine($root, "payload", "plugins")
+    $n += Move-RebarModFolderContents $payloadScripts (Get-RebarScriptsStoreDir)
+    $n += Move-RebarModFolderContents $payloadPlugins (Get-RebarPluginsStoreDir)
+    $payload = [IO.Path]::Combine($root, "payload")
+    if ([IO.Directory]::Exists($payload) -and @([IO.Directory]::GetFileSystemEntries($payload)).Count -eq 0) {
+        try { [IO.Directory]::Delete($payload) } catch { }
+    }
+    $scripts = Get-RebarScriptsStoreDir
+    $keep = @("plugins", "scripts", "profiles", "carswap", "kerosene", "phonemod-saves", "payload", "vodka-bridge", "catalog", "leonidaexchange", "vise")
+    if ([IO.Directory]::Exists($scripts)) {
+        foreach ($script in @([IO.Directory]::GetFiles($scripts, "*.luau"))) {
+            $stem = [IO.Path]::GetFileNameWithoutExtension($script)
+            if ($keep -contains $stem.ToLowerInvariant()) { continue }
+            $beside = [IO.Path]::Combine($root, $stem)
+            if ([IO.Directory]::Exists($beside)) {
+                $n += Move-RebarModFolderContents $beside ([IO.Path]::Combine($scripts, $stem))
+            }
+        }
+    }
+    $lx = [IO.Path]::Combine($root, "LeonidaExchange")
+    $lxScript = [IO.Path]::Combine($lx, "leonida_exchange.luau")
+    $lxDest = [IO.Path]::Combine($scripts, "leonida_exchange.luau")
+    if ([IO.File]::Exists($lxScript)) {
+        try {
+            [void][IO.Directory]::CreateDirectory($scripts)
+            if (-not [IO.File]::Exists($lxDest)) { [IO.File]::Move($lxScript, $lxDest); $n++ }
+            elseif (Test-RebarModFileSame $lxScript $lxDest) { [IO.File]::Delete($lxScript); $n++ }
+        } catch { }
+    }
+    $n += Move-RebarModFolderContents ([IO.Path]::Combine($lx, "lib")) ([IO.Path]::Combine($scripts, "lib"))
+    $bridge = [IO.Path]::Combine($root, "vodka-bridge")
+    if ([IO.Directory]::Exists($bridge)) {
+        $runtime = @([IO.Directory]::GetFiles($bridge, "*", [IO.SearchOption]::AllDirectories) | Where-Object { [IO.Path]::GetExtension($_).ToLowerInvariant() -ne ".rs" })
+        if ($runtime.Count -eq 0) {
+            try { [IO.Directory]::Delete($bridge, $true); $n++ } catch { }
+        }
+    }
+    $catalog = [IO.Path]::Combine($root, "catalog")
+    if ([IO.Directory]::Exists($catalog) -and @([IO.Directory]::GetFiles($catalog, "*", [IO.SearchOption]::AllDirectories)).Count -eq 0) {
+        try { [IO.Directory]::Delete($catalog, $true) } catch { }
+    }
+    $rootIni = [IO.Path]::Combine($root, "pandamart.ini")
+    $pluginIni = [IO.Path]::Combine((Get-RebarPluginsStoreDir), "pandamart.ini")
+    if ([IO.File]::Exists($rootIni) -and [IO.File]::Exists($pluginIni)) {
+        try { [IO.File]::Delete($rootIni); $n++ } catch { }
+    }
+    $dir = Get-ModManifestsDir
+    if ([IO.Directory]::Exists($dir)) {
+        foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter "*.json" -File -ErrorAction SilentlyContinue)) {
+            try {
+                $m = Read-JsonFile $f.FullName
+                $files = New-Object System.Collections.Generic.List[string]
+                $changed = $false
+                foreach ($fp in @($m.Files)) {
+                    $mapped = Resolve-RebarInstalledModPath ([string]$fp)
+                    if ($mapped -eq "") { $changed = $true; continue }
+                    if ($mapped -ne [string]$fp) { $changed = $true }
+                    $files.Add($mapped)
+                }
+                if ($changed) {
+                    $enabled = $true
+                    if ($null -ne $m.PSObject.Properties["Enabled"]) { $enabled = [bool]$m.Enabled }
+                    $rec = [ordered]@{
+                        Id = [string]$m.Id; Name = [string]$m.Name; Version = [string]$m.Version; Source = [string]$m.Source
+                        InstalledAt = [string]$m.InstalledAt; TargetDir = [string]$m.TargetDir; ModifiesGameDir = [bool]$m.ModifiesGameDir
+                        Enabled = $enabled; Files = $files.ToArray()
+                    }
+                    Write-JsonFile $rec $f.FullName
+                }
+            } catch { }
+        }
+    }
+    $n
+}
+
 function Sync-RebarManagedMods([string]$Exe = "") {
     # Keep the durable store, then put the runtime files a selected build needs beside that exe.
     # An override root is a test or a private store. Do not vacuum the real PC,
@@ -531,6 +777,7 @@ function Sync-RebarManagedMods([string]$Exe = "") {
     }
     [void](Move-RebarLooseAsiToPlugins)
     [void](Move-RebarLooseAsiToPlugins)
+    [void](Repair-RebarInstalledModLayout)
     if (Test-RebarViseHostsViceHook) {
         # ViceHook.dll is VISE's now. A record of the standalone one would turn it off or remove it.
         $record = [IO.Path]::Combine((Get-ModManifestsDir), "vicehook.json")
@@ -567,7 +814,9 @@ function Sync-RebarManagedMods([string]$Exe = "") {
     foreach ($tree in $trees) {
         [void](Sync-RebarModClone ([string]$tree.Store) ([IO.Path]::Combine($exeDir, [string]$tree.Dest)) ([string]$tree.Dest) $true $previous $keep)
     }
-    # Any other folder a mod keeps in Rebar\mods (Leonida Exchange's LeonidaExchange\) is copied beside rebar.exe too.
+    # An earlier copy put loose mods in <build>\mods. Move them up before the folders are synced.
+    Move-RebarLegacyBuildModsUp $exeDir
+    # Any other folder a mod keeps in Rebar\mods (carswap\) is copied beside rebar.exe too.
     $handled = @("vise", "plugins", "profiles", "scripts", "mods")
     $modsRootDir = Get-RebarModsRoot
     if ([IO.Directory]::Exists($modsRootDir)) {
@@ -600,15 +849,12 @@ function Sync-RebarManagedMods([string]$Exe = "") {
         }
         if (@([IO.Directory]::GetFileSystemEntries($copy)).Count -eq 0) { try { [IO.Directory]::Delete($copy) } catch { } }
     }
-    # An earlier version also copied the loose mod files into <build>\mods. They belong in plugins; take those back out.
-    $oldMods = [IO.Path]::Combine($exeDir, "mods")
-    foreach ($entry in @($previous | Where-Object { $_.StartsWith("mods/", [StringComparison]::OrdinalIgnoreCase) })) {
-        $p = [IO.Path]::Combine($oldMods, $entry.Substring(5))
-        if ([IO.File]::Exists($p) -and -not (Test-IsLinkedPath $p)) { try { [IO.File]::Delete($p) } catch { } }
+    # Loose files from Rebar\mods sit directly in the build folder, the same way they sit in Rebar\mods.
+    $buildSkip = @(Get-RebarBuildOwnedNames)
+    if ([IO.Directory]::Exists($modsRootDir)) {
+        [void](Sync-RebarModClone $modsRootDir $exeDir "root" $false $previous $keep $buildSkip -BuildRoot)
     }
-    if ([IO.Directory]::Exists($oldMods) -and -not (Test-IsLinkedPath $oldMods) -and @([IO.Directory]::GetFileSystemEntries($oldMods)).Count -eq 0) {
-        try { [IO.Directory]::Delete($oldMods) } catch { }
-    }
+    Clear-RebarLegacyBuildMods $exeDir
     try { [IO.File]::WriteAllLines($marker, [string[]]@($keep | Sort-Object)) } catch { }
     if (Get-Command -Name Apply-RebarDisabledMods -CommandType Function -ErrorAction SilentlyContinue) {
         Apply-RebarDisabledMods $Exe
@@ -1869,14 +2115,22 @@ function Get-RebarModArchiveRelativePath([string]$EntryName, [string]$RootPrefix
     $rel
 }
 
+function Convert-RebarModArchivePath([string]$RelativePath) {
+    # Authors wrap the real install in bin\ or payload\. Those wrappers are not part of the store.
+    $rel = $RelativePath.Replace('\', '/').TrimStart('/')
+    if ($rel -match '(?i)^bin/(plugins|scripts|profiles|mods)/') { $rel = $rel.Substring(4) }
+    if ($rel -match '(?i)^payload/editor/(plugins/.+)$') { $rel = [string]$Matches[1] }
+    elseif ($rel -match '(?i)^payload/(plugins|scripts|profiles|mods)/') { $rel = $rel.Substring(8) }
+    $rel
+}
+
 function Test-RebarModArchiveLayout([string[]]$RelativePaths) {
     foreach ($rel in $RelativePaths) {
-        $n = $rel.Replace('\', '/')
+        $n = Convert-RebarModArchivePath $rel
         # A scripts folder counts only when it holds Luau. Menyoo ships installer scripts in scripts/.
-        if ($n -match '(?i)^(bin/)?scripts/.+\.(luau|lua)$') { return $true }
-        if ($n -match '(?i)^(bin/)?(plugins|profiles|mods)/') { return $true }
-        if ($n -match '(?i)^payload/editor/plugins/') { return $true }
-        if ($n -match '(?i)^(payload/)?runtime/') { return $true }
+        if ($n -match '(?i)^scripts/.+\.(luau|lua)$') { return $true }
+        if ($n -match '(?i)^(plugins|profiles|mods)/') { return $true }
+        if ($n -match '(?i)^runtime/') { return $true }
     }
     $false
 }
@@ -1886,8 +2140,10 @@ function Test-RebarModArchiveSkip([string]$RelativePath) {
     $leaf = [IO.Path]::GetFileName($rel)
     $ext = [IO.Path]::GetExtension($leaf).ToLowerInvariant()
     if ($leaf -eq "" ) { return $true }
-    if ($rel -match '(?i)^(source|docs|tools|optional|licenses|__macosx)/') { return $true }
+    if ($rel -match '(?i)^(source|docs|tools|optional|licenses|__macosx|vodka-bridge|crates)/') { return $true }
     if ($rel -match '(?i)^(payload/)?runtime/') { return $true }
+    if ($ext -eq ".rs") { return $true }
+    if ($leaf -match '(?i)^portwatch\.json$') { return $true }
     if ($ext -in @(".bat", ".cmd", ".sh", ".ps1", ".md") -and $rel.IndexOf('/') -lt 0) { return $true }
     # A root .exe is often the mod itself (TrueKeys). Drop only installer and preview programs.
     if ($ext -eq ".exe" -and $rel.IndexOf('/') -lt 0 -and $leaf -match '(?i)(setup|install|uninstall|preview|recover)') { return $true }
@@ -1914,13 +2170,33 @@ function Test-RebarUsesModLayout([string]$TargetModsDir) {
     $false
 }
 
-function Get-RebarModArchiveDest([string]$RelativePath, [bool]$HasLayout, [string[]]$ArchiveAsiStems) {
+function Get-RebarModArchivePlan([string[]]$RelativePaths) {
+    # A script's asset folder belongs beside the script. A lib folder of modules belongs in scripts\lib.
+    $stems = @{}
+    $hasScript = $false
+    $libModule = $false
+    foreach ($raw in @($RelativePaths)) {
+        $n = Convert-RebarModArchivePath $raw
+        if ($n -eq "" -or (Test-RebarModArchiveSkip $raw)) { continue }
+        $leaf = [IO.Path]::GetFileName($n)
+        $ext = [IO.Path]::GetExtension($leaf).ToLowerInvariant()
+        if ($ext -ne ".luau" -and $ext -ne ".lua") { continue }
+        $underLib = ($n -match '(?i)(^|/)lib/[^/]+\.(luau|lua)$')
+        if ($underLib) { $libModule = $true; continue }
+        if ($n.IndexOf('/') -lt 0 -or $n -match '(?i)^scripts/[^/]+\.(luau|lua)$') {
+            $hasScript = $true
+            $stems[[IO.Path]::GetFileNameWithoutExtension($leaf).ToLowerInvariant()] = $true
+        }
+    }
+    [pscustomobject]@{ ScriptStems = $stems; HasScript = $hasScript; LibModule = $libModule }
+}
+
+function Get-RebarModArchiveDest([string]$RelativePath, [bool]$HasLayout, [string[]]$ArchiveAsiStems, $Plan = $null) {
     # Place one package path on Rebar's store by following the folders the author shipped.
     # "" means the file is not part of the installed mod.
     $rel = $RelativePath.Replace('\', '/').TrimStart('/')
     if ($rel -eq "" -or (Test-RebarModArchiveSkip $rel)) { return "" }
-    if ($rel -match '(?i)^bin/(plugins|scripts|profiles|mods)/') { $rel = $rel.Substring(4) }
-    if ($rel -match '(?i)^payload/editor/(plugins/.+)$') { $rel = [string]$Matches[1] }
+    $rel = Convert-RebarModArchivePath $rel
     $leaf = [IO.Path]::GetFileName($rel)
     $ext = [IO.Path]::GetExtension($leaf).ToLowerInvariant()
     if ($rel -match '(?i)^plugins/(.+)$') {
@@ -1934,6 +2210,16 @@ function Get-RebarModArchiveDest([string]$RelativePath, [bool]$HasLayout, [strin
     }
     if ($rel -match '(?i)^mods/(.+)$') {
         return [IO.Path]::Combine((Get-RebarModsRoot), ($Matches[1] -replace '/', '\'))
+    }
+    if ($null -ne $Plan -and $rel.IndexOf('/') -ge 0) {
+        $top = ($rel -split '/')[0]
+        $rest = $rel.Substring($top.Length + 1)
+        if ($Plan.ScriptStems.ContainsKey($top.ToLowerInvariant())) {
+            return [IO.Path]::Combine((Get-RebarScriptsStoreDir), $top, ($rest -replace '/', '\'))
+        }
+        if ($Plan.HasScript -and $Plan.LibModule -and $top -ieq "lib") {
+            return [IO.Path]::Combine((Get-RebarScriptsStoreDir), "lib", ($rest -replace '/', '\'))
+        }
     }
     if ($HasLayout) {
         # A laid-out package can still drop a bare plugin or script beside those folders.
@@ -2038,6 +2324,111 @@ function Remove-RebarReplacedModFiles([string]$ModId, [string[]]$Keep) {
     }
 }
 
+function Test-RebarCarLogosArchive([string[]]$RelativePaths) {
+    # Real Car Logos ships a loader and a logo pack. The patches it reads are built from the game by logos-installeur.exe.
+    $have = @{}
+    foreach ($rel in @($RelativePaths)) {
+        $leaf = [IO.Path]::GetFileName(([string]$rel).Replace('\', '/')).ToLowerInvariant()
+        if ($leaf -ne "") { $have[$leaf] = $true }
+    }
+    $have.ContainsKey("logos-installeur.exe") -and $have.ContainsKey("logos.pak") -and $have.ContainsKey("carswap.dll")
+}
+
+function Get-RebarModInstallGameDir {
+    # The game folder the package installer reads. A test store can point REBAR_GAME_DIR at its own folder.
+    $cands = New-Object System.Collections.Generic.List[string]
+    if ([string]$env:REBAR_MODS_ROOT -ne "" -and [string]$env:REBAR_GAME_DIR -ne "") { $cands.Add([string]$env:REBAR_GAME_DIR) }
+    try {
+        if (Get-Command -Name Get-RebarApp -CommandType Function -ErrorAction SilentlyContinue) {
+            $app = Get-RebarApp
+            if ($null -ne $app -and $null -ne $app.Folders -and [string]$app.Folders.GameDir -ne "") { $cands.Add([string]$app.Folders.GameDir) }
+        }
+    } catch { }
+    $roots = New-Object System.Collections.Generic.List[string]
+    $roots.Add("C:\Rebar")
+    try { $roots.Add((Get-RebarHomeDir)) } catch { }
+    foreach ($root in $roots) {
+        $file = [IO.Path]::Combine($root, "game-dir.txt")
+        if (-not [IO.File]::Exists($file)) { continue }
+        try {
+            $line = ([IO.File]::ReadAllLines($file) | Select-Object -First 1)
+            if ([string]$line -ne "") { $cands.Add($line.Trim().Trim('"')) }
+        } catch { }
+    }
+    if ([string]$env:REBAR_GAME_DIR -ne "") { $cands.Add([string]$env:REBAR_GAME_DIR) }
+    foreach ($dir in $cands) {
+        if ([string]::IsNullOrWhiteSpace($dir)) { continue }
+        try {
+            $full = [IO.Path]::GetFullPath($dir).TrimEnd('\')
+            if ([IO.File]::Exists([IO.Path]::Combine($full, "game_scarlett_master.exe"))) { return $full }
+        } catch { }
+    }
+    ""
+}
+
+function Install-RebarCarLogosPackage([string]$ZipPath, [string]$ModsDir) {
+    # Unpack the release and run its installer. Copying carswap.dll alone loads the mod and changes nothing:
+    # the loader reads mods\carswap\*.carpatch, which the installer builds from the player's game.
+    if (-not (Update-RebarStagingLayout)) { throw "Close the game before installing mods." }
+    $game = Get-RebarModInstallGameDir
+    if ($game -eq "") { throw "Set the Game folder before installing Real Car Logos. The installer builds the patches from that copy of the game." }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $stage = [IO.Path]::Combine([IO.Path]::GetTempPath(), "rebar-carlogos-" + [Guid]::NewGuid().ToString("N"))
+    [void][IO.Directory]::CreateDirectory($stage)
+    try {
+        $zip = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
+        try {
+            $names = @(Get-RebarZipEntryNames $zip)
+            $prefix = Get-RebarZipRootPrefix $names
+            foreach ($entry in $zip.Entries) {
+                if ([string]::IsNullOrEmpty($entry.Name)) { continue }
+                if (-not (Test-SafeZipEntryName $entry.FullName $false)) { throw "Blocked unsafe or system-proxy archive entry: $($entry.FullName)" }
+                $rel = Get-RebarModArchiveRelativePath $entry.FullName $prefix
+                if ($rel -eq "" -or $rel.Contains("..")) { continue }
+                $dest = [IO.Path]::Combine($stage, ($rel -replace '/', '\'))
+                $parent = [IO.Path]::GetDirectoryName($dest)
+                if ($parent -and -not [IO.Directory]::Exists($parent)) { [void][IO.Directory]::CreateDirectory($parent) }
+                [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $dest, $true)
+            }
+        } finally { $zip.Dispose() }
+        $installer = [IO.Path]::Combine($stage, "logos-installeur.exe")
+        $pak = [IO.Path]::Combine($stage, "logos.pak")
+        $dll = [IO.Path]::Combine($stage, "carswap.dll")
+        if (-not [IO.File]::Exists($installer) -or -not (Test-Pe64Binary $installer)) { throw "The Real Car Logos package is missing logos-installeur.exe." }
+        if (-not [IO.File]::Exists($pak)) { throw "The Real Car Logos package is missing logos.pak." }
+        if (-not [IO.File]::Exists($dll) -or -not (Test-Pe64Binary $dll)) { throw "The Real Car Logos package is missing carswap.dll." }
+        [void][IO.Directory]::CreateDirectory($ModsDir)
+        $output = & $installer --jeu $game --mods $ModsDir --oui 2>&1 | Out-String
+        if ($LASTEXITCODE -ne 0) {
+            $detail = ([string]$output).Trim()
+            if ($detail -eq "") { $detail = "logos-installeur.exe exited with code $LASTEXITCODE." }
+            throw "Real Car Logos could not build its patches. $detail"
+        }
+        $installed = New-Object System.Collections.Generic.List[string]
+        $liveDll = [IO.Path]::Combine($ModsDir, "carswap.dll")
+        if (-not [IO.File]::Exists($liveDll)) { throw "Real Car Logos did not place carswap.dll in the mods folder." }
+        $installed.Add($liveDll)
+        $livePak = [IO.Path]::Combine($ModsDir, "logos.pak")
+        if (-not [IO.File]::Exists($livePak)) {
+            if (-not (Copy-RebarModFile $pak $livePak)) { throw "Could not write logos.pak." }
+        }
+        $installed.Add($livePak)
+        $car = [IO.Path]::Combine($ModsDir, "carswap")
+        $patches = @()
+        if ([IO.Directory]::Exists($car)) { $patches = @([IO.Directory]::GetFiles($car, "*.carpatch")) }
+        if ($patches.Count -eq 0) { throw "Real Car Logos built no car patches. The mod would load and change nothing." }
+        foreach ($file in @([IO.Directory]::GetFiles($car, "*", [IO.SearchOption]::AllDirectories))) { $installed.Add($file) }
+        foreach ($doc in @("CREDITS.txt", "LISEZMOI.txt")) {
+            $src = [IO.Path]::Combine($stage, $doc)
+            $dest = [IO.Path]::Combine($ModsDir, $doc)
+            if ([IO.File]::Exists($src) -and (Copy-RebarModFile $src $dest)) { $installed.Add($dest) }
+        }
+        $installed.ToArray()
+    } finally {
+        try { [IO.Directory]::Delete($stage, $true) } catch { }
+    }
+}
+
 function Install-ModArchiveOrFile([string]$SourcePath, [string]$TargetModsDir, [string]$ModId, [string]$ModName, [string]$Version = "", [string]$SourceLabel = "local", [bool]$AllowViseXinput = $false, [string]$ExpectedSha256 = "", [bool]$PreserveSubdirs = $false, [string]$FileName = "", [bool]$PreserveExistingConfig = $false) {
     if (-not [IO.File]::Exists($SourcePath)) { throw "Mod package not found: $SourcePath" }
     if ($ExpectedSha256 -ne "") {
@@ -2067,6 +2458,8 @@ function Install-ModArchiveOrFile([string]$SourcePath, [string]$TargetModsDir, [
             $rootPrefix = Get-RebarZipRootPrefix $entryNames
             $relative = @($entryNames | ForEach-Object { Get-RebarModArchiveRelativePath $_ $rootPrefix })
             $hasLayout = Test-RebarModArchiveLayout $relative
+            $plan = Get-RebarModArchivePlan $relative
+            $carLogos = Test-RebarCarLogosArchive $relative
             $menyoo = Test-RebarMenyooArchive $relative
             $asiStems = @($relative | Where-Object { $_ -match '(?i)\.asi$' } | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_).ToLowerInvariant() })
             $dllStems = @($relative | Where-Object { $_ -match '(?i)\.dll$' } | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_).ToLowerInvariant() })
@@ -2082,7 +2475,10 @@ function Install-ModArchiveOrFile([string]$SourcePath, [string]$TargetModsDir, [
                 }
                 $rel = Get-RebarModArchiveRelativePath $entry.FullName $rootPrefix
                 $dest = ""
-                if ($bundle) {
+                if ($carLogos) {
+                    # The package installer writes the loader, the pack, and the patches. A plain copy is not an install.
+                    continue
+                } elseif ($bundle) {
                     $dest = Get-LeonidaExchangeBundleDest $entry.FullName
                 } elseif ($layoutInstall) {
                     $leafName = [IO.Path]::GetFileName($rel)
@@ -2100,7 +2496,7 @@ function Install-ModArchiveOrFile([string]$SourcePath, [string]$TargetModsDir, [
                     } elseif ($menyoo) {
                         $dest = Get-RebarMenyooArchiveDest $rel
                     } else {
-                        $dest = Get-RebarModArchiveDest $rel $hasLayout $asiStems
+                        $dest = Get-RebarModArchiveDest $rel $hasLayout $asiStems $plan
                     }
                 } else {
                     if (Test-RebarModArchiveSkip $rel) { continue }
@@ -2122,6 +2518,10 @@ function Install-ModArchiveOrFile([string]$SourcePath, [string]$TargetModsDir, [
         } finally {
             $zip.Dispose()
             try { [IO.Directory]::Delete($stage, $true) } catch { }
+        }
+        if ($carLogos) {
+            $modsForLogos = if ($layoutInstall) { Get-RebarModsRoot } else { $TargetModsDir }
+            foreach ($path in @(Install-RebarCarLogosPackage $SourcePath $modsForLogos)) { $installed.Add($path) }
         }
     } elseif (@(".dll", ".asi", ".luau", ".ini") -contains $ext) {
         $leaf = $realName
@@ -2151,9 +2551,11 @@ function Install-ModArchiveOrFile([string]$SourcePath, [string]$TargetModsDir, [
     if ($installed.Count -eq 0) { throw "No installable mod files were found in the package." }
     if ($layoutInstall) {
         [void](Move-RebarLooseAsiToPlugins)
+        [void](Repair-RebarInstalledModLayout)
         $rewritten = New-Object System.Collections.Generic.List[string]
         foreach ($path in @($installed)) {
-            $live = [string]$path
+            $live = Resolve-RebarInstalledModPath ([string]$path)
+            if ($live -eq "") { continue }
             if (-not [IO.File]::Exists($live)) {
                 $leaf = [IO.Path]::GetFileName($live)
                 $plug = [IO.Path]::Combine((Get-RebarPluginsStoreDir), $leaf)
@@ -2188,9 +2590,8 @@ function Install-ModArchiveOrFile([string]$SourcePath, [string]$TargetModsDir, [
 }
 
 function Get-LeonidaExchangeBundleDest([string]$FullName) {
-    # Where each file of the Leonida Exchange release goes in Rebar's layout (its Install.ps1 puts them beside the
-    # runner: plugins\LeonidaExchange.asi, LeonidaExchange\ for the script and its lib, scripts\leonida_exchange\icon.png).
-    # Everything else in the zip (VISE's runtime, profiles, checksums, docs) is not installed. "" = skip.
+    # The release zip already uses the VISE layout. The script and its modules go in scripts, the icon beside them,
+    # the plugin in plugins, and the Vodka adapter in the mods root. The bundled VISE runtime and the recovery tool stay out.
     $n = $FullName.Replace('\', '/').TrimStart('/')
     $n = [regex]::Replace($n, '^[^/]+/(?=(runtime|scripts|tools)/)', '')
     if ($n -match '(?i)^runtime/plugins/([^/]+\.asi)$') {
@@ -2199,10 +2600,9 @@ function Get-LeonidaExchangeBundleDest([string]$FullName) {
         return [IO.Path]::Combine((Get-RebarPluginsStoreDir), $asi)
     }
     if ($n -ieq "runtime/mods/LeonidaViseVodka.dll") { return [IO.Path]::Combine((Get-RebarModsRoot), "LeonidaViseVodka.dll") }
-    if ($n -ieq "scripts/leonida_exchange.luau") { return [IO.Path]::Combine((Get-RebarModsRoot), "LeonidaExchange", "leonida_exchange.luau") }
-    if ($n -match '(?i)^scripts/lib/(lx_[^/]+\.(luau|wav))$') { return [IO.Path]::Combine((Get-RebarModsRoot), "LeonidaExchange", "lib", $Matches[1]) }
+    if ($n -ieq "scripts/leonida_exchange.luau") { return [IO.Path]::Combine((Get-RebarScriptsStoreDir), "leonida_exchange.luau") }
+    if ($n -match '(?i)^scripts/lib/(lx_[^/]+\.(luau|wav))$') { return [IO.Path]::Combine((Get-RebarScriptsStoreDir), "lib", $Matches[1]) }
     if ($n -ieq "scripts/leonida_exchange/icon.png") { return [IO.Path]::Combine((Get-RebarScriptsStoreDir), "leonida_exchange", "icon.png") }
-    if ($n -ieq "tools/Leonida-Recover.exe") { return [IO.Path]::Combine((Get-RebarModsRoot), "LeonidaExchange", "Leonida-Recover.exe") }
     ""
 }
 
@@ -2230,8 +2630,18 @@ function Get-ModIniFiles([string]$Exe, [string]$ExtraModsDir = "") {
         $seen[$norm] = $true
         $dirs.Add([pscustomobject]@{ Path = $DirPath; Label = $ShortLabel; Recurse = $Recurse })
     }
+    $exeDirForIni = ""
+    if ($Exe -ne "" -and [IO.File]::Exists($Exe)) { $exeDirForIni = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($Exe)) }
     foreach ($f in @(Get-ModFolders $Exe "" $ExtraModsDir)) {
-        if ($f.Exists) { & $addDir $f.Path "mods" $true }
+        if (-not $f.Exists) { continue }
+        # The build folder itself lists only its own loose .ini files. Its plugins, scripts and mod folders are added below.
+        $recurse = $true
+        if ($exeDirForIni -ne "") {
+            try {
+                if ([string]::Equals([IO.Path]::GetFullPath([string]$f.Path).TrimEnd('\'), [IO.Path]::GetFullPath($exeDirForIni).TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)) { $recurse = $false }
+            } catch { }
+        }
+        & $addDir $f.Path "mods" $recurse
     }
     & $addDir (Get-RebarPluginsStoreDir) "plugins" $true
     & $addDir (Get-RebarScriptsStoreDir) "scripts" $true
@@ -2304,8 +2714,15 @@ function Copy-ModIniToBuild([string]$Path, [string]$Exe) {
                 $rel = $full.Substring($root.Length + 1); $destDir = [string]$p.Dest; break
             }
         }
+        if ($destDir -eq "") {
+            $modsRoot = [IO.Path]::GetFullPath((Get-RebarModsRoot)).TrimEnd('\')
+            if ($full.StartsWith($modsRoot + "\", [StringComparison]::OrdinalIgnoreCase)) {
+                $rel = $full.Substring($modsRoot.Length + 1)
+                $destDir = "."
+            }
+        }
         if ($destDir -eq "") { return "" }
-        $folder = [IO.Path]::Combine($exeDir, $destDir)
+        $folder = if ($destDir -eq ".") { $exeDir } else { [IO.Path]::Combine($exeDir, $destDir) }
         if (Test-IsLinkedPath $folder) { return "" }   # an older link: it already is the same file
         $dest = [IO.Path]::Combine($folder, $rel)
         if (Copy-RebarModFile $full $dest) { return $dest }

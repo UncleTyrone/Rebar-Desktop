@@ -27,11 +27,13 @@ Assert-False (Test-ViseRuntimeRelativePath "plugins\.disabled\vise-console.asi")
 
 # PE64 header check (synthetic minimal PE64 vs non-PE file)
 $tmp = New-TempDir "modmgr"
-$badDll = [IO.Path]::Combine($tmp, "bad.dll")
+$fixtureDir = [IO.Path]::Combine($tmp, "fixtures")
+[void][IO.Directory]::CreateDirectory($fixtureDir)
+$badDll = [IO.Path]::Combine($fixtureDir, "bad.dll")
 [IO.File]::WriteAllText($badDll, "not a dll")
 Assert-False (Test-Pe64Binary $badDll) "plain text file rejected by PE64 check"
 
-$goodDll = [IO.Path]::Combine($tmp, "good.dll")
+$goodDll = [IO.Path]::Combine($fixtureDir, "good.dll")
 $bytes = New-Object byte[] 128
 $bytes[0] = 0x4D; $bytes[1] = 0x5A # MZ
 $bytes[60] = 0x40                   # e_lfanew = 64
@@ -52,7 +54,7 @@ Assert-Equal 1 $removed "manifest uninstall removes installed file"
 Assert-False ([IO.File]::Exists([IO.Path]::Combine($modsOut, "good.dll"))) "good.dll deleted by uninstall"
 
 # A download is saved under a temporary name; the mod must keep the name its author gave it
-$dlTmp = [IO.Path]::Combine($tmp, "rebar-moddl-0123456789abcdef.dll")
+$dlTmp = [IO.Path]::Combine($fixtureDir, "rebar-moddl-0123456789abcdef.dll")
 [IO.File]::Copy($goodDll, $dlTmp, $true)
 $named = Install-ModArchiveOrFile $dlTmp $modsOut "named-mod" "Named Mod" "v1.0" "unit" $false "" $false "Achievements.dll"
 Assert-True ([IO.File]::Exists([IO.Path]::Combine($modsOut, "Achievements.dll"))) "loose download installs under the release file name"
@@ -467,17 +469,30 @@ try {
     [IO.File]::WriteAllText([IO.Path]::Combine($modsRootDir, "other.ini"), "X = 1")
     $oldBuildMods = [IO.Path]::Combine($nextDir, "mods")
     [void][IO.Directory]::CreateDirectory($oldBuildMods)
+    [IO.File]::WriteAllText([IO.Path]::Combine($oldBuildMods, "leftover.dll"), "dll")
+    [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($modsRootDir, "plain-mod"))
+    [IO.File]::WriteAllText([IO.Path]::Combine($modsRootDir, "plain-mod", "patch.carpatch"), "patch")
+    [IO.File]::WriteAllText([IO.Path]::Combine($nextDir, "SDL3.dll"), "sdl")
     Sync-RebarManagedMods $nextExe
     Assert-False ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "loose-mod.asi"))) "a loose .asi leaves Rebar\mods"
     Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "loose-mod.asi"))) "and lands in Rebar\mods\plugins"
     Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "loose-mod.ini"))) "with its .ini"
     Assert-True ([IO.File]::Exists([IO.Path]::Combine($nextDir, "plugins", "loose-mod.asi"))) "the build's plugins folder has the .asi"
     Assert-True ([IO.File]::Exists([IO.Path]::Combine($nextDir, "plugins", "loose-mod.ini"))) "and the .ini"
-    Assert-False ([IO.Directory]::Exists([IO.Path]::Combine($nextDir, "mods"))) "the build gets no mods folder of its own"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($nextDir, "plain-mod.dll"))) "a plain .dll mod is copied beside rebar.exe"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($nextDir, "plain-mod", "patch.carpatch"))) "and the folder that .dll reads beside itself"
+    Assert-False ([IO.Directory]::Exists([IO.Path]::Combine($nextDir, "mods"))) "the build has no mods folder"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "leftover.dll"))) "a file left in the old build mods folder is taken into Rebar\mods"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($nextDir, "leftover.dll"))) "and stays beside rebar.exe"
     Assert-True ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "plain-mod.dll"))) "a plain .dll mod stays in Rebar\mods"
     Assert-True ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "other.ini"))) "an .ini with no .asi of its name stays put"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($nextDir, "other.ini"))) "and the build folder gets that .ini"
+    Assert-True ([IO.File]::Exists($nextExe)) "rebar.exe stays in the build"
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "SDL3.dll"))) "a runtime DLL beside rebar.exe is not taken into Rebar\mods"
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "rebar.exe"))) "rebar.exe is not taken into Rebar\mods"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($nextDir, "vise_core.dll"))) "VISE's own files stay beside rebar.exe"
     # A new .asi install goes straight to plugins, its .ini beside it.
-    $asiSrc = [IO.Path]::Combine($tmp, "rebar-moddl-aaaa.asi")
+    $asiSrc = [IO.Path]::Combine($fixtureDir, "rebar-moddl-aaaa.asi")
     [IO.File]::Copy($goodDll, $asiSrc, $true)
     $asiInst = Install-ModArchiveOrFile $asiSrc $modsRootDir "asi-mod" "Asi Mod" "v1" "unit" $false "" $false "AsiMod.asi"
     Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "AsiMod.asi"))) "an .asi installs into plugins under its real name"
@@ -500,9 +515,10 @@ try {
     } finally { $lxOut.Dispose() }
     $lxInst = Install-ModArchiveOrFile $lxZip $modsRootDir "leonida-exchange" "Leonida Exchange" "v1.2.4" "unit" $false "" $false "Leonida-Exchange-1.2.4-win64.zip"
     Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "LeonidaExchange.asi"))) "Leonida Exchange's plugin goes into plugins"
-    Assert-True ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "LeonidaExchange", "leonida_exchange.luau"))) "its script goes into Rebar\mods\LeonidaExchange"
-    Assert-True ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "LeonidaExchange", "lib", "lx_market.luau"))) "with its lib"
-    Assert-True ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "LeonidaExchange", "lib", "lx_buy.wav"))) "and its sounds"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarScriptsStoreDir), "leonida_exchange.luau"))) "its script goes into scripts"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarScriptsStoreDir), "lib", "lx_market.luau"))) "its modules merge into scripts\lib"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarScriptsStoreDir), "lib", "lx_buy.wav"))) "and its sounds"
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "LeonidaExchange", "leonida_exchange.luau"))) "the script is not left in a root LeonidaExchange folder"
     Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarScriptsStoreDir), "leonida_exchange", "icon.png"))) "its icon goes into scripts\leonida_exchange"
     Assert-False ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "xinput1_4.dll"))) "the bundled xinput1_4.dll is not installed"
     Assert-False (@($lxInst.Files) -contains [IO.Path]::Combine($modsRootDir, "xinput1_4.dll")) "nor over VISE's own"
@@ -569,6 +585,61 @@ try {
     Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarScriptsStoreDir), "street_race", "sounds", "go.wav"))) "its sound folder stays under scripts"
     Assert-False ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "street_scene.luau"))) "the script is not left loose in Rebar\mods"
     [void](Remove-InstalledModByManifest "vise-street-scene")
+    $vaultZip = [IO.Path]::Combine($tmp, "vault-layout.zip")
+    New-LayoutZip $vaultZip @("vault_sticky.luau", "vault_sticky/arm.wav", "vault_sticky/place.wav", "README.md")
+    [void](Install-ModArchiveOrFile $vaultZip $modsRootDir "vault-sticky-bombs" "Vault Breach" "v2" "unit")
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarScriptsStoreDir), "vault_sticky.luau"))) "Vault Breach's script goes into scripts"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarScriptsStoreDir), "vault_sticky", "arm.wav"))) "and the sound folder that script reads goes beside it"
+    Assert-False ([IO.Directory]::Exists([IO.Path]::Combine($modsRootDir, "vault_sticky"))) "the sound folder is not left in the mods root"
+    [void](Remove-InstalledModByManifest "vault-sticky-bombs")
+    $bowlZip = [IO.Path]::Combine($tmp, "fruitbowl-layout.zip")
+    New-LayoutZip $bowlZip @(
+        "FruitBowl/payload/plugins/ifruit-companion.asi",
+        "FruitBowl/payload/scripts/fruitbowl.luau",
+        "FruitBowl/payload/scripts/fruitbowl_icons/fruitbowl_icon.png",
+        "FruitBowl/vodka-bridge/phone_companion.rs",
+        "FruitBowl/portwatch.json",
+        "FruitBowl/fruitbowl-logo.png"
+    )
+    [void](Install-ModArchiveOrFile $bowlZip $modsRootDir "fruitbowl" "FruitBowl" "v1" "unit")
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "ifruit-companion.asi"))) "FruitBowl's plugin goes into plugins"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarScriptsStoreDir), "fruitbowl.luau"))) "its script goes into scripts"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarScriptsStoreDir), "fruitbowl_icons", "fruitbowl_icon.png"))) "payload\scripts is merged into scripts"
+    Assert-False ([IO.Directory]::Exists([IO.Path]::Combine($modsRootDir, "payload"))) "the payload wrapper is not left in the mods root"
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "vodka-bridge", "phone_companion.rs"))) "the Vodka source file is not installed as a mod"
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "portwatch.json"))) "the package manifest is not installed"
+    [void](Remove-InstalledModByManifest "fruitbowl")
+    $libZip = [IO.Path]::Combine($tmp, "lib-layout.zip")
+    New-LayoutZip $libZip @("market.luau", "lib/market_data.luau", "lib/click.wav")
+    [void](Install-ModArchiveOrFile $libZip $modsRootDir "lib-mod" "Lib Mod" "v1" "unit")
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarScriptsStoreDir), "market.luau"))) "a loose script still goes into scripts"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarScriptsStoreDir), "lib", "market_data.luau"))) "a lib folder beside that script merges into scripts\lib"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarScriptsStoreDir), "lib", "click.wav"))) "and the sounds that lib plays come with it"
+    [void](Remove-InstalledModByManifest "lib-mod")
+    [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($modsRootDir, "vault_sticky"))
+    [IO.File]::WriteAllText([IO.Path]::Combine((Get-RebarScriptsStoreDir), "vault_sticky.luau"), "x")
+    [IO.File]::WriteAllText([IO.Path]::Combine($modsRootDir, "vault_sticky", "arm.wav"), "x")
+    [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($modsRootDir, "payload", "scripts", "fruitbowl_icons"))
+    [IO.File]::WriteAllText([IO.Path]::Combine($modsRootDir, "payload", "scripts", "fruitbowl_icons", "fruitbowl_icon.png"), "x")
+    [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($modsRootDir, "LeonidaExchange", "lib"))
+    [IO.File]::WriteAllText([IO.Path]::Combine($modsRootDir, "LeonidaExchange", "leonida_exchange.luau"), "legacy")
+    [IO.File]::WriteAllText([IO.Path]::Combine($modsRootDir, "LeonidaExchange", "lib", "lx_repair.luau"), "x")
+    [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($modsRootDir, "vodka-bridge"))
+    [IO.File]::WriteAllText([IO.Path]::Combine($modsRootDir, "vodka-bridge", "phone_companion.rs"), "x")
+    [void](Repair-RebarInstalledModLayout)
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarScriptsStoreDir), "vault_sticky", "arm.wav"))) "repair moves a script's folder into scripts"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarScriptsStoreDir), "fruitbowl_icons", "fruitbowl_icon.png"))) "repair merges payload\scripts into scripts"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarScriptsStoreDir), "lib", "lx_repair.luau"))) "repair merges a leftover Leonida lib into scripts\lib"
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "LeonidaExchange", "lib", "lx_repair.luau"))) "and does not leave that module in the root folder"
+    Assert-False ([IO.Directory]::Exists([IO.Path]::Combine($modsRootDir, "vodka-bridge"))) "repair removes the Vodka source folder"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarScriptsStoreDir), "leonida_exchange.luau"))) "the installed Leonida script stays in scripts"
+    [IO.File]::Delete([IO.Path]::Combine((Get-RebarScriptsStoreDir), "vault_sticky.luau"))
+    Remove-Item -LiteralPath ([IO.Path]::Combine((Get-RebarScriptsStoreDir), "vault_sticky")) -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath ([IO.Path]::Combine((Get-RebarScriptsStoreDir), "fruitbowl_icons")) -Recurse -Force -ErrorAction SilentlyContinue
+    [IO.File]::Delete([IO.Path]::Combine((Get-RebarScriptsStoreDir), "lib", "lx_repair.luau"))
+    if ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "LeonidaExchange", "leonida_exchange.luau"))) {
+        [IO.File]::Delete([IO.Path]::Combine($modsRootDir, "LeonidaExchange", "leonida_exchange.luau"))
+    }
     $shopZip = [IO.Path]::Combine($tmp, "shops-layout.zip")
     New-LayoutZip $shopZip @(
         "ExtendedShops/bin/plugins/ExtendedShops.asi",
@@ -654,6 +725,22 @@ try {
     Assert-False ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "worldsmith.dll"))) "and the DLL is not dumped into plugins"
     Assert-False ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "winmm.dll"))) "WorldSmith's winmm proxy is not installed"
     [void](Remove-InstalledModByManifest "world-smith")
+    $logoZip = [IO.Path]::Combine($tmp, "car-logos.zip")
+    New-LayoutZip $logoZip @("logos-installeur.exe", "logos.pak", "carswap.dll", "Installer.bat")
+    Assert-True (Test-RebarCarLogosArchive @("logos-installeur.exe", "logos.pak", "carswap.dll")) "a Real Car Logos zip is recognized by its installer"
+    $logoGame = [IO.Path]::Combine($tmp, "car-logos-game")
+    [void][IO.Directory]::CreateDirectory($logoGame)
+    [IO.File]::WriteAllText([IO.Path]::Combine($logoGame, "game_scarlett_master.exe"), "game")
+    $prevGameDir = $env:REBAR_GAME_DIR
+    $env:REBAR_GAME_DIR = $logoGame
+    $logoFailed = $false
+    try {
+        [void](Install-ModArchiveOrFile $logoZip $modsRootDir "real-car-logo-and-brand" "Real Car Logo and Brand" "v1.9" "unit")
+    } catch { $logoFailed = $true }
+    if ($null -eq $prevGameDir -or [string]$prevGameDir -eq "") { Remove-Item Env:REBAR_GAME_DIR -ErrorAction SilentlyContinue } else { $env:REBAR_GAME_DIR = $prevGameDir }
+    Assert-True $logoFailed "Real Car Logos is installed by its own installer, not by copying the zip"
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "logos-installeur.exe"))) "the package installer is not left in the mods folder"
+    Assert-True ($null -eq (Get-InstalledModManifest "real-car-logo-and-brand")) "a failed patch build is not recorded as installed"
     $tkDir = [IO.Path]::Combine($tmp, "truekeys-game")
     [void][IO.Directory]::CreateDirectory($tkDir)
     $tkZip = [IO.Path]::Combine($tmp, "truekeys-layout.zip")
@@ -663,13 +750,14 @@ try {
     Assert-True ([IO.File]::Exists([IO.Path]::Combine($tkDir, "truekeys.dll"))) "and its DLL"
     [void](Remove-InstalledModByManifest "truekeys")
     Sync-RebarManagedMods $nextExe
-    Assert-True ([IO.File]::Exists([IO.Path]::Combine($nextDir, "LeonidaExchange", "lib", "lx_market.luau"))) "the build gets its own LeonidaExchange folder"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($nextDir, "scripts", "lib", "lx_market.luau"))) "the build gets Leonida Exchange's modules in scripts\lib"
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine($nextDir, "scripts", "leonida_exchange.luau"))) "and its script in scripts"
     Assert-True ([IO.File]::Exists([IO.Path]::Combine($nextDir, "plugins", "LeonidaExchange.asi"))) "and the plugin"
     [void](Remove-InstalledModByManifest "leonida-exchange")
     if ([IO.File]::Exists([IO.Path]::Combine($modsRootDir, "LeonidaViseVodka.dll"))) { [IO.File]::Delete([IO.Path]::Combine($modsRootDir, "LeonidaViseVodka.dll")) }
     Remove-Item -LiteralPath ([IO.Path]::Combine($modsRootDir, "LeonidaExchange")) -Recurse -Force -ErrorAction SilentlyContinue
     Sync-RebarManagedMods $nextExe
-    Assert-False ([IO.File]::Exists([IO.Path]::Combine($nextDir, "LeonidaExchange", "lib", "lx_market.luau"))) "removing the mod removes its copy in the build"
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine($nextDir, "scripts", "lib", "lx_market.luau"))) "removing the mod removes its copy in the build"
     # Saving in the config editor updates the build's copy at once.
     [void](Save-ModIniFile ([IO.Path]::Combine((Get-RebarPluginsStoreDir), "loose-mod.ini")) "Gear = 7" $nextExe)
     Assert-Equal "Gear = 7" ([IO.File]::ReadAllText([IO.Path]::Combine($nextDir, "plugins", "loose-mod.ini"))) "an .ini saved in the editor is mirrored into the build's plugins folder"
@@ -683,11 +771,15 @@ try {
     [IO.File]::Delete([IO.Path]::Combine((Get-RebarPluginsStoreDir), "loose-mod.asi"))
     [IO.File]::Delete([IO.Path]::Combine((Get-RebarPluginsStoreDir), "loose-mod.ini"))
     [IO.File]::Delete([IO.Path]::Combine($modsRootDir, "plain-mod.dll"))
+    if ([IO.Directory]::Exists([IO.Path]::Combine($modsRootDir, "plain-mod"))) { Remove-Item -LiteralPath ([IO.Path]::Combine($modsRootDir, "plain-mod")) -Recurse -Force }
     [IO.File]::Delete([IO.Path]::Combine($modsRootDir, "other.ini"))
     [IO.File]::Delete([IO.Path]::Combine((Get-RebarPluginsStoreDir), "community-hook.asi"))
     [IO.File]::WriteAllText([IO.Path]::Combine($nextDir, "plugins", "added-in-build.asi"), "asi")
     Sync-RebarManagedMods $nextExe
     Assert-False ([IO.File]::Exists([IO.Path]::Combine($nextDir, "plugins", "loose-mod.asi"))) "a mod removed from Rebar\mods is removed from the build"
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine($nextDir, "plain-mod.dll"))) "a removed .dll mod is removed from the build"
+    Assert-False ([IO.File]::Exists([IO.Path]::Combine($nextDir, "plain-mod", "patch.carpatch"))) "and so is the folder that belonged to it"
+    Assert-True ([IO.File]::Exists($nextExe)) "removing a mod leaves rebar.exe in the build"
     Assert-False ([IO.File]::Exists([IO.Path]::Combine($nextDir, "plugins", "community-hook.asi"))) "a removed plugin is removed from the build too"
     Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "added-in-build.asi"))) "a plugin added in the build folder lands in Rebar\mods"
     [IO.File]::WriteAllText([IO.Path]::Combine((Get-RebarPluginsStoreDir), "community-hook.asi"), "asi")
