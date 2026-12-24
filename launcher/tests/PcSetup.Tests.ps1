@@ -240,6 +240,22 @@ Assert-True (@(Get-GamePageOrder).Count -le 12) "categories still fit one row ($
 Assert-equal "Updating 3 mods..." (Get-ModsUpdateSummary @() $false 3) "an update in progress says how many mods are installing"
 Assert-equal "Updating 1 mod..." (Get-ModsUpdateSummary @() $false 1) "a single mod update says it is installing"
 Assert-equal "Checking installed mods for updates..." (Get-ModsUpdateSummary @() $true) "a check in progress still says it is checking"
+Assert-equal "All mods updated." (Get-UiModsUpdateFinishText @(
+    [pscustomobject]@{ Name = "VISE"; Tag = "v0.9.9" },
+    [pscustomobject]@{ Name = "Custom Radio"; Tag = "v2.0.2" }
+) @()) "a finished batch says every mod updated"
+Assert-equal "Updated VISE v0.9.9." (Get-UiModsUpdateFinishText @([pscustomobject]@{ Name = "VISE"; Tag = "v0.9.9" }) @()) "one updated mod names that mod"
+$updApp = @{
+    ModsUpdateMap = @{ vise = [pscustomobject]@{ Id = "vise"; Name = "VISE"; Version = "v0.9.7"; Latest = "v0.9.9"; HasUpdate = $true; Error = "" } }
+    ModsUpdateTargets = @([pscustomobject]@{ Id = "vise"; Name = "VISE"; Version = "v0.9.7" })
+    ModsPageSnapshot = [pscustomobject]@{ Entries = @([pscustomobject]@{ Kind = "managed"; Id = "vise"; Version = "v0.9.7" }) }
+    ModsPageDataEpoch = 0
+}
+Set-UiInstalledModUpdated $updApp ([pscustomobject]@{ Ok = $true; Id = "vise"; Name = "VISE"; Tag = "v0.9.9" })
+Assert-False ([bool]$updApp.ModsUpdateMap.vise.HasUpdate) "a finished mod drops UPDATE AVAILABLE"
+Assert-equal "v0.9.9" ([string]$updApp.ModsUpdateMap.vise.Version) "and the update row shows the new version"
+Assert-equal "v0.9.9" ([string]$updApp.ModsPageSnapshot.Entries[0].Version) "and the installed card shows the new version"
+Assert-equal "v0.9.9" ([string]$updApp.ModsUpdateTargets[0].Version) "and the next check starts from the new version"
 
 $fps = Get-FpsFromLogText "noise 42.5 fps, 23.5 ms/frame more"
 Assert-equal "42.5 fps, 23.5 ms/frame" $fps "fps regex reads the last frame line"

@@ -683,6 +683,10 @@ function Add-InstalledModConfigPanel($App, $HostPanel, $Entry) {
         $App.ModsCardIniControls = $controls.ToArray()
         $App.ModsCardIniBox = $null
         [void]$panel.Children.Add($scroll)
+        try {
+            $shown = Read-InstalledModCardIniText $App
+            if ($null -ne $shown) { $App.ModsCardIniOriginal = [string]$shown }
+        } catch { }
     }
     [void]$HostPanel.Children.Add($panel)
 }

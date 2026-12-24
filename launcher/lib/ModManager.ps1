@@ -2795,10 +2795,22 @@ function Load-SelectedModIniIntoUi($App) {
     try {
         $text = [IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
         $App.ModsIniCurrentPath = $p
-        $App.ModsIniOriginalText = $text
         if ($e.ContainsKey("ModsIniEditor")) { $e.ModsIniEditor.Text = $text }
         Render-ModsIniVisual $App $text
         Set-ModsIniMode $App ([string]$App.ModsIniMode)
+        # The visual editor rewrites "key=value" as "key = value". That is the loaded text, not an edit.
+        # Comparing it with the file made every open config look dirty, so the mod cards never redrew
+        # after an update check.
+        $baseline = $text
+        try {
+            if ([string]$App.ModsIniMode -eq "visual") {
+                $shown = Read-ModsIniVisualText $App
+                if ($null -ne $shown) { $baseline = [string]$shown }
+            } elseif ($e.ContainsKey("ModsIniEditor")) {
+                $baseline = [string]$e.ModsIniEditor.Text
+            }
+        } catch { }
+        $App.ModsIniOriginalText = $baseline
     } catch {
         Set-Status $App "Could not read config file: $($_.Exception.Message)" "bad"
     }

@@ -1105,6 +1105,28 @@ Invoke-UiModsDisableAll $app $e.ModsDisableAll $null
 Assert-equal "0" (Get-SwitchValue $app.Settings "REBAR_NO_MODS") "turning it off sets it back"
 Invoke-UiModsOpen $app $null $null
 Assert-True (@($app.Opened | Where-Object { $_ -ieq (Get-RebarModsRoot) }).Count -ge 1) "Open mods folder opens Rebar\mods"
+$dirtyIni = [IO.Path]::Combine((Get-RebarModsRoot), "baseline.ini")
+[void][IO.Directory]::CreateDirectory((Get-RebarModsRoot))
+[IO.File]::WriteAllText($dirtyIni, "Enabled=1`r`n")
+$app.ModsIniMode = "visual"
+Update-ModsIniPicker $app -Force
+foreach ($it in @($e.ModsIniPicker.Items)) {
+    if ([string]$it.Tag -ieq $dirtyIni) { $e.ModsIniPicker.SelectedItem = $it; break }
+}
+Load-SelectedModIniIntoUi $app
+Assert-False (Test-ModsEditorDirty $app) "loading a config is not treated as an unsaved edit"
+$app.ModsUpdateMap = @{ baseline = [pscustomobject]@{ Id = "baseline"; Name = "Baseline"; Version = "1"; Latest = "2"; HasUpdate = $true; Error = "" } }
+$app.ModsUpdateChecked = $true
+$e.ModsUpdateStatus.Text = "sentinel"
+Update-ModsView $app -SkipSync
+Assert-True ([string]$e.ModsUpdateStatus.Text -ne "sentinel") "an update check can redraw the mod cards after a config loads"
+if ($e.ModsIniEditor) { $e.ModsIniEditor.Text = "Enabled=0`r`n" }
+$app.ModsIniMode = "raw"
+Assert-True (Test-ModsEditorDirty $app) "a real config edit is still unsaved"
+Remove-Item -LiteralPath $dirtyIni -Force -ErrorAction SilentlyContinue
+$app.ModsIniCurrentPath = ""
+$app.ModsIniOriginalText = ""
+$app.ModsUpdateMap = @{}
 Set-UiSidebarCollapsed $app $true
 Assert-equal "Expand" ([string]$e.SidebarToggle.Content) "a collapsed rail offers Expand"
 $expandNeed = 0.0
