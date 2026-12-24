@@ -1265,7 +1265,7 @@ function Test-ViseRuntimeRelativePath([string]$RelativePath) {
     $false
 }
 
-function Install-ViseFromBundle([string]$PackagePath, [string]$ExePath, [string]$Version = "") {
+function Install-ViseFromBundle([string]$PackagePath, [string]$ExePath, [string]$Version = "", [switch]$SkipSync) {
     if (-not [IO.File]::Exists($PackagePath)) { throw "VISE package not found." }
     if ([string]::IsNullOrWhiteSpace($ExePath) -or -not [IO.File]::Exists($ExePath)) {
         throw "Select a Rebar build first so VISE knows where to install."
@@ -1316,7 +1316,8 @@ function Install-ViseFromBundle([string]$PackagePath, [string]$ExePath, [string]
     }
     if (-not [IO.File]::Exists($luau)) { throw "The VISE runner bundle did not contain plugins\vise-luau.asi." }
     [void](Save-ModManifest "vise" "VISE Plugin Loader" $Version "prerequisite" $installed.ToArray() $viseStore $false)
-    Sync-RebarManagedMods $ExePath
+    # An update writes the store first. The sync after the batch puts those files beside the build.
+    if (-not $SkipSync) { Sync-RebarManagedMods $ExePath }
     [pscustomobject]@{ AlreadyInstalled = $false; Version = $Version; Files = $installed.ToArray() }
 }
 

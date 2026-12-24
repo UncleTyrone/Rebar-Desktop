@@ -239,6 +239,8 @@ Assert-True (@(Get-GamePageOrder).Count -le 12) "categories still fit one row ($
 
 Assert-equal "Updating 3 mods..." (Get-ModsUpdateSummary @() $false 3) "an update in progress says how many mods are installing"
 Assert-equal "Updating 1 mod..." (Get-ModsUpdateSummary @() $false 1) "a single mod update says it is installing"
+Assert-equal "Updating VISE Plugin Loader. 3 mods left." (Get-ModsUpdateSummary @() $false 3 "VISE Plugin Loader") "a batch names the mod being updated"
+Assert-equal "Updating Custom Radio..." (Get-ModsUpdateSummary @() $false 1 "Custom Radio") "the last mod in a batch is named"
 Assert-equal "Checking installed mods for updates..." (Get-ModsUpdateSummary @() $true) "a check in progress still says it is checking"
 Assert-equal "All mods updated." (Get-UiModsUpdateFinishText @(
     [pscustomobject]@{ Name = "VISE"; Tag = "v0.9.9" },

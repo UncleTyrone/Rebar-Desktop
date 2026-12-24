@@ -543,6 +543,10 @@ try {
     Assert-True (Test-CatalogModInstalled @{ Settings = @{ Exe = "" } } "asi-skip") "and records it as installed"
     [void](Remove-InstalledModByManifest "asi-skip")
     Assert-True ((Get-Command Install-VisePrerequisite).Parameters.ContainsKey("SkipSync")) "VISE prerequisite install can skip the full mods sync"
+    Assert-True ((Get-Command Install-ViseFromBundle).Parameters.ContainsKey("SkipSync")) "a VISE bundle install can skip the full mods sync"
+    $updateFn = [string](Get-Command Update-InstalledModFromRelease).Definition
+    Assert-False ($updateFn -match 'Sync-RebarManagedMods') "a mod update leaves the full mods sync until the batch finishes"
+    Assert-True ($updateFn -match 'Install-ViseFromBundle \$tmp \$Exe \(\[string\]\$info\.Tag\) -SkipSync') "a VISE update writes the store before that sync"
     # Leonida Exchange: the zip carries its own VISE runtime (xinput1_4.dll ...). Only the mod's files are placed.
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $lxZip = [IO.Path]::Combine($tmp, "lx.zip")

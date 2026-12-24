@@ -8225,7 +8225,9 @@ function Get-UiModsUpdateFinishText($Updated, $Failed) {
 function Show-UiModsUpdateProgress($App) {
     $left = 0
     if ($App.ContainsKey("ModsUpdateInstallCount")) { $left = [int]$App.ModsUpdateInstallCount }
-    $progress = Get-ModsUpdateSummary @() $false $left
+    $name = ""
+    if ($App.ContainsKey("ModsUpdateCurrent") -and $null -ne $App.ModsUpdateCurrent) { $name = [string]$App.ModsUpdateCurrent.Name }
+    $progress = Get-ModsUpdateSummary @() $false $left $name
     if ($App.El.ContainsKey("ModsUpdateStatus")) { $App.El.ModsUpdateStatus.Text = $progress }
     Set-Status $App $progress "info"
 }

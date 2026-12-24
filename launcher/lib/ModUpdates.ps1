@@ -324,8 +324,12 @@ function Invoke-InstalledModUpdateCheck($Targets) {
     $out.ToArray()
 }
 
-function Get-ModsUpdateSummary($Results, [bool]$Checking, [int]$Updating = 0) {
+function Get-ModsUpdateSummary($Results, [bool]$Checking, [int]$Updating = 0, [string]$UpdatingName = "") {
     if ($Updating -gt 0) {
+        if ($UpdatingName -ne "") {
+            if ($Updating -eq 1) { return "Updating $UpdatingName..." }
+            return "Updating $UpdatingName. $Updating mods left."
+        }
         if ($Updating -eq 1) { return "Updating 1 mod..." }
         return "Updating $Updating mods..."
     }
@@ -401,7 +405,7 @@ function Update-InstalledModFromRelease($Target, [string]$Exe, [string]$GameDir,
                 $actual = Get-RebarFileSha256 $tmp
                 if (-not $actual.Equals([string]$info.Sha256, [StringComparison]::OrdinalIgnoreCase)) { throw "SHA-256 mismatch for VISE bundle." }
             }
-            $res = Install-ViseFromBundle $tmp $Exe ([string]$info.Tag)
+            $res = Install-ViseFromBundle $tmp $Exe ([string]$info.Tag) -SkipSync
             $tag = [string]$info.Tag
             $count = @($res.Files).Count
         } finally {
@@ -442,7 +446,7 @@ function Update-InstalledModFromRelease($Target, [string]$Exe, [string]$GameDir,
             $preserve = ([string](Get-CatalogProp $mod "TargetKind" "") -eq "plugins" -or [string](Get-CatalogProp $mod "TargetKind" "") -eq "gamedir")
             $source = [string](Get-CatalogProp $mod "Source" "catalog")
             if ($source -eq "") { $source = "catalog" }
-            $res = Install-ModArchiveOrFile $tmp $targetDir $id ([string]$Target.Name) $asset.Tag $source $false $asset.Sha256 $preserve $asset.Name $true
+            $res = Install-ModArchiveOrFile $tmp $targetDir $id ([string]$Target.Name) $asset.Tag $source $false $asset.Sha256 $preserve $asset.Name $true $true
             $landed = if ($res.TargetDir) { [string]$res.TargetDir } else { $targetDir }
             $extra = @(Install-ModCompanionFiles $asset $landed)
             if ($extra.Count -gt 0) {
@@ -457,7 +461,7 @@ function Update-InstalledModFromRelease($Target, [string]$Exe, [string]$GameDir,
     }
     Restore-InstalledModUserConfigs $saved
     if (-not $wasOn) { [void](Set-ManagedModEnabled $id $false $Exe) }
-    elseif ($Exe -ne "" -and [IO.File]::Exists($Exe)) { Sync-RebarManagedMods $Exe }
+    # The page syncs once after the batch, so each update can finish as soon as the store has the new files.
     [pscustomobject]@{ Ok = $true; Id = $id; Name = [string]$Target.Name; Tag = $tag; FileCount = $count }
 }
 
