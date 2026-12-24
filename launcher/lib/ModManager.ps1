@@ -1320,7 +1320,7 @@ function Install-ViseFromBundle([string]$PackagePath, [string]$ExePath, [string]
     [pscustomobject]@{ AlreadyInstalled = $false; Version = $Version; Files = $installed.ToArray() }
 }
 
-function Install-VisePrerequisite([string]$ExePath) {
+function Install-VisePrerequisite([string]$ExePath, [switch]$SkipSync) {
     if ([string]::IsNullOrWhiteSpace($ExePath) -or -not [IO.File]::Exists($ExePath)) {
         throw "Select a Rebar build first so VISE knows where to install."
     }
@@ -1329,7 +1329,9 @@ function Install-VisePrerequisite([string]$ExePath) {
     [void](Clear-RebarBrokenViseDlls (Get-RebarViseStoreDir))
     $st = Get-ModPrerequisitesStatus $ExePath
     if ($st.ViseInstalled) {
-        Sync-RebarManagedMods $ExePath
+        # A catalog install copies the new mod afterward, and the background sync
+        # puts that mod beside the build.
+        if (-not $SkipSync) { Sync-RebarManagedMods $ExePath }
         return [pscustomobject]@{ AlreadyInstalled = $true; Version = "installed"; Files = @() }
     }
     if ($st.ProxyConflict) { throw "Another xinput1_4.dll already exists beside rebar.exe. Remove it before installing VISE." }
@@ -2535,7 +2537,7 @@ function Install-RebarCarLogosPackage([string]$ZipPath, [string]$ModsDir) {
     }
 }
 
-function Install-ModArchiveOrFile([string]$SourcePath, [string]$TargetModsDir, [string]$ModId, [string]$ModName, [string]$Version = "", [string]$SourceLabel = "local", [bool]$AllowViseXinput = $false, [string]$ExpectedSha256 = "", [bool]$PreserveSubdirs = $false, [string]$FileName = "", [bool]$PreserveExistingConfig = $false) {
+function Install-ModArchiveOrFile([string]$SourcePath, [string]$TargetModsDir, [string]$ModId, [string]$ModName, [string]$Version = "", [string]$SourceLabel = "local", [bool]$AllowViseXinput = $false, [string]$ExpectedSha256 = "", [bool]$PreserveSubdirs = $false, [string]$FileName = "", [bool]$PreserveExistingConfig = $false, [bool]$SkipLayoutRepair = $false) {
     if (-not [IO.File]::Exists($SourcePath)) { throw "Mod package not found: $SourcePath" }
     if ($ExpectedSha256 -ne "") {
         $actual = Get-RebarFileSha256 $SourcePath
@@ -2657,7 +2659,9 @@ function Install-ModArchiveOrFile([string]$SourcePath, [string]$TargetModsDir, [
     if ($installed.Count -eq 0) { throw "No installable mod files were found in the package." }
     if ($layoutInstall) {
         [void](Move-RebarLooseAsiToPlugins)
-        [void](Repair-RebarInstalledModLayout)
+        # A catalog install saves the manifest as soon as the files land. The sync that
+        # follows repairs the store.
+        if (-not $SkipLayoutRepair) { [void](Repair-RebarInstalledModLayout) }
         $rewritten = New-Object System.Collections.Generic.List[string]
         foreach ($path in @($installed)) {
             $live = Resolve-RebarInstalledModPath ([string]$path)
@@ -3674,7 +3678,11 @@ function Start-UiModsCatalogLoad($App, [switch]$Force, [switch]$Prefetch) {
         return
     }
     $App.ModsCatalogLoading = $true
-    if ($App.El.ContainsKey("ModsCatalogCount")) { $App.El.ModsCatalogCount.Text = "Loading live mod catalog..." }
+    # Keep the cards already on screen. The new results replace them when the fetch finishes.
+    $haveCards = $App.El.ContainsKey("ModsCatalogRows") -and $App.El.ModsCatalogRows.Children.Count -gt 0
+    if ($App.El.ContainsKey("ModsCatalogCount")) {
+        $App.El.ModsCatalogCount.Text = if ($haveCards) { "Refreshing catalog. Showing the current results." } else { "Loading live mod catalog..." }
+    }
     if ($App.El.ContainsKey("ModsCatalogRefresh")) { $App.El.ModsCatalogRefresh.IsEnabled = $false }
     if ([bool]$App.Headless) {
         $App.UnifiedModsCatalog = Build-UnifiedModsCatalog $null @()
@@ -3926,32 +3934,37 @@ function Update-ModsCatalogList($App) {
     if ($e.ContainsKey("ModsFeaturedCard")) {
         $e.ModsFeaturedCard.Visibility = if ($showFeatured) { "Visible" } else { "Collapsed" }
     }
+    # Build the replacement cards first so the cards already on screen stay up until the new set is ready.
     if ($showFeatured -and $e.ContainsKey("ModsFeaturedGrid")) {
         $fg = $e.ModsFeaturedGrid
-        $fg.Children.Clear()
+        $featuredCards = New-Object System.Collections.Generic.List[object]
         foreach ($fm in @($cat.Mods | Where-Object { $_.Featured } | Select-Object -First 6)) {
             $isInst = Test-CatalogModInstalled $App $fm.Id
-            [void]$fg.Children.Add((New-CatalogModCard $App $fm $isInst $true))
+            $featuredCards.Add((New-CatalogModCard $App $fm $isInst $true))
         }
+        $fg.Children.Clear()
+        foreach ($card in $featuredCards) { [void]$fg.Children.Add($card) }
     }
 
     $items = @(Get-FilteredUnifiedMods $cat $q $src $cf $vOnly)
     if ($e.ContainsKey("ModsCatalogCount")) {
         if ([bool]$App.ModsCatalogLoading) {
-            $e.ModsCatalogCount.Text = "Loading live catalog... Showing $($items.Count) mods."
+            $e.ModsCatalogCount.Text = "Refreshing catalog. Showing $($items.Count) mods."
         } else {
             $e.ModsCatalogCount.Text = "Showing $($items.Count) of $($cat.Mods.Count) mods"
         }
     }
 
     $panel = $e.ModsCatalogRows
-    $panel.Children.Clear()
+    $nextRows = New-Object System.Collections.Generic.List[object]
     if ($items.Count -eq 0) {
         $none = New-Object System.Windows.Controls.TextBlock
         $none.Text = "No mods match your current search or filter."
         $none.Foreground = Get-UiBrush $App "Dim"
         $none.Margin = New-Object System.Windows.Thickness(2, 10, 2, 10)
-        [void]$panel.Children.Add($none)
+        $nextRows.Add($none)
+        $panel.Children.Clear()
+        foreach ($row in $nextRows) { [void]$panel.Children.Add($row) }
         $App.ModsCatalogFresh = (-not [bool]$App.ModsCatalogLoading)
         return
     }
@@ -3959,7 +3972,7 @@ function Update-ModsCatalogList($App) {
     $limit = if ($App.ContainsKey("ModsCatalogLimit") -and [int]$App["ModsCatalogLimit"] -gt 0) { [int]$App["ModsCatalogLimit"] } else { 80 }
     foreach ($m in ($items | Select-Object -First $limit)) {
         $isInst = Test-CatalogModInstalled $App $m.Id
-        [void]$panel.Children.Add((New-CatalogModCard $App $m $isInst $false))
+        $nextRows.Add((New-CatalogModCard $App $m $isInst $false))
     }
     if ($items.Count -gt $limit) {
         $more = New-Object System.Windows.Controls.Button
@@ -3968,8 +3981,10 @@ function Update-ModsCatalogList($App) {
         $more.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Center
         $more.Margin = New-Object System.Windows.Thickness(0, 6, 0, 6)
         Add-UiHandler $more "Click" "Invoke-UiModsCatalogShowAll"
-        [void]$panel.Children.Add($more)
+        $nextRows.Add($more)
     }
+    $panel.Children.Clear()
+    foreach ($row in $nextRows) { [void]$panel.Children.Add($row) }
     $App.ModsCatalogFresh = (-not [bool]$App.ModsCatalogLoading)
 }
 
@@ -4022,6 +4037,34 @@ function Set-UiCatalogModInstalling($App, [string]$Id, [bool]$Installing) {
             }
         }
     }
+}
+
+function Update-UiCatalogInstalledCard($App, $Mod) {
+    # Replace the one card that finished installing so its button leaves Installing
+    # before the rest of the catalog is rebuilt.
+    if ($null -eq $App -or $null -eq $Mod -or $null -eq $App.El) { return $false }
+    $id = [string]$Mod.Id
+    if ($id -eq "") { return $false }
+    $installed = Test-CatalogModInstalled $App $id
+    $found = $false
+    foreach ($panelName in @("ModsCatalogRows", "ModsFeaturedGrid")) {
+        if (-not $App.El.ContainsKey($panelName)) { continue }
+        $panel = $App.El[$panelName]
+        $compact = ($panelName -eq "ModsFeaturedGrid")
+        for ($i = 0; $i -lt $panel.Children.Count; $i++) {
+            $card = $panel.Children[$i]
+            $hit = $false
+            foreach ($btn in @(Get-UiCatalogButtons $card)) {
+                if ([string]$btn.Tag -ieq $id) { $hit = $true; break }
+            }
+            if (-not $hit) { continue }
+            $panel.Children.RemoveAt($i)
+            $panel.Children.Insert($i, (New-CatalogModCard $App $Mod $installed $compact))
+            $found = $true
+            break
+        }
+    }
+    return $found
 }
 
 function Clear-UiCatalogModInstalling($App, $Result) {
@@ -4095,7 +4138,7 @@ function Invoke-UiCatalogModInstall($App, $Control, $Info) {
 param($Mod, $ExePath, $GameDir, $DataDir, $HomeDir)
 $modsDir = Get-RebarModsRoot
 if ([string]$Mod.Prereq -eq "vise" -or [string]$Mod.Id -eq "leonida-exchange") {
-    [void](Install-VisePrerequisite $ExePath)
+    [void](Install-VisePrerequisite $ExePath -SkipSync)
 } elseif ([string]$Mod.Prereq -eq "vicehook") {
     [void](Install-ViceHookPrerequisite $modsDir)
 }
@@ -4117,7 +4160,7 @@ try {
         default   { $modsDir }
     }
     $preserve = ([string]$Mod.TargetKind -eq "plugins" -or [string]$Mod.TargetKind -eq "gamedir")
-    $res = Install-ModArchiveOrFile $tmp $target $Mod.Id $Mod.Name $asset.Tag $Mod.Source $false $asset.Sha256 $preserve $asset.Name
+    $res = Install-ModArchiveOrFile $tmp $target $Mod.Id $Mod.Name $asset.Tag $Mod.Source $false $asset.Sha256 $preserve $asset.Name $false $true
     $landed = if ($res.TargetDir) { [string]$res.TargetDir } else { $target }
     $extra = @(Install-ModCompanionFiles $asset $landed)
     if ($extra.Count -gt 0) {
@@ -4142,10 +4185,12 @@ try {
 }
 
 function Complete-UiCatalogModInstall($App, $Result, [string]$ErrorText) {
-    # Keep Installing on the button until this handler refreshes the catalog.
+    # The finished card changes now. The rest of the catalog can refresh with the current cards still showing.
     Clear-UiCatalogModInstalling $App $Result
+    $mod = $null
+    if ($null -ne $Result -and $null -ne $Result.PSObject.Properties["Mod"]) { $mod = $Result.Mod }
     if ($ErrorText -ne "") {
-        Update-ModsCatalogList $App
+        if (-not (Update-UiCatalogInstalledCard $App $mod)) { Update-ModsCatalogList $App }
         Set-Status $App "Install failed: $ErrorText" "bad"
         [void](Show-RebarDialog -Owner $App.Window -Title "Mod Install Failed" -Kind "warn" -Message $ErrorText)
         return
@@ -4155,7 +4200,7 @@ function Complete-UiCatalogModInstall($App, $Result, [string]$ErrorText) {
         return
     }
     if (-not [bool]$Result.Ok) {
-        Update-ModsCatalogList $App
+        if (-not (Update-UiCatalogInstalledCard $App $mod)) { Update-ModsCatalogList $App }
         if ([bool]$Result.FallbackBrowser -and [string]$Result.Mod.ProjectUrl -match '^https?://') {
             try { [void][Diagnostics.Process]::Start([string]$Result.Mod.ProjectUrl) } catch { }
             Start-ModDownloadsWatch $App $Result.Mod
@@ -4165,6 +4210,7 @@ function Complete-UiCatalogModInstall($App, $Result, [string]$ErrorText) {
         }
         return
     }
+    [void](Update-UiCatalogInstalledCard $App $mod)
     Request-UiModsSync $App
     Update-ModsPrereqBanner $App
     Update-ModsView $App -SkipSync -Force

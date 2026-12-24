@@ -1687,6 +1687,19 @@ foreach ($case in @(@("1.0.0", $false), @((Get-RebarVersion), $false))) {
         Assert-False ([bool]$regApp.ModsCatalogFresh) "a change to the installed mods makes the cards be rebuilt before they show"
         Show-ModsSubTab $regApp "Catalog"
         Assert-True ([bool]$regApp.ModsCatalogFresh) "and opening the tab rebuilds them"
+        $keptCards = $regApp.El.ModsCatalogRows.Children.Count
+        Assert-True ($keptCards -gt 0) "the catalog has cards to keep while it refreshes"
+        $regApp.ModsCatalogLoading = $true
+        $regApp.El.ModsCatalogCount.Text = "Refreshing catalog. Showing the current results."
+        Assert-Equal $keptCards $regApp.El.ModsCatalogRows.Children.Count "a catalog refresh leaves the current cards on screen"
+        Update-ModsCatalogList $regApp
+        Assert-True ($regApp.El.ModsCatalogRows.Children.Count -gt 0) "and the rebuilt catalog still shows mods"
+        Assert-True ([string]$regApp.El.ModsCatalogCount.Text -match '^Refreshing catalog\. Showing \d+ mods\.$') "while the refresh is running the count still names those mods"
+        $regApp.ModsCatalogLoading = $false
+        Update-ModsCatalogList $regApp
+        $installJob = [string](Get-Command Invoke-UiCatalogModInstall).Definition
+        Assert-True ($installJob -match 'Install-VisePrerequisite \$ExePath -SkipSync') "a catalog install skips the full mods sync when VISE is already installed"
+        Assert-True ($installJob -match '\$asset\.Name \$false \$true') "and records the mod before the layout repair"
         $installBtn = $null
         $skipInstallIds = @("vise", "vicehook", "gta-vi-rich-presence")
         foreach ($card in @($regApp.El.ModsCatalogRows.Children)) {
@@ -1726,6 +1739,7 @@ foreach ($case in @(@("1.0.0", $false), @((Get-RebarVersion), $false))) {
         Assert-True ($null -ne $reinstallBtn -and [bool]$reinstallBtn.IsEnabled) "after the install refreshes, the button shows Reinstall"
         Assert-True ($null -ne $uninstallBtn -and [bool]$uninstallBtn.IsEnabled) "and Uninstall"
         Assert-False (Test-CatalogModInstalling $regApp $installId) "the Installing state is cleared once that refresh has run"
+        Assert-True ($regApp.El.ModsCatalogRows.Children.Count -gt 0) "the catalog still shows its other cards after the install"
         $safeInstallId = ($installId -replace '[^A-Za-z0-9._-]', '_').ToLowerInvariant()
         $manifestPath = [IO.Path]::Combine((Get-ModManifestsDir), "$safeInstallId.json")
         if ([IO.File]::Exists($manifestPath)) { [IO.File]::Delete($manifestPath) }

@@ -536,6 +536,13 @@ try {
     Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "AsiMod.asi"))) "an .asi installs into plugins under its real name"
     Assert-Equal ((Get-RebarPluginsStoreDir).TrimEnd('\')) ([string]$asiInst.TargetDir).TrimEnd('\') "and reports plugins as where it landed"
     [void](Remove-InstalledModByManifest "asi-mod")
+    $asiSkipSrc = [IO.Path]::Combine($fixtureDir, "rebar-moddl-skip.asi")
+    [IO.File]::Copy($goodDll, $asiSkipSrc, $true)
+    $asiSkip = Install-ModArchiveOrFile $asiSkipSrc $modsRootDir "asi-skip" "Asi Skip" "v1" "unit" $false "" $false "AsiSkip.asi" $false $true
+    Assert-True ([IO.File]::Exists([IO.Path]::Combine((Get-RebarPluginsStoreDir), "AsiSkip.asi"))) "a catalog install places the .asi before the layout repair"
+    Assert-True (Test-CatalogModInstalled @{ Settings = @{ Exe = "" } } "asi-skip") "and records it as installed"
+    [void](Remove-InstalledModByManifest "asi-skip")
+    Assert-True ((Get-Command Install-VisePrerequisite).Parameters.ContainsKey("SkipSync")) "VISE prerequisite install can skip the full mods sync"
     # Leonida Exchange: the zip carries its own VISE runtime (xinput1_4.dll ...). Only the mod's files are placed.
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $lxZip = [IO.Path]::Combine($tmp, "lx.zip")
