@@ -675,11 +675,16 @@ try {
     Load-GameSettingsIntoUi $app
     $iniValue = [string]@($iniRow.values)[1].value
     Set-GameSettingValue $app.GameF1Controls[[string]$iniRow.key] $iniValue
+    # A launcher started with extra arguments counts as a running runtime, and the save then asks first.
+    if (@(Get-RunningRuntimeProcesses).Count -gt 0) { $app.DialogAnswers.Enqueue("Save anyway") }
     Invoke-UiGameSettingsSave $app $null $null
     $iniPath = Get-GameSettingsIniPath $app.Folders
-    Assert-True ([IO.File]::Exists($iniPath)) "saving an in-game row writes settings.ini under the data folder"
-    Assert-Equal $iniValue ([string](Read-GameSettingsIni $iniPath)[[string]$iniRow.iniKey]) "with the value picked"
-    Assert-True ([IO.File]::ReadAllText($iniPath).Contains("[" + [string]$iniRow.section + "]")) "in its section"
+    $iniWrote = [IO.File]::Exists($iniPath)
+    Assert-True $iniWrote "saving an in-game row writes settings.ini under the data folder"
+    if ($iniWrote) {
+        Assert-Equal $iniValue ([string](Read-GameSettingsIni $iniPath)[[string]$iniRow.iniKey]) "with the value picked"
+        Assert-True ([IO.File]::ReadAllText($iniPath).Contains("[" + [string]$iniRow.section + "]")) "in its section"
+    }
     Assert-Equal "" (Get-SwitchValue $app.Settings ([string]$iniRow.key)) "and not as a switch"
     Assert-False ((Get-GameEnvironment $app.Settings $app.Folders).Contains([string]$iniRow.key)) "nor in the launch environment"
     # recommend: the runner's text is shown; Apply runs it again with --apply and reloads the file
